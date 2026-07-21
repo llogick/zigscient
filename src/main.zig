@@ -1469,7 +1469,7 @@ pub fn buildOutputType(
                     } else if (mem.eql(u8, arg, "--subsystem")) {
                         cs.subsystem = try parseSubsystem(args_iter.nextOrFatal());
                     } else if (mem.eql(u8, arg, "-O")) {
-                        cs.mod_opts.optimize_mode = parseOptimizeMode(args_iter.nextOrFatal());
+                        cs.mod_opts.optimize_mode = parseOptimize(args_iter.nextOrFatal());
                     } else if (mem.cutPrefix(u8, arg, "-fentry=")) |rest| {
                         cs.entry = .{ .named = rest };
                     } else if (mem.eql(u8, arg, "--force_undefined")) {
@@ -1646,7 +1646,7 @@ pub fn buildOutputType(
                     } else if (mem.cutPrefix(u8, arg, "-mcpu=")) |rest| {
                         cs.target_mcpu = rest;
                     } else if (mem.cutPrefix(u8, arg, "-O")) |rest| {
-                        cs.mod_opts.optimize_mode = parseOptimizeMode(rest);
+                        cs.mod_opts.optimize_mode = parseOptimize(rest);
                     } else if (mem.eql(u8, arg, "--dynamic-linker")) {
                         cs.dynamic_linker = args_iter.nextOrFatal();
                     } else if (mem.eql(u8, arg, "--no-dynamic-linker")) {
@@ -1699,7 +1699,7 @@ pub fn buildOutputType(
                     } else if (mem.eql(u8, arg, "--debug-rt")) {
                         cs.debug_compiler_runtime_libs = .debug;
                     } else if (mem.cutPrefix(u8, arg, "--debug-rt=")) |rest| {
-                        cs.debug_compiler_runtime_libs = parseOptimizeMode(rest);
+                        cs.debug_compiler_runtime_libs = parseOptimize(rest);
                     } else if (mem.eql(u8, arg, "--debug-incremental")) {
                         if (build_options.enable_debug_extensions) {
                             cs.debug_incremental = true;
@@ -6456,7 +6456,7 @@ fn parseRcIncludes(arg: []const u8) std.zig.RcIncludes {
         fatal("unsupported rc includes type: {q}", .{arg});
 }
 
-fn parseOptimizeMode(s: []const u8) std.lang.Optimize {
+fn parseOptimize(s: []const u8) std.lang.Optimize {
     return std.lang.Optimize.fromString(s) orelse fatal("unrecognized optimization mode: {q}", .{s});
 }
 
