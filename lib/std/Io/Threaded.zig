@@ -14256,7 +14256,11 @@ fn netLookupFallible(
         } else AF.UNSPEC;
 
         const hints: posix.addrinfo = .{
-            .flags = .{ .CANONNAME = options.canonical_name_buffer != null, .NUMERICSERV = true },
+            .flags = .{
+                .CANONNAME = options.canonical_name_buffer != null,
+                .NUMERICSERV = true,
+                .ADDRCONFIG = true,
+            },
             .family = family,
             .socktype = SOCK.STREAM,
             .protocol = IPPROTO.TCP,
