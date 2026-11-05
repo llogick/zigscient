@@ -31,8 +31,8 @@
             // .path = "../../../lws-lsp-kit",
         },
         .extended_zccs = .{
-            .url = "https://github.com/llogick/extended-zccs/archive/9496ad9a77d0c1a1170618db4280ca68dee28cf6.tar.gz",
-            .hash = "extended_zccs-0.18.0-dev-zEaUNmmWDgB73bQ7CGdwA0dT4LeqJxnFE4VkNXcSCGd1",
+            .url = "https://github.com/llogick/extended-zccs/archive/0da9d4fffcfc7f10a76faa39a4f45c7eebfb2ca8.tar.gz",
+            .hash = "extended_zccs-0.18.0-dev-zEaUNlCYDgBHSRZhjI9AMs4dgkEhMXWKSnnFpfDZhrDd",
             // .path = "../../../extended-zccs",
         },
         .tracy = .{
