@@ -1469,12 +1469,11 @@ fn wasmLink(lld: *Lld, arena: Allocator) !void {
         if (wasm.global_base) |global_base| {
             const arg = try arena.print("--global-base={d}", .{global_base});
             try argv.append(gpa, arg);
-        } else {
-            // We prepend it by default, so when a stack overflow happens the runtime will trap correctly,
-            // rather than silently overwrite all global declarations. See https://github.com/ziglang/zig/issues/4496
+            // By default LLVM will place the stack first,
+            // causing stack overflows to trap instead of corrupt the global section.
             //
             // The user can overwrite this behavior by setting the global-base
-            try argv.append(gpa, "--stack-first");
+            try argv.append(gpa, "--no-stack-first");
         }
 
         // Users are allowed to specify which symbols they want to export to the wasm host.
