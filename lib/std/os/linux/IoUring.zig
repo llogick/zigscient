@@ -1013,6 +1013,24 @@ pub fn cancel(
     return sqe;
 }
 
+/// Queues (but does not submit) an SQE to remove an existing operation on a file descriptor.
+/// Returns a pointer to the SQE.
+///
+/// Use the `IORING_ASYNC_CANCEL_ALL` flag if you wish to cancel operations on the fd which are
+/// either pending in the submission queue, or were submitted in a previous batch and are currently inflight.
+pub fn cancel_fd(
+    self: *IoUring,
+    user_data: u64,
+    fd: linux.fd_t,
+    flags: u32,
+) !*linux.io_uring_sqe {
+    assert(fd >= 0);
+    const sqe = try self.get_sqe();
+    sqe.prep_cancel_fd(fd, flags);
+    sqe.user_data = user_data;
+    return sqe;
+}
+
 /// Queues (but does not submit) an SQE to perform a `shutdown(2)`.
 /// Returns a pointer to the SQE.
 ///
