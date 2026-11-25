@@ -418,6 +418,172 @@ test "Queue.close single-threaded" {
     try expectError(error.Closed, queue.putUncancelable(io, &get_buf, 2));
 }
 
+fn waitQueueParked(io: Io, q: *Io.TypeErasedQueue, list: enum { getters, putters }) void {
+    while (true) {
+        q.mutex.lockUncancelable(io);
+        const parked = switch (list) {
+            .getters => q.getters.first != null,
+            .putters => q.putters.first != null,
+        };
+        q.mutex.unlock(io);
+        if (parked) return;
+        std.atomic.spinLoopHint();
+    }
+}
+
+test "Queue cancel racing completion delivers exactly once" {
+    const io = testing.io;
+
+    var buf: [1]u32 = undefined;
+    var queue: Io.Queue(u32) = .init(&buf);
+
+    const S = struct {
+        fn getter(q: *Io.Queue(u32), out: *std.atomic.Value(u32)) Io.Cancelable!void {
+            const v = q.getOne(io) catch |err| switch (err) {
+                error.Closed => unreachable,
+                error.Canceled => |e| return e,
+            };
+            out.store(v, .seq_cst);
+        }
+        fn canceler(future: *Io.Future(Io.Cancelable!void)) void {
+            future.cancel(io) catch {};
+        }
+    };
+
+    for (0..100) |round| {
+        const elem: u32 = @intCast(round + 1);
+        var got: std.atomic.Value(u32) = .init(0);
+
+        var get_future = io.concurrent(S.getter, .{ &queue, &got }) catch |err| switch (err) {
+            error.ConcurrencyUnavailable => return error.SkipZigTest,
+        };
+        waitQueueParked(io, &queue.type_erased, .getters);
+
+        var cancel_future = io.concurrent(S.canceler, .{&get_future}) catch |err| switch (err) {
+            error.ConcurrencyUnavailable => {
+                get_future.cancel(io) catch {};
+                return error.SkipZigTest;
+            },
+        };
+        try queue.putOne(io, elem);
+        cancel_future.await(io);
+
+        var out: [1]u32 = undefined;
+        const leftover = try queue.get(io, &out, 0);
+        if (got.load(.seq_cst) != 0) {
+            try expectEqual(elem, got.load(.seq_cst));
+            try expectEqual(0, leftover);
+        } else {
+            try expectEqual(1, leftover);
+            try expectEqual(elem, out[0]);
+        }
+    }
+}
+
+test "Queue pending putter is woken before its servicer parks" {
+    const io = testing.io;
+
+    var buf: [1]u64 = undefined;
+    var queue: Io.Queue(u64) = .init(&buf);
+
+    const S = struct {
+        fn producer(q: *Io.Queue(u64)) Io.Cancelable!void {
+            q.putAll(io, &.{ 1, 2 }) catch |err| switch (err) {
+                error.Closed => unreachable,
+                error.Canceled => |e| return e,
+            };
+            q.close(io);
+        }
+        fn consumer(q: *Io.Queue(u64), got: *usize) Io.Cancelable!void {
+            var out: [4]u64 = undefined;
+            got.* = q.get(io, &out, 4) catch |err| switch (err) {
+                error.Closed => unreachable,
+                error.Canceled => |e| return e,
+            };
+        }
+    };
+
+    var got: usize = 0;
+    var group: Io.Group = .init;
+    defer group.cancel(io);
+    group.concurrent(io, S.producer, .{&queue}) catch |err| switch (err) {
+        error.ConcurrencyUnavailable => return error.SkipZigTest,
+    };
+    waitQueueParked(io, &queue.type_erased, .putters);
+    group.concurrent(io, S.consumer, .{ &queue, &got }) catch |err| switch (err) {
+        error.ConcurrencyUnavailable => return error.SkipZigTest,
+    };
+    try group.await(io);
+
+    try expectEqual(2, got);
+}
+
+test "Queue MPMC stress conserves elements" {
+    const io = testing.io;
+
+    const num_producers = 4;
+    const num_consumers = 4;
+    const per_producer = 1000;
+
+    var buf: [8]u64 = undefined;
+    var queue: Io.Queue(u64) = .init(&buf);
+    var seen: [num_producers * per_producer]std.atomic.Value(u8) = @splat(.init(0));
+
+    const S = struct {
+        fn producer(q: *Io.Queue(u64), id: usize) Io.Cancelable!void {
+            var prng: DefaultPrng = .init(testing.random_seed +% id);
+            const random = prng.random();
+            var vals: [per_producer]u64 = undefined;
+            for (&vals, 0..) |*v, i| v.* = id * per_producer + i;
+
+            var pos: usize = 0;
+            while (pos < per_producer) {
+                const len = @min(per_producer - pos, random.intRangeAtMost(usize, 1, 7));
+                const min = random.intRangeAtMost(usize, 1, len);
+                pos += q.put(io, vals[pos..][0..len], min) catch |err| switch (err) {
+                    error.Closed => unreachable,
+                    error.Canceled => |e| return e,
+                };
+            }
+        }
+        fn consumer(q: *Io.Queue(u64), id: usize, marks: []std.atomic.Value(u8)) Io.Cancelable!void {
+            var prng: DefaultPrng = .init(testing.random_seed +% (id + num_producers));
+            const random = prng.random();
+            var out: [8]u64 = undefined;
+            while (true) {
+                const min = random.intRangeAtMost(usize, 1, out.len);
+                const n = q.get(io, &out, min) catch |err| switch (err) {
+                    error.Closed => return,
+                    error.Canceled => |e| return e,
+                };
+                for (out[0..n]) |v| _ = marks[@intCast(v)].fetchAdd(1, .monotonic);
+            }
+        }
+    };
+
+    var producers: Io.Group = .init;
+    defer producers.cancel(io);
+    var consumers: Io.Group = .init;
+    defer consumers.cancel(io);
+
+    for (0..num_producers) |id| {
+        producers.concurrent(io, S.producer, .{ &queue, id }) catch |err| switch (err) {
+            error.ConcurrencyUnavailable => return error.SkipZigTest,
+        };
+    }
+    for (0..num_consumers) |id| {
+        consumers.concurrent(io, S.consumer, .{ &queue, id, &seen }) catch |err| switch (err) {
+            error.ConcurrencyUnavailable => return error.SkipZigTest,
+        };
+    }
+
+    try producers.await(io);
+    queue.close(io);
+    try consumers.await(io);
+
+    for (&seen) |*s| try expectEqual(1, s.load(.monotonic));
+}
+
 test "Event" {
     const global = struct {
         fn waitAndRead(io: Io, event: *Io.Event, ptr: *const u32) Io.Cancelable!u32 {

@@ -2129,19 +2129,84 @@ pub const TypeErasedQueue = struct {
     putters: std.DoublyLinkedList,
     getters: std.DoublyLinkedList,
 
+    const Waiter = struct {
+        /// Set to 1 by `wakeAll` as its last access to the waiter.
+        futex: std.atomic.Value(u32),
+        node: std.DoublyLinkedList.Node,
+        queued: bool,
+
+        const init: Waiter = .{ .futex = .init(0), .node = .{}, .queued = true };
+
+        fn fromNode(node: *std.DoublyLinkedList.Node) *Waiter {
+            return @alignCast(@fieldParentPtr("node", node));
+        }
+
+        /// Like `Condition.wait`, and also wakes the waiters in `wakes`. Once
+        /// dequeued, does not return until the waker is done with `w`.
+        fn wait(w: *Waiter, io: Io, mutex: *Mutex, wakes: *std.DoublyLinkedList) Cancelable!void {
+            mutex.unlock(io);
+            wakeAll(io, wakes);
+            const result = io.futexWait(u32, &w.futex.raw, 0);
+            mutex.lockUncancelable(io);
+            if (!w.queued) w.waitForWaker(io, mutex);
+            return result;
+        }
+
+        fn waitUncancelable(w: *Waiter, io: Io, mutex: *Mutex, wakes: *std.DoublyLinkedList) void {
+            mutex.unlock(io);
+            wakeAll(io, wakes);
+            io.futexWaitUncancelable(u32, &w.futex.raw, 0);
+            mutex.lockUncancelable(io);
+            if (!w.queued) w.waitForWaker(io, mutex);
+        }
+
+        /// The waker uses the node until it sets the futex word. Short, since the
+        /// waker is already in `wakeAll`.
+        fn waitForWaker(w: *Waiter, io: Io, mutex: *Mutex) void {
+            if (w.futex.load(.acquire) != 0) return;
+            mutex.unlock(io);
+            while (w.futex.load(.acquire) == 0) {
+                io.futexWaitUncancelable(u32, &w.futex.raw, 0);
+            }
+            mutex.lockUncancelable(io);
+        }
+    };
+
     const Put = struct {
         remaining: []const u8,
         needed: usize,
-        condition: Condition,
-        node: std.DoublyLinkedList.Node,
+        waiter: Waiter,
+
+        fn fromNode(node: *std.DoublyLinkedList.Node) *Put {
+            return @alignCast(@fieldParentPtr("waiter", Waiter.fromNode(node)));
+        }
     };
 
     const Get = struct {
         remaining: []u8,
         needed: usize,
-        condition: Condition,
-        node: std.DoublyLinkedList.Node,
+        waiter: Waiter,
+
+        fn fromNode(node: *std.DoublyLinkedList.Node) *Get {
+            return @alignCast(@fieldParentPtr("waiter", Waiter.fromNode(node)));
+        }
     };
+
+    fn dequeue(list: *std.DoublyLinkedList, wakes: *std.DoublyLinkedList, node: *std.DoublyLinkedList.Node) void {
+        list.remove(node);
+        Waiter.fromNode(node).queued = false;
+        wakes.append(node);
+    }
+
+    fn wakeAll(io: Io, wakes: *std.DoublyLinkedList) void {
+        // Popping from the front only touches waiters that have not been woken yet.
+        while (wakes.popFirst()) |node| {
+            const futex = &Waiter.fromNode(node).futex;
+            futex.store(1, .release);
+            // The waiter may have returned already.
+            io.futexWake(u32, &futex.raw, 1);
+        }
+    }
 
     pub fn init(buffer: []u8) TypeErasedQueue {
         return .{
@@ -2162,31 +2227,24 @@ pub const TypeErasedQueue = struct {
     ///
     /// Idempotent. Threadsafe.
     pub fn close(q: *TypeErasedQueue, io: Io) void {
+        var wakes: std.DoublyLinkedList = .{};
         q.mutex.lockUncancelable(io);
-        defer q.mutex.unlock(io);
         q.closed = true;
-        {
-            var it = q.getters.first;
-            while (it) |node| : (it = node.next) {
-                const getter: *Get = @alignCast(@fieldParentPtr("node", node));
-                getter.condition.signal(io);
-            }
-        }
-        {
-            var it = q.putters.first;
-            while (it) |node| : (it = node.next) {
-                const putter: *Put = @alignCast(@fieldParentPtr("node", node));
-                putter.condition.signal(io);
-            }
-        }
+        while (q.getters.first) |node| dequeue(&q.getters, &wakes, node);
+        while (q.putters.first) |node| dequeue(&q.putters, &wakes, node);
+        q.mutex.unlock(io);
+        wakeAll(io, &wakes);
     }
 
     pub fn put(q: *TypeErasedQueue, io: Io, elements: []const u8, min: usize) (QueueClosedError || Cancelable)!usize {
         assert(elements.len >= min);
         if (elements.len == 0) return 0;
+        var wakes: std.DoublyLinkedList = .{};
         try q.mutex.lock(io);
-        defer q.mutex.unlock(io);
-        return q.putLocked(io, elements, min, false);
+        const result = q.putLocked(io, elements, min, false, &wakes);
+        q.mutex.unlock(io);
+        wakeAll(io, &wakes);
+        return result;
     }
 
     /// Same as `put`, except does not introduce a cancelation point.
@@ -2195,9 +2253,12 @@ pub const TypeErasedQueue = struct {
     pub fn putUncancelable(q: *TypeErasedQueue, io: Io, elements: []const u8, min: usize) QueueClosedError!usize {
         assert(elements.len >= min);
         if (elements.len == 0) return 0;
+        var wakes: std.DoublyLinkedList = .{};
         q.mutex.lockUncancelable(io);
-        defer q.mutex.unlock(io);
-        return q.putLocked(io, elements, min, true) catch |err| switch (err) {
+        const result = q.putLocked(io, elements, min, true, &wakes);
+        q.mutex.unlock(io);
+        wakeAll(io, &wakes);
+        return result catch |err| switch (err) {
             error.Canceled => unreachable,
             error.Closed => |e| return e,
         };
@@ -2213,7 +2274,14 @@ pub const TypeErasedQueue = struct {
         return if (slice.len > 0) slice else null;
     }
 
-    fn putLocked(q: *TypeErasedQueue, io: Io, elements: []const u8, min: usize, uncancelable: bool) (QueueClosedError || Cancelable)!usize {
+    fn putLocked(
+        q: *TypeErasedQueue,
+        io: Io,
+        elements: []const u8,
+        min: usize,
+        comptime uncancelable: bool,
+        wakes: *std.DoublyLinkedList,
+    ) (QueueClosedError || Cancelable)!usize {
         // A closed queue cannot be added to, even if there is space in the buffer.
         if (q.closed) return error.Closed;
 
@@ -2223,8 +2291,8 @@ pub const TypeErasedQueue = struct {
         // The number of elements we add immediately, before possibly blocking.
         var n: usize = 0;
 
-        while (q.getters.popFirst()) |getter_node| {
-            const getter: *Get = @alignCast(@fieldParentPtr("node", getter_node));
+        while (q.getters.first) |getter_node| {
+            const getter: *Get = .fromNode(getter_node);
             const copy_len = @min(getter.remaining.len, elements.len - n);
             assert(copy_len > 0);
             @memcpy(getter.remaining[0..copy_len], elements[n..][0..copy_len]);
@@ -2232,10 +2300,9 @@ pub const TypeErasedQueue = struct {
             getter.needed -|= copy_len;
             n += copy_len;
             if (getter.needed == 0) {
-                getter.condition.signal(io);
+                dequeue(&q.getters, wakes, getter_node);
             } else {
                 assert(n == elements.len); // we didn't have enough elements for the getter
-                q.getters.prepend(getter_node);
             }
             if (n == elements.len) return elements.len;
         }
@@ -2255,18 +2322,17 @@ pub const TypeErasedQueue = struct {
         var pending: Put = .{
             .remaining = elements[n..],
             .needed = min - n,
-            .condition = .init,
-            .node = .{},
+            .waiter = .init,
         };
-        q.putters.append(&pending.node);
-        defer if (pending.needed > 0) q.putters.remove(&pending.node);
+        q.putters.append(&pending.waiter.node);
+        defer if (pending.waiter.queued) q.putters.remove(&pending.waiter.node);
 
-        while (pending.needed > 0 and !q.closed) {
+        while (pending.waiter.queued) {
             if (uncancelable) {
-                pending.condition.waitUncancelable(io, &q.mutex);
+                pending.waiter.waitUncancelable(io, &q.mutex, wakes);
                 continue;
             }
-            pending.condition.wait(io, &q.mutex) catch |err| switch (err) {
+            pending.waiter.wait(io, &q.mutex, wakes) catch |err| switch (err) {
                 error.Canceled => if (pending.remaining.len == elements.len) {
                     // Canceled while waiting, and appended no elements.
                     return error.Canceled;
@@ -2288,9 +2354,12 @@ pub const TypeErasedQueue = struct {
     pub fn get(q: *TypeErasedQueue, io: Io, buffer: []u8, min: usize) (QueueClosedError || Cancelable)!usize {
         assert(buffer.len >= min);
         if (buffer.len == 0) return 0;
+        var wakes: std.DoublyLinkedList = .{};
         try q.mutex.lock(io);
-        defer q.mutex.unlock(io);
-        return q.getLocked(io, buffer, min, false);
+        const result = q.getLocked(io, buffer, min, false, &wakes);
+        q.mutex.unlock(io);
+        wakeAll(io, &wakes);
+        return result;
     }
 
     /// Same as `get`, except does not introduce a cancelation point.
@@ -2299,9 +2368,12 @@ pub const TypeErasedQueue = struct {
     pub fn getUncancelable(q: *TypeErasedQueue, io: Io, buffer: []u8, min: usize) QueueClosedError!usize {
         assert(buffer.len >= min);
         if (buffer.len == 0) return 0;
+        var wakes: std.DoublyLinkedList = .{};
         q.mutex.lockUncancelable(io);
-        defer q.mutex.unlock(io);
-        return q.getLocked(io, buffer, min, true) catch |err| switch (err) {
+        const result = q.getLocked(io, buffer, min, true, &wakes);
+        q.mutex.unlock(io);
+        wakeAll(io, &wakes);
+        return result catch |err| switch (err) {
             error.Canceled => unreachable,
             error.Closed => |e| return e,
         };
@@ -2313,7 +2385,14 @@ pub const TypeErasedQueue = struct {
         return if (slice.len > 0) slice else null;
     }
 
-    fn getLocked(q: *TypeErasedQueue, io: Io, buffer: []u8, min: usize, uncancelable: bool) (QueueClosedError || Cancelable)!usize {
+    fn getLocked(
+        q: *TypeErasedQueue,
+        io: Io,
+        buffer: []u8,
+        min: usize,
+        comptime uncancelable: bool,
+        wakes: *std.DoublyLinkedList,
+    ) (QueueClosedError || Cancelable)!usize {
         // The ring buffer gets first priority, then data should come from any
         // queued putters, then finally the ring buffer should be filled with
         // data from putters so they can be resumed.
@@ -2330,14 +2409,14 @@ pub const TypeErasedQueue = struct {
             q.len -= copy_len;
             n += copy_len;
             if (n == buffer.len) {
-                q.fillRingBufferFromPutters(io);
+                q.fillRingBufferFromPutters(wakes);
                 return buffer.len;
             }
         }
 
         // Copy directly from putters into buffer.
-        while (q.putters.popFirst()) |putter_node| {
-            const putter: *Put = @alignCast(@fieldParentPtr("node", putter_node));
+        while (q.putters.first) |putter_node| {
+            const putter: *Put = .fromNode(putter_node);
             const copy_len = @min(putter.remaining.len, buffer.len - n);
             assert(copy_len > 0);
             @memcpy(buffer[n..][0..copy_len], putter.remaining[0..copy_len]);
@@ -2345,13 +2424,12 @@ pub const TypeErasedQueue = struct {
             putter.needed -|= copy_len;
             n += copy_len;
             if (putter.needed == 0) {
-                putter.condition.signal(io);
+                dequeue(&q.putters, wakes, putter_node);
             } else {
                 assert(n == buffer.len); // we didn't have enough space for the putter
-                q.putters.prepend(putter_node);
             }
             if (n == buffer.len) {
-                q.fillRingBufferFromPutters(io);
+                q.fillRingBufferFromPutters(wakes);
                 return buffer.len;
             }
         }
@@ -2368,18 +2446,17 @@ pub const TypeErasedQueue = struct {
         var pending: Get = .{
             .remaining = buffer[n..],
             .needed = min - n,
-            .condition = .init,
-            .node = .{},
+            .waiter = .init,
         };
-        q.getters.append(&pending.node);
-        defer if (pending.needed > 0) q.getters.remove(&pending.node);
+        q.getters.append(&pending.waiter.node);
+        defer if (pending.waiter.queued) q.getters.remove(&pending.waiter.node);
 
-        while (pending.needed > 0 and !q.closed) {
+        while (pending.waiter.queued) {
             if (uncancelable) {
-                pending.condition.waitUncancelable(io, &q.mutex);
+                pending.waiter.waitUncancelable(io, &q.mutex, wakes);
                 continue;
             }
-            pending.condition.wait(io, &q.mutex) catch |err| switch (err) {
+            pending.waiter.wait(io, &q.mutex, wakes) catch |err| switch (err) {
                 error.Canceled => if (pending.remaining.len == buffer.len) {
                     // Canceled while waiting, and received no elements.
                     return error.Canceled;
@@ -2400,11 +2477,11 @@ pub const TypeErasedQueue = struct {
 
     /// Called when there is nonzero space available in the ring buffer and
     /// potentially putters waiting. The mutex is already held and the task is
-    /// to copy putter data to the ring buffer and signal any putters whose
-    /// buffers been fully copied.
-    fn fillRingBufferFromPutters(q: *TypeErasedQueue, io: Io) void {
-        while (q.putters.popFirst()) |putter_node| {
-            const putter: *Put = @alignCast(@fieldParentPtr("node", putter_node));
+    /// to copy putter data to the ring buffer and dequeue any putters whose
+    /// buffers have been fully copied.
+    fn fillRingBufferFromPutters(q: *TypeErasedQueue, wakes: *std.DoublyLinkedList) void {
+        while (q.putters.first) |putter_node| {
+            const putter: *Put = .fromNode(putter_node);
             while (q.puttableSlice()) |slice| {
                 const copy_len = @min(slice.len, putter.remaining.len);
                 assert(copy_len > 0);
@@ -2413,11 +2490,10 @@ pub const TypeErasedQueue = struct {
                 putter.remaining = putter.remaining[copy_len..];
                 putter.needed -|= copy_len;
                 if (putter.needed == 0) {
-                    putter.condition.signal(io);
+                    dequeue(&q.putters, wakes, putter_node);
                     break;
                 }
             } else {
-                q.putters.prepend(putter_node);
                 break;
             }
         }
