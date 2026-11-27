@@ -118,6 +118,9 @@ link_queue: link.Queue = .empty,
 /// Allocated into `gpa`.
 oneshot_prelink_tasks: std.ArrayList(link.PrelinkTask),
 
+/// This is populated during `Compilation.create`.
+oneshot_queued_jobs: QueuedJobs,
+
 /// Set of work that can be represented by only flags to determine whether the
 /// work is queued or not.
 queued_jobs: QueuedJobs,
@@ -278,29 +281,52 @@ emit_docs: ?[]const u8,
 lsp_comp_build: ?*@import("lsp-server").BldDoc.Build = null,
 
 const QueuedJobs = struct {
-    compiler_rt_lib: bool = false,
-    compiler_rt_obj: bool = false,
-    ubsan_rt_lib: bool = false,
-    ubsan_rt_obj: bool = false,
-    fuzzer_lib: bool = false,
-    musl_crt_file: [@typeInfo(musl.CrtFile).@"enum".field_names.len]bool = @splat(false),
-    glibc_crt_file: [@typeInfo(glibc.CrtFile).@"enum".field_names.len]bool = @splat(false),
-    freebsd_crt_file: [@typeInfo(freebsd.CrtFile).@"enum".field_names.len]bool = @splat(false),
-    netbsd_crt_file: [@typeInfo(netbsd.CrtFile).@"enum".field_names.len]bool = @splat(false),
-    openbsd_crt_file: [@typeInfo(openbsd.CrtFile).@"enum".field_names.len]bool = @splat(false),
+    compiler_rt_lib: bool,
+    compiler_rt_obj: bool,
+    ubsan_rt_lib: bool,
+    ubsan_rt_obj: bool,
+    fuzzer_lib: bool,
+    musl_crt_file: [@typeInfo(musl.CrtFile).@"enum".field_names.len]bool,
+    glibc_crt_file: [@typeInfo(glibc.CrtFile).@"enum".field_names.len]bool,
+    freebsd_crt_file: [@typeInfo(freebsd.CrtFile).@"enum".field_names.len]bool,
+    netbsd_crt_file: [@typeInfo(netbsd.CrtFile).@"enum".field_names.len]bool,
+    openbsd_crt_file: [@typeInfo(openbsd.CrtFile).@"enum".field_names.len]bool,
     /// one of the mingw-w64 static objects
-    mingw_crt_file: [@typeInfo(mingw.CrtFile).@"enum".field_names.len]bool = @splat(false),
+    mingw_crt_file: [@typeInfo(mingw.CrtFile).@"enum".field_names.len]bool,
     /// all of the glibc shared objects
-    glibc_shared_objects: bool = false,
-    freebsd_shared_objects: bool = false,
-    netbsd_shared_objects: bool = false,
-    openbsd_shared_objects: bool = false,
+    glibc_shared_objects: bool,
+    freebsd_shared_objects: bool,
+    netbsd_shared_objects: bool,
+    openbsd_shared_objects: bool,
     /// libunwind.a, usually needed when linking libc
-    libunwind: bool = false,
-    libcxx: bool = false,
-    libcxxabi: bool = false,
-    libtsan: bool = false,
-    zigc_lib: bool = false,
+    libunwind: bool,
+    libcxx: bool,
+    libcxxabi: bool,
+    libtsan: bool,
+    zigc_lib: bool,
+
+    const none: QueuedJobs = .{
+        .compiler_rt_lib = false,
+        .compiler_rt_obj = false,
+        .ubsan_rt_lib = false,
+        .ubsan_rt_obj = false,
+        .fuzzer_lib = false,
+        .musl_crt_file = @splat(false),
+        .glibc_crt_file = @splat(false),
+        .freebsd_crt_file = @splat(false),
+        .netbsd_crt_file = @splat(false),
+        .openbsd_crt_file = @splat(false),
+        .mingw_crt_file = @splat(false),
+        .glibc_shared_objects = false,
+        .freebsd_shared_objects = false,
+        .netbsd_shared_objects = false,
+        .openbsd_shared_objects = false,
+        .libunwind = false,
+        .libcxx = false,
+        .libcxxabi = false,
+        .libtsan = false,
+        .zigc_lib = false,
+    };
 };
 
 pub const Timer = union(enum) {
@@ -2143,7 +2169,8 @@ pub fn create(gpa: Allocator, arena: Allocator, io: Io, diag: *CreateDiagnostic,
             .framework_dirs = options.framework_directories,
             .llvm_opt_bisect_limit = options.llvm_opt_bisect_limit,
             .skip_linker_dependencies = options.skip_linker_dependencies,
-            .queued_jobs = .{},
+            .oneshot_queued_jobs = .none,
+            .queued_jobs = .none,
             .native_system_include_paths = options.native_system_include_paths,
             .force_undefined_symbols = options.force_undefined_symbols,
             .link_eh_frame_hdr = link_eh_frame_hdr,
@@ -2422,51 +2449,51 @@ pub fn create(gpa: Allocator, arena: Allocator, io: Io, diag: *CreateDiagnostic,
                     if (!std.zig.target.canBuildLibC(target)) return diag.fail(.cross_libc_unavailable);
 
                     if (musl.needsCrt0(comp.config.output_mode, comp.config.link_mode, comp.config.pie)) |f| {
-                        comp.queued_jobs.musl_crt_file[@backingInt(f)] = true;
+                        comp.oneshot_queued_jobs.musl_crt_file[@backingInt(f)] = true;
                     }
                     switch (comp.config.link_mode) {
-                        .static => comp.queued_jobs.musl_crt_file[@backingInt(musl.CrtFile.libc_a)] = true,
-                        .dynamic => comp.queued_jobs.musl_crt_file[@backingInt(musl.CrtFile.libc_so)] = true,
+                        .static => comp.oneshot_queued_jobs.musl_crt_file[@backingInt(musl.CrtFile.libc_a)] = true,
+                        .dynamic => comp.oneshot_queued_jobs.musl_crt_file[@backingInt(musl.CrtFile.libc_so)] = true,
                     }
                 } else if (target.isGnuLibC()) {
                     if (!std.zig.target.canBuildLibC(target)) return diag.fail(.cross_libc_unavailable);
 
                     if (glibc.needsCrt0(comp.config.output_mode)) |f| {
-                        comp.queued_jobs.glibc_crt_file[@backingInt(f)] = true;
+                        comp.oneshot_queued_jobs.glibc_crt_file[@backingInt(f)] = true;
                     }
-                    comp.queued_jobs.glibc_shared_objects = true;
+                    comp.oneshot_queued_jobs.glibc_shared_objects = true;
 
-                    comp.queued_jobs.glibc_crt_file[@backingInt(glibc.CrtFile.libc_nonshared_a)] = true;
+                    comp.oneshot_queued_jobs.glibc_crt_file[@backingInt(glibc.CrtFile.libc_nonshared_a)] = true;
                 } else if (target.isFreeBSDLibC()) {
                     if (!std.zig.target.canBuildLibC(target)) return diag.fail(.cross_libc_unavailable);
 
                     if (freebsd.needsCrt0(comp.config.output_mode)) |f| {
-                        comp.queued_jobs.freebsd_crt_file[@backingInt(f)] = true;
+                        comp.oneshot_queued_jobs.freebsd_crt_file[@backingInt(f)] = true;
                     }
 
-                    comp.queued_jobs.freebsd_shared_objects = true;
+                    comp.oneshot_queued_jobs.freebsd_shared_objects = true;
                 } else if (target.isNetBSDLibC()) {
                     if (!std.zig.target.canBuildLibC(target)) return diag.fail(.cross_libc_unavailable);
 
                     if (netbsd.needsCrt0(comp.config.output_mode)) |f| {
-                        comp.queued_jobs.netbsd_crt_file[@backingInt(f)] = true;
+                        comp.oneshot_queued_jobs.netbsd_crt_file[@backingInt(f)] = true;
                     }
 
-                    comp.queued_jobs.netbsd_shared_objects = true;
+                    comp.oneshot_queued_jobs.netbsd_shared_objects = true;
                 } else if (target.isOpenBSDLibC()) {
                     if (!std.zig.target.canBuildLibC(target)) return diag.fail(.cross_libc_unavailable);
 
                     if (openbsd.needsCrt0(comp.config.output_mode)) |f| {
-                        comp.queued_jobs.openbsd_crt_file[@backingInt(f)] = true;
+                        comp.oneshot_queued_jobs.openbsd_crt_file[@backingInt(f)] = true;
                     }
 
-                    comp.queued_jobs.openbsd_shared_objects = true;
+                    comp.oneshot_queued_jobs.openbsd_shared_objects = true;
                 } else if (target.isMinGW()) {
                     if (!std.zig.target.canBuildLibC(target)) return diag.fail(.cross_libc_unavailable);
 
                     const main_crt_file: mingw.CrtFile = if (is_dyn_lib) .dllcrt2_o else .crt2_o;
-                    comp.queued_jobs.mingw_crt_file[@backingInt(main_crt_file)] = true;
-                    comp.queued_jobs.mingw_crt_file[@backingInt(mingw.CrtFile.libmingw32_lib)] = true;
+                    comp.oneshot_queued_jobs.mingw_crt_file[@backingInt(main_crt_file)] = true;
+                    comp.oneshot_queued_jobs.mingw_crt_file[@backingInt(mingw.CrtFile.libmingw32_lib)] = true;
 
                     // When linking mingw-w64 there are some import libs we always need.
                     try comp.windows_libs.ensureUnusedCapacity(gpa, mingw.always_link_libs.len);
@@ -2477,25 +2504,25 @@ pub fn create(gpa: Allocator, arena: Allocator, io: Io, diag: *CreateDiagnostic,
             }
 
             if (comp.wantBuildLibUnwindFromSource()) {
-                comp.queued_jobs.libunwind = true;
+                comp.oneshot_queued_jobs.libunwind = true;
             }
             if (build_options.have_llvm and is_exe_or_dyn_lib and comp.config.link_libcpp) {
-                comp.queued_jobs.libcxx = true;
-                comp.queued_jobs.libcxxabi = true;
+                comp.oneshot_queued_jobs.libcxx = true;
+                comp.oneshot_queued_jobs.libcxxabi = true;
             }
             if (build_options.have_llvm and is_exe_or_dyn_lib and comp.config.any_sanitize_thread) {
-                comp.queued_jobs.libtsan = true;
+                comp.oneshot_queued_jobs.libtsan = true;
             }
 
             switch (comp.compiler_rt_strat) {
                 .none, .zcu => {},
                 .lib => {
                     log.debug("queuing a job to build compiler_rt_lib", .{});
-                    comp.queued_jobs.compiler_rt_lib = true;
+                    comp.oneshot_queued_jobs.compiler_rt_lib = true;
                 },
                 .obj => {
                     log.debug("queuing a job to build compiler_rt_obj", .{});
-                    comp.queued_jobs.compiler_rt_obj = true;
+                    comp.oneshot_queued_jobs.compiler_rt_obj = true;
                 },
             }
 
@@ -2503,11 +2530,11 @@ pub fn create(gpa: Allocator, arena: Allocator, io: Io, diag: *CreateDiagnostic,
                 .none, .zcu => {},
                 .lib => {
                     log.debug("queuing a job to build ubsan_rt_lib", .{});
-                    comp.queued_jobs.ubsan_rt_lib = true;
+                    comp.oneshot_queued_jobs.ubsan_rt_lib = true;
                 },
                 .obj => {
                     log.debug("queuing a job to build ubsan_rt_obj", .{});
-                    comp.queued_jobs.ubsan_rt_obj = true;
+                    comp.oneshot_queued_jobs.ubsan_rt_obj = true;
                 },
             }
 
@@ -2515,14 +2542,14 @@ pub fn create(gpa: Allocator, arena: Allocator, io: Io, diag: *CreateDiagnostic,
                 .none, .zcu => {},
                 .lib => {
                     log.debug("queuing a job to build libzigc", .{});
-                    comp.queued_jobs.zigc_lib = true;
+                    comp.oneshot_queued_jobs.zigc_lib = true;
                 },
                 .obj => unreachable, // only available as a static library or inside an existing ZCU
             }
 
             if (is_exe_or_dyn_lib and comp.config.any_fuzz) {
                 log.debug("queuing a job to build libfuzzer", .{});
-                comp.queued_jobs.fuzzer_lib = true;
+                comp.oneshot_queued_jobs.fuzzer_lib = true;
             }
         }
 
@@ -2657,6 +2684,8 @@ fn reset(comp: *Compilation, arena: std.mem.Allocator) Allocator.Error!void {
     }
 
     comp.windows_libs_num_done = 0;
+
+    comp.queued_jobs = comp.oneshot_queued_jobs;
 
     {
         var it = comp.crt_files.iterator();
@@ -5287,7 +5316,7 @@ fn buildRt(
 }
 
 fn buildMuslCrtFile(comp: *Compilation, crt_file: musl.CrtFile, prog_node: std.Progress.Node) void {
-    if (musl.buildCrtFile(comp, crt_file, prog_node)) |_| {
+    if (musl.buildCrtFile(comp, crt_file, prog_node)) {
         comp.queued_jobs.musl_crt_file[@backingInt(crt_file)] = false;
     } else |err| switch (err) {
         error.AlreadyReported => return,
@@ -5298,7 +5327,7 @@ fn buildMuslCrtFile(comp: *Compilation, crt_file: musl.CrtFile, prog_node: std.P
 }
 
 fn buildGlibcCrtFile(comp: *Compilation, crt_file: glibc.CrtFile, prog_node: std.Progress.Node) void {
-    if (glibc.buildCrtFile(comp, crt_file, prog_node)) |_| {
+    if (glibc.buildCrtFile(comp, crt_file, prog_node)) {
         comp.queued_jobs.glibc_crt_file[@backingInt(crt_file)] = false;
     } else |err| switch (err) {
         error.AlreadyReported => return,
@@ -5309,7 +5338,7 @@ fn buildGlibcCrtFile(comp: *Compilation, crt_file: glibc.CrtFile, prog_node: std
 }
 
 fn buildGlibcSharedObjects(comp: *Compilation, prog_node: std.Progress.Node) void {
-    if (glibc.buildSharedObjects(comp, prog_node)) |_| {
+    if (glibc.buildSharedObjects(comp, prog_node)) {
         // The job should no longer be queued up since it succeeded.
         comp.queued_jobs.glibc_shared_objects = false;
     } else |err| switch (err) {
@@ -5319,7 +5348,7 @@ fn buildGlibcSharedObjects(comp: *Compilation, prog_node: std.Progress.Node) voi
 }
 
 fn buildFreeBSDCrtFile(comp: *Compilation, crt_file: freebsd.CrtFile, prog_node: std.Progress.Node) void {
-    if (freebsd.buildCrtFile(comp, crt_file, prog_node)) |_| {
+    if (freebsd.buildCrtFile(comp, crt_file, prog_node)) {
         comp.queued_jobs.freebsd_crt_file[@backingInt(crt_file)] = false;
     } else |err| switch (err) {
         error.AlreadyReported => return,
@@ -5330,7 +5359,7 @@ fn buildFreeBSDCrtFile(comp: *Compilation, crt_file: freebsd.CrtFile, prog_node:
 }
 
 fn buildFreeBSDSharedObjects(comp: *Compilation, prog_node: std.Progress.Node) void {
-    if (freebsd.buildSharedObjects(comp, prog_node)) |_| {
+    if (freebsd.buildSharedObjects(comp, prog_node)) {
         // The job should no longer be queued up since it succeeded.
         comp.queued_jobs.freebsd_shared_objects = false;
     } else |err| switch (err) {
@@ -5342,7 +5371,7 @@ fn buildFreeBSDSharedObjects(comp: *Compilation, prog_node: std.Progress.Node) v
 }
 
 fn buildNetBSDCrtFile(comp: *Compilation, crt_file: netbsd.CrtFile, prog_node: std.Progress.Node) void {
-    if (netbsd.buildCrtFile(comp, crt_file, prog_node)) |_| {
+    if (netbsd.buildCrtFile(comp, crt_file, prog_node)) {
         comp.queued_jobs.netbsd_crt_file[@backingInt(crt_file)] = false;
     } else |err| switch (err) {
         error.AlreadyReported => return,
@@ -5353,7 +5382,7 @@ fn buildNetBSDCrtFile(comp: *Compilation, crt_file: netbsd.CrtFile, prog_node: s
 }
 
 fn buildNetBSDSharedObjects(comp: *Compilation, prog_node: std.Progress.Node) void {
-    if (netbsd.buildSharedObjects(comp, prog_node)) |_| {
+    if (netbsd.buildSharedObjects(comp, prog_node)) {
         // The job should no longer be queued up since it succeeded.
         comp.queued_jobs.netbsd_shared_objects = false;
     } else |err| switch (err) {
@@ -5365,7 +5394,7 @@ fn buildNetBSDSharedObjects(comp: *Compilation, prog_node: std.Progress.Node) vo
 }
 
 fn buildOpenBSDCrtFile(comp: *Compilation, crt_file: openbsd.CrtFile, prog_node: std.Progress.Node) void {
-    if (openbsd.buildCrtFile(comp, crt_file, prog_node)) |_| {
+    if (openbsd.buildCrtFile(comp, crt_file, prog_node)) {
         comp.queued_jobs.openbsd_crt_file[@backingInt(crt_file)] = false;
     } else |err| switch (err) {
         error.AlreadyReported => return,
@@ -5376,7 +5405,7 @@ fn buildOpenBSDCrtFile(comp: *Compilation, crt_file: openbsd.CrtFile, prog_node:
 }
 
 fn buildOpenBSDSharedObjects(comp: *Compilation, prog_node: std.Progress.Node) void {
-    if (openbsd.buildSharedObjects(comp, prog_node)) |_| {
+    if (openbsd.buildSharedObjects(comp, prog_node)) {
         // The job should no longer be queued up since it succeeded.
         comp.queued_jobs.openbsd_shared_objects = false;
     } else |err| switch (err) {
@@ -5388,7 +5417,7 @@ fn buildOpenBSDSharedObjects(comp: *Compilation, prog_node: std.Progress.Node) v
 }
 
 fn buildMingwCrtFile(comp: *Compilation, crt_file: mingw.CrtFile, prog_node: std.Progress.Node) void {
-    if (mingw.buildCrtFile(comp, crt_file, prog_node)) |_| {
+    if (mingw.buildCrtFile(comp, crt_file, prog_node)) {
         comp.queued_jobs.mingw_crt_file[@backingInt(crt_file)] = false;
     } else |err| switch (err) {
         error.AlreadyReported => return,
@@ -5434,7 +5463,7 @@ fn buildMingwImportLib(comp: *Compilation, lib_name: []const u8, is_prelink: boo
 }
 
 fn buildLibUnwind(comp: *Compilation, prog_node: std.Progress.Node) void {
-    if (libunwind.buildStaticLib(comp, prog_node)) |_| {
+    if (libunwind.buildStaticLib(comp, prog_node)) {
         comp.queued_jobs.libunwind = false;
     } else |err| switch (err) {
         error.AlreadyReported => return,
@@ -5443,7 +5472,7 @@ fn buildLibUnwind(comp: *Compilation, prog_node: std.Progress.Node) void {
 }
 
 fn buildLibCxx(comp: *Compilation, prog_node: std.Progress.Node) void {
-    if (libcxx.buildLibCxx(comp, prog_node)) |_| {
+    if (libcxx.buildLibCxx(comp, prog_node)) {
         comp.queued_jobs.libcxx = false;
     } else |err| switch (err) {
         error.AlreadyReported => return,
@@ -5452,7 +5481,7 @@ fn buildLibCxx(comp: *Compilation, prog_node: std.Progress.Node) void {
 }
 
 fn buildLibCxxAbi(comp: *Compilation, prog_node: std.Progress.Node) void {
-    if (libcxx.buildLibCxxAbi(comp, prog_node)) |_| {
+    if (libcxx.buildLibCxxAbi(comp, prog_node)) {
         comp.queued_jobs.libcxxabi = false;
     } else |err| switch (err) {
         error.AlreadyReported => return,
@@ -5461,7 +5490,7 @@ fn buildLibCxxAbi(comp: *Compilation, prog_node: std.Progress.Node) void {
 }
 
 fn buildLibTsan(comp: *Compilation, prog_node: std.Progress.Node) void {
-    if (libtsan.buildTsan(comp, prog_node)) |_| {
+    if (libtsan.buildTsan(comp, prog_node)) {
         comp.queued_jobs.libtsan = false;
     } else |err| switch (err) {
         error.AlreadyReported => return,
