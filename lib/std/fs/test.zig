@@ -536,24 +536,24 @@ test "Dir.Iterator" {
 
     try tmp_dir.dir.createDir(io, "some_dir", .default_dir);
 
-    var arena = ArenaAllocator.init(testing.allocator);
-    defer arena.deinit();
-    const allocator = arena.allocator();
+    var arena_instance = ArenaAllocator.init(testing.allocator);
+    defer arena_instance.deinit();
+    const arena = arena_instance.allocator();
 
-    var entries = std.array_list.Managed(Dir.Entry).init(allocator);
+    var entries: std.ArrayList(Dir.Entry) = .empty;
 
     // Create iterator.
     var iter = tmp_dir.dir.iterate();
     while (try iter.next(io)) |entry| {
         // We cannot just store `entry` as on Windows, we're re-using the name buffer
         // which means we'll actually share the `name` pointer between entries!
-        const name = try allocator.dupe(u8, entry.name);
-        try entries.append(Dir.Entry{ .name = name, .kind = entry.kind, .inode = 0 });
+        const name = try arena.dupe(u8, entry.name);
+        try entries.append(arena, Dir.Entry{ .name = name, .kind = entry.kind, .inode = 0 });
     }
 
     try expectEqual(@as(usize, 2), entries.items.len); // note that the Iterator skips '.' and '..'
-    try expect(contains(&entries, .{ .name = "some_file", .kind = .file, .inode = 0 }));
-    try expect(contains(&entries, .{ .name = "some_dir", .kind = .directory, .inode = 0 }));
+    try expect(contains(entries.items, .{ .name = "some_file", .kind = .file, .inode = 0 }));
+    try expect(contains(entries.items, .{ .name = "some_dir", .kind = .directory, .inode = 0 }));
 }
 
 test "Dir.Iterator many entries" {
@@ -571,25 +571,25 @@ test "Dir.Iterator many entries" {
         file.close(io);
     }
 
-    var arena = ArenaAllocator.init(testing.allocator);
-    defer arena.deinit();
-    const allocator = arena.allocator();
+    var arena_instance = ArenaAllocator.init(testing.allocator);
+    defer arena_instance.deinit();
+    const arena = arena_instance.allocator();
 
-    var entries = std.array_list.Managed(Dir.Entry).init(allocator);
+    var entries: std.ArrayList(Dir.Entry) = .empty;
 
     // Create iterator.
     var iter = tmp_dir.dir.iterate();
     while (try iter.next(io)) |entry| {
         // We cannot just store `entry` as on Windows, we're re-using the name buffer
         // which means we'll actually share the `name` pointer between entries!
-        const name = try allocator.dupe(u8, entry.name);
-        try entries.append(.{ .name = name, .kind = entry.kind, .inode = 0 });
+        const name = try arena.dupe(u8, entry.name);
+        try entries.append(arena, .{ .name = name, .kind = entry.kind, .inode = 0 });
     }
 
     i = 0;
     while (i < num) : (i += 1) {
         const name = try std.mem.print(&buf, "{}", .{i});
-        try expect(contains(&entries, .{ .name = name, .kind = .file, .inode = 0 }));
+        try expect(contains(entries.items, .{ .name = name, .kind = .file, .inode = 0 }));
     }
 }
 
@@ -605,26 +605,26 @@ test "Dir.Iterator twice" {
 
     try tmp_dir.dir.createDir(io, "some_dir", .default_dir);
 
-    var arena = ArenaAllocator.init(testing.allocator);
-    defer arena.deinit();
-    const allocator = arena.allocator();
+    var arena_instance = ArenaAllocator.init(testing.allocator);
+    defer arena_instance.deinit();
+    const arena = arena_instance.allocator();
 
     var i: u8 = 0;
     while (i < 2) : (i += 1) {
-        var entries = std.array_list.Managed(Dir.Entry).init(allocator);
+        var entries: std.ArrayList(Dir.Entry) = .empty;
 
         // Create iterator.
         var iter = tmp_dir.dir.iterate();
         while (try iter.next(io)) |entry| {
             // We cannot just store `entry` as on Windows, we're re-using the name buffer
             // which means we'll actually share the `name` pointer between entries!
-            const name = try allocator.dupe(u8, entry.name);
-            try entries.append(Dir.Entry{ .name = name, .kind = entry.kind, .inode = 0 });
+            const name = try arena.dupe(u8, entry.name);
+            try entries.append(arena, Dir.Entry{ .name = name, .kind = entry.kind, .inode = 0 });
         }
 
         try expectEqual(@as(usize, 2), entries.items.len); // note that the Iterator skips '.' and '..'
-        try expect(contains(&entries, .{ .name = "some_file", .kind = .file, .inode = 0 }));
-        try expect(contains(&entries, .{ .name = "some_dir", .kind = .directory, .inode = 0 }));
+        try expect(contains(entries.items, .{ .name = "some_file", .kind = .file, .inode = 0 }));
+        try expect(contains(entries.items, .{ .name = "some_dir", .kind = .directory, .inode = 0 }));
     }
 }
 
@@ -640,27 +640,27 @@ test "Dir.Iterator reset" {
 
     try tmp_dir.dir.createDir(io, "some_dir", .default_dir);
 
-    var arena = ArenaAllocator.init(testing.allocator);
-    defer arena.deinit();
-    const allocator = arena.allocator();
+    var arena_instance = ArenaAllocator.init(testing.allocator);
+    defer arena_instance.deinit();
+    const arena = arena_instance.allocator();
 
     // Create iterator.
     var iter = tmp_dir.dir.iterate();
 
     var i: u8 = 0;
     while (i < 2) : (i += 1) {
-        var entries = std.array_list.Managed(Dir.Entry).init(allocator);
+        var entries: std.ArrayList(Dir.Entry) = .empty;
 
         while (try iter.next(io)) |entry| {
             // We cannot just store `entry` as on Windows, we're re-using the name buffer
             // which means we'll actually share the `name` pointer between entries!
-            const name = try allocator.dupe(u8, entry.name);
-            try entries.append(.{ .name = name, .kind = entry.kind, .inode = 0 });
+            const name = try arena.dupe(u8, entry.name);
+            try entries.append(arena, .{ .name = name, .kind = entry.kind, .inode = 0 });
         }
 
         try expectEqual(@as(usize, 2), entries.items.len); // note that the Iterator skips '.' and '..'
-        try expect(contains(&entries, .{ .name = "some_file", .kind = .file, .inode = 0 }));
-        try expect(contains(&entries, .{ .name = "some_dir", .kind = .directory, .inode = 0 }));
+        try expect(contains(entries.items, .{ .name = "some_file", .kind = .file, .inode = 0 }));
+        try expect(contains(entries.items, .{ .name = "some_dir", .kind = .directory, .inode = 0 }));
 
         iter.reader.reset();
     }
@@ -696,11 +696,10 @@ fn entryEql(lhs: Dir.Entry, rhs: Dir.Entry) bool {
     return mem.eql(u8, lhs.name, rhs.name) and lhs.kind == rhs.kind;
 }
 
-fn contains(entries: *const std.array_list.Managed(Dir.Entry), el: Dir.Entry) bool {
-    for (entries.items) |entry| {
-        if (entryEql(entry, el)) return true;
-    }
-    return false;
+fn contains(entries: []const Dir.Entry, el: Dir.Entry) bool {
+    return for (entries) |entry| {
+        if (entryEql(entry, el)) break true;
+    } else false;
 }
 
 test "Dir.realPath smoke test" {
@@ -1528,7 +1527,7 @@ fn testFilenameLimits(io: Io, iterable_dir: Dir, maxed_filename: []const u8, max
     // High level walk API
     {
         var walker = try iterable_dir.walk(testing.allocator);
-        defer walker.deinit();
+        defer walker.deinit(io);
 
         var file_count: usize = 0;
         var dir_count: usize = 0;
@@ -2046,7 +2045,7 @@ test "walker" {
     }
 
     var walker = try tmp.dir.walk(testing.allocator);
-    defer walker.deinit();
+    defer walker.deinit(io);
 
     var num_walked: usize = 0;
     while (try walker.next(io)) |entry| {
@@ -2108,7 +2107,7 @@ test "selective walker, skip entries that start with ." {
     }
 
     var walker = try tmp.dir.walkSelectively(testing.allocator);
-    defer walker.deinit();
+    defer walker.deinit(io);
 
     var num_walked: usize = 0;
     while (try walker.next(io)) |entry| {
@@ -2145,7 +2144,7 @@ test "walker without fully iterating" {
     defer tmp.cleanup();
 
     var walker = try tmp.dir.walk(testing.allocator);
-    defer walker.deinit();
+    defer walker.deinit(io);
 
     // Create 2 directories inside the tmp directory, but then only iterate once before breaking.
     // This ensures that walker doesn't try to close the initial directory when not fully iterating.
@@ -2159,6 +2158,60 @@ test "walker without fully iterating" {
         break;
     }
     try expectEqual(@as(usize, 1), num_walked);
+}
+
+test "walker closes remaining dir handles after partial iteration" {
+    const io = testing.io;
+
+    var tmp = tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+
+    try tmp.dir.createDirPath(io, "a/b");
+    try tmp.dir.writeFile(io, .{ .sub_path = "a/b/c", .data = "" });
+
+    var walker = try tmp.dir.walk(testing.allocator);
+
+    while (try walker.next(io)) |entry| {
+        // once we break, a and a/b is left open
+        if (mem.eql(u8, entry.basename, "c")) break;
+    }
+
+    const stack = walker.inner.stack.items;
+
+    try expectEqual(3, stack.len);
+
+    // Check that the non-initial dir handles get closed during deinit.
+    switch (native_os) {
+        .wasi => walker.deinit(io),
+        .windows => {
+            var handles: [2]std.os.windows.HANDLE = undefined;
+            for (stack[1..], &handles) |item, *handle| handle.* = item.iter.reader.dir.handle;
+            walker.deinit(io);
+
+            for (handles) |handle| {
+                var io_status_block: windows.IO_STATUS_BLOCK = undefined;
+                var device_info: windows.FILE.FS_DEVICE_INFORMATION = undefined;
+                const status = windows.ntdll.NtQueryVolumeInformationFile(
+                    handle,
+                    &io_status_block,
+                    &device_info,
+                    @sizeOf(windows.FILE.FS_DEVICE_INFORMATION),
+                    .Device,
+                );
+                try expectEqual(.INVALID_HANDLE, status);
+            }
+        },
+        else => {
+            var fds: [2]std.posix.fd_t = undefined;
+            for (stack[1..], &fds) |item, *fd| fd.* = item.iter.reader.dir.handle;
+            walker.deinit(io);
+
+            for (fds) |fd| {
+                const rc = std.posix.system.fcntl(fd, std.posix.F.GETFD, @as(usize, 0));
+                try expectEqual(std.posix.E.BADF, std.posix.system.errno(rc));
+            }
+        },
+    }
 }
 
 test "'.' and '..' in Dir functions" {
@@ -2565,7 +2618,7 @@ test "fchmodat smoke test" {
     });
     file.close(io);
 
-    if ((builtin.cpu.arch == .riscv32 or builtin.cpu.arch.isLoongArch()) and
+    if ((builtin.cpu.arch == .riscv32 or builtin.cpu.arch.isLoongarch()) and
         builtin.os.tag == .linux and !builtin.link_libc)
     {
         return error.SkipZigTest; // No `fstatat()`.

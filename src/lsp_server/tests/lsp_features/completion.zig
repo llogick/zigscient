@@ -3280,7 +3280,7 @@ test "builtin fns return type" {
         .{ .label = "@\"anyframe\"", .kind = .Field, .detail = "AnyFrame" },
         .{ .label = "vector", .kind = .Field, .detail = "Vector" },
         .{ .label = "enum_literal", .kind = .Field, .detail = "void" },
-        .{ .label = "spirv", .kind = .Struct, .detail = "Spirv" },
+        .{ .label = "spirv", .kind = .Field, .detail = "Spirv" },
     });
 }
 
@@ -3337,7 +3337,7 @@ test "function arguments of @Struct" {
         \\}
     , &.{
         .{ .label = "@\"extern\"", .kind = .EnumMember },
-        .{ .label = "@\"packed\"", .kind = .EnumMember },
+        .{ .label = "@\"bitpack\"", .kind = .EnumMember },
         .{ .label = "auto", .kind = .EnumMember },
     });
 }
@@ -3349,7 +3349,7 @@ test "function arguments of @Union" {
         \\}
     , &.{
         .{ .label = "@\"extern\"", .kind = .EnumMember },
-        .{ .label = "@\"packed\"", .kind = .EnumMember },
+        .{ .label = "@\"bitpack\"", .kind = .EnumMember },
         .{ .label = "auto", .kind = .EnumMember },
     });
 }

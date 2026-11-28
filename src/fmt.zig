@@ -25,6 +25,8 @@ const usage_fmt =
     \\  --exclude [file]       Exclude file or directory from formatting
     \\  --zon                  Treat all input files as ZON, regardless of file extension
     \\  --stats                Print aggregated statistics in ZON format to stdout
+    \\  --upgrade              Fix any ambiguous operator precedence errors by adding
+    \\                         parentheses maintaining the order from 0.17.x
     \\
     \\
 ;
@@ -41,6 +43,7 @@ const Fmt = struct {
     out_buffer: std.Io.Writer.Allocating,
     stdout_writer: *Io.File.Writer,
     stats: ?*Stats,
+    fix_precedence: bool,
 
     const SeenMap = std.AutoHashMap(Io.File.INode, void);
 };
@@ -66,12 +69,13 @@ pub fn run(gpa: Allocator, arena: Allocator, io: Io, args: []const []const u8) !
     var check_ast_flag = false;
     var force_zon = false;
     var enable_stats = false;
+    var fix_precedence = false;
 
-    var input_files = std.array_list.Managed([]const u8).init(gpa);
-    defer input_files.deinit();
+    var input_files: std.ArrayList([]const u8) = .empty;
+    defer input_files.deinit(gpa);
 
-    var excluded_files = std.array_list.Managed([]const u8).init(gpa);
-    defer excluded_files.deinit();
+    var excluded_files: std.ArrayList([]const u8) = .empty;
+    defer excluded_files.deinit(gpa);
 
     {
         var i: usize = 0;
@@ -104,14 +108,16 @@ pub fn run(gpa: Allocator, arena: Allocator, io: Io, args: []const []const u8) !
                     }
                     i += 1;
                     const next_arg = args[i];
-                    try excluded_files.append(next_arg);
+                    try excluded_files.append(gpa, next_arg);
                 } else if (mem.eql(u8, arg, "--zon")) {
                     force_zon = true;
+                } else if (mem.eql(u8, arg, "--upgrade")) {
+                    fix_precedence = true;
                 } else {
                     fatal("unrecognized parameter: {q}", .{arg});
                 }
             } else {
-                try input_files.append(arg);
+                try input_files.append(gpa, arg);
             }
         }
     }
@@ -135,6 +141,9 @@ pub fn run(gpa: Allocator, arena: Allocator, io: Io, args: []const []const u8) !
             fatal("error parsing stdin: {}", .{err});
         };
         defer tree.deinit(gpa);
+
+        var fixups = try fixupTree(gpa, &tree, fix_precedence);
+        defer fixups.deinit(gpa);
 
         if (check_ast_flag) {
             if (!force_zon) {
@@ -168,8 +177,13 @@ pub fn run(gpa: Allocator, arena: Allocator, io: Io, args: []const []const u8) !
             std.zig.printAstErrorsToStderr(gpa, io, tree, "<stdin>", color) catch {};
             process.exit(2);
         }
-        const formatted = try tree.renderAlloc(gpa);
-        defer gpa.free(formatted);
+
+        var aw: std.Io.Writer.Allocating = .init(gpa);
+        defer aw.deinit();
+        tree.render(gpa, &aw.writer, fixups) catch |err| switch (err) {
+            error.WriteFailed, error.OutOfMemory => return error.OutOfMemory,
+        };
+        const formatted = aw.written();
 
         if (check_flag) {
             const code: u8 = @intFromBool(!mem.eql(u8, formatted, source_code));
@@ -198,6 +212,7 @@ pub fn run(gpa: Allocator, arena: Allocator, io: Io, args: []const []const u8) !
         .out_buffer = .init(gpa),
         .stdout_writer = &stdout_writer,
         .stats = null,
+        .fix_precedence = fix_precedence,
     };
     defer fmt.seen.deinit();
     defer fmt.out_buffer.deinit();
@@ -323,7 +338,8 @@ fn fmtPathDir(
 
         if (mem.startsWith(u8, entry.name, ".")) continue;
 
-        if (is_dir or entry.kind == .file and (mem.endsWith(u8, entry.name, ".zig") or mem.endsWith(u8, entry.name, ".zon"))) {
+        const is_zig_or_zon = entry.kind == .file and (mem.endsWith(u8, entry.name, ".zig") or mem.endsWith(u8, entry.name, ".zon"));
+        if (is_dir or is_zig_or_zon) {
             const full_path = try fs.path.join(fmt.gpa, &[_][]const u8{ file_path, entry.name });
             defer fmt.gpa.free(full_path);
 
@@ -383,6 +399,9 @@ fn fmtPathFile(
 
     var tree = try std.zig.Ast.parse(gpa, source_code, .{ .mode = mode });
     defer tree.deinit(gpa);
+
+    var fixups = try fixupTree(gpa, &tree, fmt.fix_precedence);
+    defer fixups.deinit(gpa);
 
     if (tree.errors.len != 0) {
         try std.zig.printAstErrorsToStderr(gpa, io, tree, file_path, fmt.color);
@@ -491,7 +510,7 @@ fn fmtPathFile(
     fmt.out_buffer.clearRetainingCapacity();
     try fmt.out_buffer.ensureTotalCapacity(source_code.len);
 
-    tree.render(gpa, &fmt.out_buffer.writer, .{}) catch |err| switch (err) {
+    tree.render(gpa, &fmt.out_buffer.writer, fixups) catch |err| switch (err) {
         error.WriteFailed, error.OutOfMemory => return error.OutOfMemory,
     };
     if (!mem.eql(u8, fmt.out_buffer.written(), source_code)) {
@@ -512,6 +531,124 @@ fn fmtPathFile(
     }
 
     if (fmt.stats != null) try zon_struct.end();
+}
+
+/// Make any modifications to the tree and/or define any necessary fixups.
+/// This function is ad hoc and can be changed/removed when modifications/fixups are made obsolete.
+fn fixupTree(gpa: Allocator, tree: *std.zig.Ast, fix_precedence: bool) Allocator.Error!std.zig.Ast.Render.Fixups {
+    // Remove packed keyword errors because they will be fixed during rendering.
+    // This block can be removed at the same time that the packed keyword is removed.
+    packed_to_bitpack: {
+        var indexes_to_remove: std.bit_set.Dynamic = try .initEmpty(gpa, tree.errors.len);
+        defer indexes_to_remove.deinit(gpa);
+        for (tree.errors, 0..) |err, i| {
+            switch (err.tag) {
+                .expected_token => if (tree.tokenTag(err.token) == .keyword_packed and err.extra.expected_tag == .keyword_bitpack) {
+                    indexes_to_remove.set(i);
+                },
+                else => {},
+            }
+        }
+
+        const count = indexes_to_remove.count();
+        if (count == 0) break :packed_to_bitpack;
+
+        var remaining_errors: std.ArrayList(std.zig.Ast.Error) = try .initCapacity(gpa, tree.errors.len - count);
+        for (tree.errors, 0..) |err, i| {
+            if (indexes_to_remove.isSet(i)) continue;
+            remaining_errors.appendAssumeCapacity(err);
+        }
+        gpa.free(tree.errors);
+        tree.errors = remaining_errors.toOwnedSliceAssert();
+    }
+
+    var fixups: std.zig.Ast.Render.Fixups = .{};
+    errdefer fixups.deinit(gpa);
+
+    fix: {
+        if (!fix_precedence) break :fix;
+
+        var operators_to_fix: std.AutoHashMapUnmanaged(std.zig.Ast.TokenIndex, void) = .empty;
+        defer operators_to_fix.deinit(gpa);
+
+        // Gather ambiguous operator precedence error tokens for quick lookup later
+        var remaining_errors: usize = tree.errors.len;
+        for (tree.errors) |err| {
+            switch (err.tag) {
+                .hint_operator_precedence_left => {
+                    try operators_to_fix.put(gpa, err.token - @as(u32, @intCast(err.extra.offset)), {});
+                    remaining_errors -= 1;
+                },
+                .hint_operator_precedence_right => {
+                    try operators_to_fix.put(gpa, err.token, {});
+                    remaining_errors -= 1;
+                },
+                .ambiguous_operator_precedence,
+                .illegal_chained_operators,
+                .previous_ambiguous_operator,
+                => remaining_errors -= 1,
+                else => continue,
+            }
+        }
+
+        if (operators_to_fix.count() == 0) break :fix;
+
+        // Build a new error list without the ambiguous operator precedence errors/notes
+        var fixed_errors: std.ArrayList(std.zig.Ast.Error) = try .initCapacity(gpa, remaining_errors);
+        for (tree.errors) |err| {
+            switch (err.tag) {
+                .ambiguous_operator_precedence,
+                .illegal_chained_operators,
+                .previous_ambiguous_operator,
+                .hint_operator_precedence_left,
+                .hint_operator_precedence_right,
+                => continue,
+                else => {
+                    fixed_errors.appendAssumeCapacity(err);
+                },
+            }
+        }
+        gpa.free(tree.errors);
+        tree.errors = fixed_errors.toOwnedSliceAssert();
+
+        // Find the nodes we need to add parens to and add them to the list
+        for (tree.nodes.items(.tag), 0..) |tag, i| {
+            switch (tag) {
+                .merge_error_sets,
+                .mul,
+                .div,
+                .mod,
+                .mul_wrap,
+                .mul_sat,
+                .add,
+                .sub,
+                .cat,
+                .add_wrap,
+                .sub_wrap,
+                .add_sat,
+                .sub_sat,
+                .shl,
+                .shl_sat,
+                .shr,
+                .bit_and,
+                .bit_xor,
+                .bit_or,
+                .@"orelse",
+                .@"catch",
+                .bool_and,
+                .bool_or,
+                => {
+                    const main_tok = tree.nodes.get(i).main_token;
+                    if (operators_to_fix.contains(main_tok)) {
+                        try fixups.insert_parentheses.put(gpa, @fromBackingInt(@intCast(i)), {});
+                    }
+                },
+                else => {},
+            }
+        }
+    }
+
+    return fixups;
 }
 
 const SortContext = struct {

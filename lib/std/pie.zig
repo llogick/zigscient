@@ -29,7 +29,7 @@ const R_RELATIVE = switch (builtin.cpu.arch) {
     .x86_64 => R_AMD64_RELATIVE,
     .arc, .arceb => R_ARC_RELATIVE,
     .arm, .armeb, .thumb, .thumbeb => R_ARM_RELATIVE,
-    .aarch64, .aarch64_be => R_AARCH64_RELATIVE,
+    .aarch64, .aarch64be => R_AARCH64_RELATIVE,
     .alpha => R_ALPHA_RELATIVE,
     .csky => R_CSKY_RELATIVE,
     .hexagon => R_HEXAGON_RELATIVE,
@@ -37,7 +37,25 @@ const R_RELATIVE = switch (builtin.cpu.arch) {
     .loongarch32, .loongarch64 => R_LARCH_RELATIVE,
     .m68k => R_68K_RELATIVE,
     .microblaze, .microblazeel => R_MICROBLAZE_REL,
-    .mips, .mipsel, .mips64, .mips64el => R_MIPS_RELATIVE,
+    .mips,
+    .mipsel,
+    .mipsf32,
+    .mipsf32el,
+    .mipsf64,
+    .mipsf64el,
+    .mipsf64n8,
+    .mipsf64n8el,
+    .mipsn8,
+    .mipsn8el,
+    .mipsr6,
+    .mipsr6el,
+    .mips64,
+    .mips64el,
+    .mips64n8,
+    .mips64n8el,
+    .mips64r6,
+    .mips64r6el,
+    => R_MIPS_RELATIVE,
     .or1k => R_OR1K_RELATIVE,
     .powerpc, .powerpcle, .powerpc64, .powerpc64le => R_PPC_RELATIVE,
     .riscv32, .riscv32be, .riscv64, .riscv64be => R_RISCV_RELATIVE,
@@ -88,7 +106,7 @@ inline fn getDynamicSymbol() [*]const elf.Dyn {
                 : [ret] "=r" (-> [*]const elf.Dyn),
             ),
             // A simple `adr` is not enough as it has a limited offset range
-            .aarch64, .aarch64_be => asm volatile (
+            .aarch64, .aarch64be => asm volatile (
                 \\ .weak _DYNAMIC
                 \\ .hidden _DYNAMIC
                 \\ adrp %[ret], _DYNAMIC
@@ -166,7 +184,19 @@ inline fn getDynamicSymbol() [*]const elf.Dyn {
                 : [ret] "=r" (-> [*]const elf.Dyn),
                 :
                 : .{ .r18 = true }),
-            .mips, .mipsel => asm volatile (
+            .mips,
+            .mipsel,
+            .mipsf32,
+            .mipsf32el,
+            .mipsf64,
+            .mipsf64el,
+            .mipsf64n8,
+            .mipsf64n8el,
+            .mipsn8,
+            .mipsn8el,
+            .mipsr6,
+            .mipsr6el,
+            => asm volatile (
                 \\ .weak _DYNAMIC
                 \\ .hidden _DYNAMIC
                 \\ bal 1f
@@ -178,31 +208,34 @@ inline fn getDynamicSymbol() [*]const elf.Dyn {
                 : [ret] "=r" (-> [*]const elf.Dyn),
                 :
                 : .{ .lr = true }),
-            .mips64, .mips64el => switch (builtin.abi) {
-                .gnuabin32, .muslabin32, .abin32 => asm volatile (
-                    \\ .weak _DYNAMIC
-                    \\ .hidden _DYNAMIC
-                    \\ bal 1f
-                    \\ .gpword _DYNAMIC
-                    \\1:
-                    \\ lw %[ret], 0($ra)
-                    \\ addu %[ret], %[ret], $gp
-                    : [ret] "=r" (-> [*]const elf.Dyn),
-                    :
-                    : .{ .lr = true }),
-                else => asm volatile (
-                    \\ .weak _DYNAMIC
-                    \\ .hidden _DYNAMIC
-                    \\ .balign 8
-                    \\ bal 1f
-                    \\ .gpdword _DYNAMIC
-                    \\1:
-                    \\ ld %[ret], 0($ra)
-                    \\ daddu %[ret], %[ret], $gp
-                    : [ret] "=r" (-> [*]const elf.Dyn),
-                    :
-                    : .{ .lr = true }),
-            },
+            .mips64,
+            .mips64el,
+            .mips64n8,
+            .mips64n8el,
+            .mips64r6,
+            .mips64r6el,
+            => if (builtin.target.abi.isN32()) asm volatile (
+                \\ .weak _DYNAMIC
+                \\ .hidden _DYNAMIC
+                \\ bal 1f
+                \\ .gpword _DYNAMIC
+                \\1:
+                \\ lw %[ret], 0($ra)
+                \\ addu %[ret], %[ret], $gp
+                : [ret] "=r" (-> [*]const elf.Dyn),
+                :
+                : .{ .lr = true }) else asm volatile (
+                \\ .weak _DYNAMIC
+                \\ .hidden _DYNAMIC
+                \\ .balign 8
+                \\ bal 1f
+                \\ .gpdword _DYNAMIC
+                \\1:
+                \\ ld %[ret], 0($ra)
+                \\ daddu %[ret], %[ret], $gp
+                : [ret] "=r" (-> [*]const elf.Dyn),
+                :
+                : .{ .lr = true }),
             .or1k => asm volatile (
                 \\ .weak _DYNAMIC
                 \\ .hidden _DYNAMIC
@@ -349,7 +382,7 @@ pub fn relocate(phdrs: []const elf.ElfN.Phdr) void {
     }
 
     // Deal with the GOT relocations that MIPS uses first.
-    if (builtin.cpu.arch.isMIPS()) {
+    if (builtin.cpu.arch.isMips()) {
         const count: elf.Addr = blk: {
             // This is an architecture-specific tag, so not part of `sorted_dynv`.
             var i: usize = 0;

@@ -23,6 +23,7 @@ fn testSwitchWithNumbers(x: u32) !void {
 }
 
 test "switch with all ranges" {
+    if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
     if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
 
     try expect(testSwitchWithAllRanges(50, 3) == 1);
@@ -44,37 +45,160 @@ test "switch arbitrary int size" {
     if (builtin.zig_backend == .stage2_aarch64) return error.SkipZigTest;
     if (builtin.zig_backend == .stage2_arm) return error.SkipZigTest; // TODO
     if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
-    if (builtin.zig_backend == .stage2_spirv) return error.SkipZigTest; // TODO
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest; // TODO
     if (builtin.zig_backend == .stage2_riscv64) return error.SkipZigTest; // TODO
 
-    try expect(testSwitchArbInt(u64, 0) == 0);
-    try expect(testSwitchArbInt(u64, 12) == 1);
-    try expect(testSwitchArbInt(u64, maxInt(u64)) == 2);
-    try expect(testSwitchArbInt(u64, 5555) == 3);
+    const S = struct {
+        fn testSwitchArbInt(comptime T: type, x: T) u32 {
+            return switch (x) {
+                minInt(T) => 0,
+                10...15 => 1,
+                maxInt(T) => 2,
+                else => 3,
+            };
+        }
 
-    try expect(testSwitchArbInt(i64, minInt(i64)) == 0);
-    try expect(testSwitchArbInt(i64, 12) == 1);
-    try expect(testSwitchArbInt(i64, maxInt(i64)) == 2);
-    try expect(testSwitchArbInt(i64, -1000) == 3);
+        fn doTheTest() !void {
+            try expect(testSwitchArbInt(u64, 0) == 0);
+            try expect(testSwitchArbInt(u64, 12) == 1);
+            try expect(testSwitchArbInt(u64, maxInt(u64)) == 2);
+            try expect(testSwitchArbInt(u64, 5555) == 3);
 
-    try expect(testSwitchArbInt(u128, 0) == 0);
-    try expect(testSwitchArbInt(u128, 12) == 1);
-    try expect(testSwitchArbInt(u128, maxInt(u128)) == 2);
-    try expect(testSwitchArbInt(u128, 5555) == 3);
+            try expect(testSwitchArbInt(i64, minInt(i64)) == 0);
+            try expect(testSwitchArbInt(i64, 12) == 1);
+            try expect(testSwitchArbInt(i64, maxInt(i64)) == 2);
+            try expect(testSwitchArbInt(i64, -1000) == 3);
 
-    try expect(testSwitchArbInt(i128, minInt(i128)) == 0);
-    try expect(testSwitchArbInt(i128, 12) == 1);
-    try expect(testSwitchArbInt(i128, maxInt(i128)) == 2);
-    try expect(testSwitchArbInt(i128, -1000) == 3);
+            try expect(testSwitchArbInt(u128, 0) == 0);
+            try expect(testSwitchArbInt(u128, 12) == 1);
+            try expect(testSwitchArbInt(u128, maxInt(u128)) == 2);
+            try expect(testSwitchArbInt(u128, 5555) == 3);
+
+            try expect(testSwitchArbInt(i128, minInt(i128)) == 0);
+            try expect(testSwitchArbInt(i128, 12) == 1);
+            try expect(testSwitchArbInt(i128, maxInt(i128)) == 2);
+            try expect(testSwitchArbInt(i128, -1000) == 3);
+        }
+    };
+
+    try S.doTheTest();
+    try comptime S.doTheTest();
 }
 
-fn testSwitchArbInt(comptime T: type, x: T) u32 {
-    return switch (x) {
-        minInt(T) => 0,
-        10...15 => 1,
-        maxInt(T) => 2,
-        else => 3,
+test "dense switch" {
+    if (builtin.zig_backend == .stage2_aarch64) return error.SkipZigTest;
+    if (builtin.zig_backend == .stage2_arm) return error.SkipZigTest;
+    if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest;
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
+    if (builtin.zig_backend == .stage2_riscv64) return error.SkipZigTest;
+
+    const S = struct {
+        fn unsigned(comptime T: type, x: T) u8 {
+            return switch (x) {
+                0 => 0,
+                1 => 1,
+                2 => 2,
+                3 => 3,
+                else => 4,
+            };
+        }
+
+        fn signed(comptime T: type, x: T) u8 {
+            return switch (x) {
+                -2 => 0,
+                -1 => 1,
+                0 => 2,
+                1 => 3,
+                else => 4,
+            };
+        }
+
+        fn doTheTest() !void {
+            try expect(unsigned(u32, 0) == 0);
+            try expect(unsigned(u32, 1) == 1);
+            try expect(unsigned(u32, 2) == 2);
+            try expect(unsigned(u32, 3) == 3);
+            try expect(unsigned(u32, maxInt(u32)) == 4);
+            try expect(unsigned(u32, (1 << 16) + 1) == 4);
+
+            try expect(signed(i32, -2) == 0);
+            try expect(signed(i32, -1) == 1);
+            try expect(signed(i32, 0) == 2);
+            try expect(signed(i32, 1) == 3);
+            try expect(signed(i32, minInt(i32)) == 4);
+            try expect(signed(i32, -(1 << 16) - 2) == 4);
+            try expect(signed(i32, (1 << 16) + 1) == 4);
+
+            try expect(unsigned(u64, 0) == 0);
+            try expect(unsigned(u64, 1) == 1);
+            try expect(unsigned(u64, 2) == 2);
+            try expect(unsigned(u64, 3) == 3);
+            try expect(unsigned(u64, maxInt(u64)) == 4);
+            try expect(unsigned(u64, (1 << 32) + 1) == 4);
+
+            try expect(signed(i64, -2) == 0);
+            try expect(signed(i64, -1) == 1);
+            try expect(signed(i64, 0) == 2);
+            try expect(signed(i64, 1) == 3);
+            try expect(signed(i64, minInt(i64)) == 4);
+            try expect(signed(i64, -(1 << 32) - 2) == 4);
+            try expect(signed(i64, (1 << 32) + 1) == 4);
+
+            inline for (.{ u65, u129 }) |T| {
+                try expect(unsigned(T, 0) == 0);
+                try expect(unsigned(T, 1) == 1);
+                try expect(unsigned(T, 2) == 2);
+                try expect(unsigned(T, 3) == 3);
+                try expect(unsigned(T, 4) == 4);
+                try expect(unsigned(T, maxInt(T)) == 4);
+                try expect(unsigned(T, (1 << 64) + 1) == 4);
+            }
+
+            inline for (.{ i65, i129 }) |T| {
+                try expect(signed(T, -2) == 0);
+                try expect(signed(T, -1) == 1);
+                try expect(signed(T, 0) == 2);
+                try expect(signed(T, 1) == 3);
+                try expect(signed(T, 2) == 4);
+                try expect(signed(T, minInt(T)) == 4);
+                try expect(signed(T, -(1 << 63) - 2) == 4);
+                try expect(signed(T, (1 << 63) + 1) == 4);
+            }
+
+            try expect(unsigned(u128, 0) == 0);
+            try expect(unsigned(u128, 1) == 1);
+            try expect(unsigned(u128, 2) == 2);
+            try expect(unsigned(u128, 3) == 3);
+            try expect(unsigned(u128, maxInt(u128)) == 4);
+            try expect(unsigned(u128, (1 << 64) + 1) == 4);
+
+            try expect(signed(i128, -2) == 0);
+            try expect(signed(i128, -1) == 1);
+            try expect(signed(i128, 0) == 2);
+            try expect(signed(i128, 1) == 3);
+            try expect(signed(i128, minInt(i128)) == 4);
+            try expect(signed(i128, -(1 << 64) - 2) == 4);
+            try expect(signed(i128, (1 << 64) + 1) == 4);
+
+            try expect(unsigned(u999, 0) == 0);
+            try expect(unsigned(u999, 1) == 1);
+            try expect(unsigned(u999, 2) == 2);
+            try expect(unsigned(u999, 3) == 3);
+            try expect(unsigned(u999, maxInt(u999)) == 4);
+            try expect(unsigned(u999, (1 << 499) + 1) == 4);
+
+            try expect(signed(i999, -2) == 0);
+            try expect(signed(i999, -1) == 1);
+            try expect(signed(i999, 0) == 2);
+            try expect(signed(i999, 1) == 3);
+            try expect(signed(i999, minInt(i999)) == 4);
+            try expect(signed(i999, -(1 << 499) - 2) == 4);
+            try expect(signed(i999, (1 << 499) + 1) == 4);
+        }
     };
+
+    try S.doTheTest();
+    try comptime S.doTheTest();
 }
 
 test "implicit comptime switch" {
@@ -156,6 +280,7 @@ fn trueIfBoolFalseOtherwise(comptime T: type) bool {
 }
 
 test "switching on booleans" {
+    if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
     if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
 
     try testSwitchOnBools();
@@ -211,6 +336,7 @@ test "undefined.u0" {
 }
 
 test "switch with disjoint range" {
+    if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
     if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
     var q: u8 = 0;
     _ = &q;
@@ -222,6 +348,8 @@ test "switch with disjoint range" {
 }
 
 test "switch variable for range and multiple prongs" {
+    if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
+
     const S = struct {
         fn doTheTest() !void {
             try doTheSwitch(16);
@@ -252,7 +380,7 @@ fn poll() void {
 }
 
 test "switch on global mutable var isn't constant-folded" {
-    if (builtin.zig_backend == .stage2_spirv) return error.SkipZigTest;
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
     if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
 
     while (state < 2) {
@@ -267,6 +395,7 @@ const SwitchProngWithVarEnum = union(enum) {
 };
 
 test "switch prong with variable" {
+    if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
     if (builtin.zig_backend == .stage2_aarch64) return error.SkipZigTest;
     if (builtin.zig_backend == .stage2_arm) return error.SkipZigTest; // TODO
     if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
@@ -292,6 +421,7 @@ fn switchProngWithVarFn(a: SwitchProngWithVarEnum) !void {
 }
 
 test "switch on enum using pointer capture" {
+    if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
     if (builtin.zig_backend == .stage2_arm) return error.SkipZigTest; // TODO
     if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
 
@@ -312,6 +442,7 @@ fn testSwitchEnumPtrCapture() !void {
 }
 
 test "switch handles all cases of number" {
+    if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
     if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
 
     try testSwitchHandleAllCases();
@@ -351,6 +482,7 @@ fn testSwitchHandleAllCasesRange(x: u8) u8 {
 }
 
 test "switch on union with some prongs capturing" {
+    if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
     if (builtin.zig_backend == .stage2_arm) return error.SkipZigTest; // TODO
     if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
 
@@ -388,6 +520,7 @@ test "switch on const enum with var" {
 }
 
 test "anon enum literal used in switch on union enum" {
+    if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
     if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
 
     const Foo = union(enum) {
@@ -404,6 +537,7 @@ test "anon enum literal used in switch on union enum" {
 }
 
 test "switch all prongs unreachable" {
+    if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
     if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
 
     try testAllProngsUnreachable();
@@ -427,6 +561,7 @@ fn switchWithUnreachable(x: i32) i32 {
 }
 
 test "capture value of switch with all unreachable prongs" {
+    if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
     if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
 
     const x = return_a_number() catch |err| switch (err) {
@@ -460,7 +595,7 @@ test "switch on integer with else capturing expr" {
 test "else prong of switch on error set excludes other cases" {
     if (builtin.zig_backend == .stage2_arm) return error.SkipZigTest; // TODO
     if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
-    if (builtin.zig_backend == .stage2_spirv) return error.SkipZigTest;
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
     if (builtin.zig_backend == .stage2_riscv64) return error.SkipZigTest;
 
     const S = struct {
@@ -495,7 +630,7 @@ test "else prong of switch on error set excludes other cases" {
 test "switch prongs with error set cases make a new error set type for capture value" {
     if (builtin.zig_backend == .stage2_arm) return error.SkipZigTest; // TODO
     if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
-    if (builtin.zig_backend == .stage2_spirv) return error.SkipZigTest;
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
     if (builtin.zig_backend == .stage2_riscv64) return error.SkipZigTest;
 
     const S = struct {
@@ -530,6 +665,7 @@ test "switch prongs with error set cases make a new error set type for capture v
 }
 
 test "return result loc and then switch with range implicit casted to error union" {
+    if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
     if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
 
     const S = struct {
@@ -548,6 +684,7 @@ test "return result loc and then switch with range implicit casted to error unio
 }
 
 test "switch with null and T peer types and inferred result location type" {
+    if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
     if (builtin.zig_backend == .stage2_arm) return error.SkipZigTest; // TODO
     if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
 
@@ -567,6 +704,7 @@ test "switch with null and T peer types and inferred result location type" {
 }
 
 test "switch prongs with cases with identical payload types" {
+    if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
     if (builtin.zig_backend == .stage2_arm) return error.SkipZigTest; // TODO
     if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
 
@@ -675,7 +813,7 @@ test "switch prong pointer capture alignment" {
 test "switch on pointer type" {
     if (builtin.zig_backend == .stage2_aarch64) return error.SkipZigTest;
     if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
-    if (builtin.zig_backend == .stage2_spirv) return error.SkipZigTest;
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
     if (builtin.zig_backend == .stage2_llvm) return error.SkipZigTest; // https://github.com/llvm/llvm-project/issues/176634
 
     const S = struct {
@@ -722,6 +860,7 @@ test "switch on error set with single else" {
 }
 
 test "switch capture copies its payload" {
+    if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
     if (builtin.zig_backend == .stage2_arm) return error.SkipZigTest; // TODO
     if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
 
@@ -813,6 +952,8 @@ test "comptime inline switch" {
 }
 
 test "switch capture peer type resolution" {
+    if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
+
     const U = union(enum) {
         a: u32,
         b: u64,
@@ -828,6 +969,7 @@ test "switch capture peer type resolution" {
 }
 
 test "switch capture peer type resolution for in-memory coercible payloads" {
+    if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
     if (builtin.zig_backend == .stage2_aarch64) return error.SkipZigTest;
 
     const T1 = c_int;
@@ -852,7 +994,7 @@ test "switch capture peer type resolution for in-memory coercible payloads" {
 
 test "switch pointer capture peer type resolution" {
     if (builtin.zig_backend == .stage2_aarch64) return error.SkipZigTest;
-    if (builtin.zig_backend == .stage2_spirv) return error.SkipZigTest;
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
 
     const T1 = c_int;
     const t1_info = @typeInfo(T1).int;
@@ -881,6 +1023,8 @@ test "switch pointer capture peer type resolution" {
 }
 
 test "inline switch range that includes the maximum value of the switched type" {
+    if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
+
     const inputs: [3]u8 = .{ 0, 254, 255 };
     for (inputs) |input| {
         switch (input) {
@@ -893,7 +1037,7 @@ test "inline switch range that includes the maximum value of the switched type" 
 test "nested break ignores switch conditions and breaks instead" {
     if (builtin.zig_backend == .stage2_aarch64) return error.SkipZigTest;
     if (builtin.zig_backend == .stage2_riscv64) return error.SkipZigTest;
-    if (builtin.zig_backend == .stage2_spirv) return error.SkipZigTest;
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
 
     const S = struct {
         fn register_to_address(ident: []const u8) !u8 {
@@ -914,7 +1058,7 @@ test "nested break ignores switch conditions and breaks instead" {
 }
 
 test "peer type resolution on switch captures ignores unused payload bits" {
-    if (builtin.zig_backend == .stage2_spirv) return error.SkipZigTest;
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
     if (builtin.zig_backend == .stage2_riscv64) return error.SkipZigTest;
 
     const Foo = union(enum) {
@@ -940,7 +1084,7 @@ test "peer type resolution on switch captures ignores unused payload bits" {
 
 test "switch prong captures range" {
     if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
-    if (builtin.zig_backend == .stage2_spirv) return error.SkipZigTest; // TODO
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest; // TODO
 
     const S = struct {
         fn a(b: []u3, c: u3) void {
@@ -958,6 +1102,8 @@ test "switch prong captures range" {
 }
 
 test "prong with inline call to unreachable" {
+    if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
+
     const U = union(enum) {
         void: void,
         bool: bool,
@@ -975,6 +1121,8 @@ test "prong with inline call to unreachable" {
 }
 
 test "block error return trace index is reset between prongs" {
+    if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
+
     const S = struct {
         fn returnError() error{TestFailed} {
             return error.TestFailed;
@@ -1003,6 +1151,8 @@ test "block error return trace index is reset between prongs" {
 }
 
 test "labeled switch with break" {
+    if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
+
     var six: u32 = undefined;
     six = 6;
 
@@ -1042,6 +1192,8 @@ test "unlabeled break ignores switch" {
 }
 
 test "switch on a signed value smaller than the smallest prong value" {
+    if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
+
     var v: i32 = undefined;
     v = -1;
     switch (v) {
@@ -1051,12 +1203,35 @@ test "switch on a signed value smaller than the smallest prong value" {
 }
 
 test "switch on 8-bit mod result" {
+    if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
+
     var x: u8 = undefined;
     x = 16;
     switch (x % 4) {
         0 => {},
         1, 2, 3 => return error.TestFailed,
         else => unreachable,
+    }
+}
+
+test "dense switch on 8-bit mod result with else" {
+    if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
+
+    const S = struct {
+        noinline fn f(x: u8) u32 {
+            return switch (x % 6) {
+                0 => 10,
+                1 => 20,
+                2 => 30,
+                3 => 40,
+                4 => 50,
+                else => 60,
+            };
+        }
+    };
+
+    for (0..256) |x| {
+        try expectEqual(@as(u32, @intCast((x % 6 + 1) * 10)), S.f(@intCast(x)));
     }
 }
 
@@ -1159,6 +1334,8 @@ test "switch with uninstantiable union fields" {
 }
 
 test "switch with tag capture" {
+    if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
+
     const U = union(enum) {
         a,
         b: i32,
@@ -1186,8 +1363,7 @@ test "switch with tag capture" {
                     _ = &tag;
                     comptime unreachable;
                 },
-                else => |un, tag| {
-                    try expect(tag == .c);
+                else => |un| {
                     try expect(un == .c);
                     try expect(un.c == 0xFF);
                 },
@@ -1211,6 +1387,8 @@ test "switch with tag capture" {
 }
 
 test "switch with complex item expressions" {
+    if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
+
     const S = struct {
         fn doTheTest() !void {
             try doTheSwitch(2000, 20);
@@ -1312,10 +1490,10 @@ test "single range switch prong capture" {
     try comptime S.doTheTest(2);
 }
 
-test "switch on packed struct" {
-    if (builtin.zig_backend == .stage2_spirv) return error.SkipZigTest;
+test "switch on bitpack struct" {
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
 
-    const P = packed struct {
+    const P = bitpack struct {
         a: u1,
         b: u1,
 
@@ -1344,13 +1522,13 @@ test "switch on packed struct" {
     try comptime P.doTheTest(.{ .a = 0, .b = 1 });
 }
 
-test "switch on packed union" {
-    if (builtin.zig_backend == .stage2_spirv) return error.SkipZigTest;
+test "switch on bitpack union" {
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
 
-    const P = packed union(u2) {
+    const P = bitpack union(u2) {
         a: u2,
         b: i2,
-        c: packed struct(u2) { x: u1, y: i1 },
+        c: bitpack struct(u2) { x: u1, y: i1 },
 
         fn doTheTest(p: @This()) !void {
             switch (p) {
@@ -1393,20 +1571,20 @@ test "switch on packed union" {
     try comptime P.doTheTest(.{ .a = 1 });
 }
 
-test "switch on nested packed containers" {
-    if (builtin.zig_backend == .stage2_spirv) return error.SkipZigTest;
+test "switch on nested bitpack containers" {
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
 
-    const P = packed struct {
+    const P = bitpack struct {
         iu: u17,
         is: i31,
         b: bool,
         e: enum(u5) { a = 5, b = 3, c = 12 },
-        un: packed union {
+        un: bitpack union {
             a: i9,
             b: u9,
-            c: packed struct(u9) { a: i5, b: u4 },
+            c: bitpack struct(u9) { a: i5, b: u4 },
         },
-        p: packed struct(u9) { a: u3, b: u6 },
+        p: bitpack struct(u9) { a: u3, b: u6 },
 
         fn doTheTest(p: @This()) !void {
             switch (p) {
@@ -1449,7 +1627,7 @@ test "switch on nested packed containers" {
 }
 
 test "switch on large types" {
-    if (builtin.zig_backend == .stage2_spirv) return error.SkipZigTest;
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
 
     const S = struct {
         fn doTheTest(a: u128, b: i500) !void {
@@ -1551,6 +1729,8 @@ test "repeated switch analysis overrides previous analysis results" {
 }
 
 test "union field pointer capture preserves alignment in inline prong" {
+    if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
+
     const U = union(enum) {
         a: u32,
         b: u32,
@@ -1570,6 +1750,8 @@ test "union field pointer capture preserves alignment in inline prong" {
 }
 
 test "switch on expression" {
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
+
     var a: []const []const u8 = &.{ "b", "b", "A", "A", "b" };
     _ = &a;
     var c: isize = 0;
@@ -1580,4 +1762,47 @@ test "switch on expression" {
         }
     }
     try expect(c == 0);
+}
+
+test "dense switch else prong" {
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
+
+    const S = struct {
+        const E = enum {
+            e1,
+            e7,
+            e9,
+            e11,
+            e13,
+        };
+
+        const R = struct {
+            odd: bool,
+            slices: [11][]const u32,
+        };
+
+        noinline fn make(e: E, x: []const u32) R {
+            const s0 = x[0..1];
+            const s1 = x[0..1];
+            const s2 = x[0..1];
+            const s3 = x[0..1];
+            const s4 = x[0..1];
+            const s5 = x[0..1];
+            const s6 = x[0..1];
+            const s7 = x[0..1];
+            const s8 = x[0..1];
+            const s9 = x[0..1];
+            const s10 = x[0..1];
+            return .{
+                .odd = switch (e) {
+                    .e7, .e9, .e11, .e13 => true,
+                    else => false,
+                },
+                .slices = .{ s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10 },
+            };
+        }
+    };
+
+    const x: [1]u32 = undefined;
+    _ = S.make(.e1, &x);
 }

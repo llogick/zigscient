@@ -23,6 +23,10 @@ pub fn build(b: *std.Build) !void {
         },
     });
     const optimize = b.standardOptimizeOption(.{});
+    const is_debug = switch (optimize) {
+        .debug => true,
+        .safe, .fast, .small => false,
+    };
 
     const dev_env: DevEnv = b.option(DevEnv, "dev", "Build a compiler with a reduced feature set for development of specific features") orelse if (only_c) .bootstrap else .lsp_server;
 
@@ -30,8 +34,8 @@ pub fn build(b: *std.Build) !void {
     const single_threaded = false; //b.option(bool, "single-threaded", "Build artifacts that run in single threaded mode");
     const use_zig_libcxx = b.option(bool, "use-zig-libcxx", "If libc++ is needed, use zig's bundled version, don't try to integrate with the system") orelse false;
 
-    const test_step = b.step("test-compiler", "Run all compiler tests");
-    const skip_install_lib_files = b.option(bool, "no-lib", "skip copying of lib/ files and langref to installation prefix. Useful for development") orelse only_c or dev_env != .full;
+    const test_step = b.step("test-zig", "Run all compiler tests");
+    const skip_install_lib_files = b.option(bool, "no-lib", "skip copying of lib/ files and langref to installation prefix. Useful for development") orelse (only_c or dev_env != .full);
     const skip_install_langref = b.option(bool, "no-langref", "skip copying of langref to the installation prefix") orelse skip_install_lib_files;
     const std_docs = b.option(bool, "std-docs", "include standard library autodocs") orelse false;
     const no_bin = b.option(bool, "no-bin", "skip emitting compiler binary") orelse false;
@@ -106,6 +110,7 @@ pub fn build(b: *std.Build) !void {
     update_cpu_features_step.dependOn(&run_update_cpu_features.step);
 
     const no_matrix = b.option(bool, "no-matrix", "Limit test matrix to exactly one target configuration") orelse false;
+    const legalize_only = b.option(bool, "legalize-only", "Limit test matrix to target configurations where all legalizations are enabled") orelse false;
     const fuzz_only = b.option(bool, "fuzz-only", "Limit test matrix to one target suitable for fuzzing") orelse false;
     const skip_debug = b.option(bool, "skip-debug", "Main test suite skips debug builds") orelse false;
     const skip_release = b.option(bool, "skip-release", "Main test suite skips release builds") orelse no_matrix;
@@ -115,7 +120,6 @@ pub fn build(b: *std.Build) !void {
     const skip_non_native = b.option(bool, "skip-non-native", "Main test suite skips non-native builds") orelse no_matrix;
     const skip_libc = b.option(bool, "skip-libc", "Main test suite skips tests that link libc") orelse false;
     const skip_single_threaded = b.option(bool, "skip-single-threaded", "Main test suite skips tests that are single-threaded") orelse false;
-    const skip_compile_errors = b.option(bool, "skip-compile-errors", "Main test suite skips compile error tests") orelse false;
     const skip_spirv = b.option(bool, "skip-spirv", "Main test suite skips targets with spirv32/spirv64 architecture") orelse false;
     const skip_wasm = b.option(bool, "skip-wasm", "Main test suite skips targets with wasm32/wasm64 architecture") orelse false;
     const skip_freebsd = b.option(bool, "skip-freebsd", "Main test suite skips targets with freebsd OS") orelse false;
@@ -125,6 +129,7 @@ pub fn build(b: *std.Build) !void {
     const skip_darwin = b.option(bool, "skip-darwin", "Main test suite skips targets with darwin OSs") orelse false;
     const skip_linux = b.option(bool, "skip-linux", "Main test suite skips targets with linux OS") orelse false;
     const skip_llvm = b.option(bool, "skip-llvm", "Main test suite skips targets that use LLVM backend") orelse false;
+    const skip_cbe = b.option(bool, "skip-cbe", "Main test suite skips targets that use C backend") orelse false;
 
     const only_install_lib_files = b.option(bool, "lib-files-only", "Only install library files") orelse false;
 
@@ -154,6 +159,9 @@ pub fn build(b: *std.Build) !void {
     const enable_macos_sdk = b.option(bool, "enable-macos-sdk", "Run tests requiring presence of macOS SDK and frameworks") orelse enable_ios_sdk;
     const enable_symlinks_windows = b.option(bool, "enable-symlinks-windows", "Run tests requiring presence of symlinks on Windows") orelse false;
     const config_h_path_option = b.option([]const u8, "config_h", "Path to the generated config.h");
+    const spirv_test_executor = b.option([]const u8, "spirv-test-executor", "Path to the SPIR-V test executor");
+    const spirv_test_drivers: []const tests.SpirvDriver = b.option([]const tests.SpirvDriver, "spirv-test-driver", "Driver(s) to run the SPIR-V tests on") orelse &.{};
+    const spirv_test_lock_dir = b.option([]const u8, "spirv-test-lock-dir", "Directory in which SPIR-V test executors store advisory device locks");
 
     if (!skip_install_lib_files) {
         b.installDirectory(.{
@@ -205,9 +213,9 @@ pub fn build(b: *std.Build) !void {
     const value_tracing = b.option(bool, "value-tracing", "Enable extra state tracking to help troubleshoot bugs in the compiler (using the std.debug.Trace API)") orelse false;
 
     const mem_leak_frames: u32 = b.option(u32, "mem-leak-frames", "How many stack frames to print when a memory leak occurs. Tests get 2x this amount.") orelse blk: {
-        if (strip == true) break :blk @as(u32, 0);
-        if (optimize) |opt| if (opt != .debug) break :blk 0;
-        break :blk 4;
+        if (strip == true) break :blk 0;
+        if (is_debug) break :blk 4;
+        break :blk 0;
     };
 
     const exe_options = b.addOptions();
@@ -262,9 +270,15 @@ pub fn build(b: *std.Build) !void {
         exe.root_module.link_libc = true;
     }
 
-    const is_debug = if (optimize) |opt| opt == .debug else true;
     const enable_debug_extensions = b.option(bool, "debug-extensions", "Enable commands and options useful for debugging the compiler") orelse is_debug;
-    const enable_logging = b.option(bool, "log", "Enable debug logging with --debug-log") orelse is_debug;
+    const log_level: std.log.Level = b.option(std.log.Level, "log", "Enable logs of the given or higher severity. Passing 'debug' still requires passing '--debug-log' to actually see any debug logs.") orelse switch (enable_debug_extensions) {
+        true => .debug,
+        false => switch (optimize) {
+            .debug => .debug,
+            .safe, .fast => .info,
+            .small => .err,
+        },
+    };
 
     const opt_version_string = b.option([]const u8, "version-string", "Override Zig version string. Default is to find out with git.");
     const version_slice = bzz.compiler_internals_version;
@@ -280,8 +294,9 @@ pub fn build(b: *std.Build) !void {
         const cmake_cfg = if (static_llvm) null else blk: {
             const io = b.graph.io;
             const cwd: Io.Dir = .cwd();
-            if (findConfigH(b, config_h_path_option)) |config_h_path| {
-                const file_contents = cwd.readFileAlloc(io, config_h_path, arena, .limited(max_config_h_bytes)) catch unreachable;
+            if (try findConfigH(b, config_h_path_option)) |config_h_path| {
+                b.dependOnFileContents(b.graph.cwdRelativePath(config_h_path));
+                const file_contents = try cwd.readFileAlloc(io, config_h_path, arena, .limited(max_config_h_bytes));
                 break :blk parseConfigH(b, file_contents);
             } else {
                 std.log.warn("config.h could not be located automatically", .{});
@@ -325,7 +340,7 @@ pub fn build(b: *std.Build) !void {
     exe_options.addOption(std.SemanticVersion, "semver", semver);
 
     exe_options.addOption(bool, "enable_debug_extensions", enable_debug_extensions);
-    exe_options.addOption(bool, "enable_logging", enable_logging);
+    exe_options.addOption(std.log.Level, "log_level", log_level);
     exe_options.addOption(bool, "enable_tracy", tracy != null);
     exe_options.addOption(bool, "enable_tracy_callstack", tracy_callstack);
     exe_options.addOption(bool, "enable_tracy_allocation", tracy_allocation);
@@ -396,13 +411,15 @@ pub fn build(b: *std.Build) !void {
 
     const test_only: ?tests.ModuleTestOptions.TestOnly = if (no_matrix)
         .default
+    else if (legalize_only)
+        .legalize
     else if (fuzz_only)
         .{ .fuzz = optimize }
     else
         null;
 
     const fmt_include_paths = b.pathList(&.{ "lib", "src", "test", "tools", "build.zig", "build.zig.zon" });
-    const fmt_exclude_paths = b.pathList(&.{ "test/cases", "test/behavior/zon" });
+    const fmt_exclude_paths = b.pathList(&.{"test/behavior/zon"});
     const do_fmt = b.addFmt(.{
         .paths = fmt_include_paths,
         .exclude_paths = fmt_exclude_paths,
@@ -416,31 +433,6 @@ pub fn build(b: *std.Build) !void {
         .check = true,
     }).step);
     test_step.dependOn(check_fmt);
-
-    const test_cases_step = b.step("test-cases", "Run the main compiler test cases");
-    try tests.addCases(b, test_cases_step, .{
-        .test_filters = test_filters,
-        .test_target_filters = test_target_filters,
-        .skip_compile_errors = skip_compile_errors,
-        .skip_non_native = skip_non_native,
-        .skip_spirv = skip_spirv,
-        .skip_wasm = skip_wasm,
-        .skip_freebsd = skip_freebsd,
-        .skip_netbsd = skip_netbsd,
-        .skip_openbsd = skip_openbsd,
-        .skip_windows = skip_windows,
-        .skip_darwin = skip_darwin,
-        .skip_linux = skip_linux,
-        .skip_llvm = skip_llvm,
-        .skip_libc = skip_libc,
-    }, .{
-        .enable_llvm = enable_llvm,
-        .llvm_has_m68k = llvm_has_m68k,
-        .llvm_has_csky = llvm_has_csky,
-        .llvm_has_arc = llvm_has_arc,
-        .llvm_has_xtensa = llvm_has_xtensa,
-    });
-    test_step.dependOn(test_cases_step);
 
     const test_modules_step = b.step("test-modules", "Run the per-target module tests");
     test_step.dependOn(test_modules_step);
@@ -467,7 +459,11 @@ pub fn build(b: *std.Build) !void {
         .skip_darwin = skip_darwin,
         .skip_linux = skip_linux,
         .skip_llvm = skip_llvm,
+        .skip_cbe = skip_cbe,
         .skip_libc = skip_libc,
+        .spirv_test_executor = if (spirv_test_executor) |path| .{ .cwd_relative = path } else null,
+        .spirv_test_drivers = spirv_test_drivers,
+        .spirv_test_lock_dir = spirv_test_lock_dir,
         .max_rss = 4_000_000_000,
     }));
 
@@ -493,6 +489,7 @@ pub fn build(b: *std.Build) !void {
         .skip_darwin = skip_darwin,
         .skip_linux = skip_linux,
         .skip_llvm = skip_llvm,
+        .skip_cbe = skip_cbe,
         .skip_libc = true,
         .no_builtin = true,
         .max_rss = 4_000_000_000,
@@ -511,7 +508,7 @@ pub fn build(b: *std.Build) !void {
         .skip_single_threaded = skip_single_threaded,
         .skip_non_native = skip_non_native,
         .test_only = test_only,
-        .skip_spirv = true,
+        .skip_spirv = skip_spirv,
         .skip_wasm = skip_wasm,
         .skip_freebsd = skip_freebsd,
         .skip_netbsd = skip_netbsd,
@@ -520,6 +517,7 @@ pub fn build(b: *std.Build) !void {
         .skip_darwin = skip_darwin,
         .skip_linux = skip_linux,
         .skip_llvm = skip_llvm,
+        .skip_cbe = skip_cbe,
         .skip_libc = skip_libc,
         .max_rss = 9_600_000_000,
     }));
@@ -537,7 +535,7 @@ pub fn build(b: *std.Build) !void {
         .skip_single_threaded = true,
         .skip_non_native = skip_non_native,
         .test_only = test_only,
-        .skip_spirv = true,
+        .skip_spirv = skip_spirv,
         .skip_wasm = skip_wasm,
         .skip_freebsd = skip_freebsd,
         .skip_netbsd = skip_netbsd,
@@ -546,6 +544,7 @@ pub fn build(b: *std.Build) !void {
         .skip_darwin = skip_darwin,
         .skip_linux = skip_linux,
         .skip_llvm = skip_llvm,
+        .skip_cbe = skip_cbe,
         .skip_libc = skip_libc,
         .no_builtin = true,
         .max_rss = 4_000_000_000,
@@ -594,6 +593,7 @@ pub fn build(b: *std.Build) !void {
         .skip_darwin = skip_darwin,
         .skip_linux = skip_linux,
         .skip_llvm = skip_llvm,
+        .skip_cbe = skip_cbe,
         .max_rss = 4_300_000_000,
     }));
     test_step.dependOn(tests.addLinkTests(b, .{
@@ -611,42 +611,7 @@ pub fn build(b: *std.Build) !void {
         .skip_libc = skip_libc,
         .max_rss = 100_000_000,
     }));
-    test_step.dependOn(tests.addStackTraceTests(b, .{
-        .test_filters = test_filters,
-        .test_target_filters = test_target_filters,
-        .test_extra_targets = test_extra_targets,
-        .optimize_modes = optimize_modes,
-        .skip_non_native = skip_non_native,
-        .skip_freebsd = skip_freebsd,
-        .skip_netbsd = skip_netbsd,
-        .skip_openbsd = skip_openbsd,
-        .skip_windows = skip_windows,
-        .skip_darwin = skip_darwin,
-        .skip_linux = skip_linux,
-        .skip_llvm = skip_llvm,
-        .skip_libc = skip_libc,
-    }));
-    test_step.dependOn(tests.addErrorTraceTests(b, .{
-        .test_filters = test_filters,
-        .test_target_filters = test_target_filters,
-        .test_extra_targets = test_extra_targets,
-        .optimize_modes = optimize_modes,
-        .skip_non_native = skip_non_native,
-        .skip_freebsd = skip_freebsd,
-        .skip_netbsd = skip_netbsd,
-        .skip_openbsd = skip_openbsd,
-        .skip_windows = skip_windows,
-        .skip_darwin = skip_darwin,
-        .skip_linux = skip_linux,
-        .skip_llvm = skip_llvm,
-        .skip_libc = skip_libc,
-    }));
     test_step.dependOn(tests.addCliTests(b));
-    if (tests.addLlvmIrTests(b, .{
-        .enable_llvm = enable_llvm,
-        .test_filters = test_filters,
-        .test_target_filters = test_target_filters,
-    })) |test_llvm_ir_step| test_step.dependOn(test_llvm_ir_step);
 
     try addWasiUpdateStep(b, version);
 
@@ -663,6 +628,7 @@ pub fn build(b: *std.Build) !void {
         const update_mingw_run = b.addRunArtifact(update_mingw_exe);
         update_mingw_run.addDirectoryArg(b.path("lib"));
         update_mingw_run.addDirectoryArg(.{ .cwd_relative = mingw_src_path });
+        update_mingw_run.addDirectoryArg(b.path("src/libs/mingw"));
 
         update_mingw_step.dependOn(&update_mingw_run.step);
     } else {
@@ -723,13 +689,16 @@ pub fn build(b: *std.Build) !void {
     const runner = b.addExecutable(.{
         .name = "runner",
         .root_module = b.createModule(.{
-            .root_source_file = b.path("test/src/Runner.zig"),
+            .root_source_file = b.path("test/Runner.zig"),
             .target = b.graph.host,
+            .optimize = optimize,
         }),
     });
+    b.step("runner", "Compile the compiler test runner").dependOn(&runner.step);
     const runner_opts: tests.RunnerOptions = .{
         .test_filters = test_filters,
         .test_target_filters = test_target_filters,
+        .test_extra_targets = test_extra_targets,
         .skip_non_native = skip_non_native,
         .skip_wasm = skip_wasm,
         .skip_freebsd = skip_freebsd,
@@ -739,54 +708,112 @@ pub fn build(b: *std.Build) !void {
         .skip_darwin = skip_darwin,
         .skip_linux = skip_linux,
         .skip_llvm = skip_llvm,
+        .skip_cbe = skip_cbe,
+        .llvm_has_m68k = llvm_has_m68k,
+        .llvm_has_csky = llvm_has_csky,
+        .llvm_has_arc = llvm_has_arc,
+        .llvm_has_xtensa = llvm_has_xtensa,
         .gdb = b.option([]const u8, "gdb", "path to gdb binary"),
         .lldb = b.option([]const u8, "lldb", "path to lldb binary"),
     };
 
-    const test_incremental_step = b.step("test-incremental", "Run the incremental compilation tests");
-    try tests.addRunnerTests(b, runner, test_incremental_step, "test/incremental", tests.incremental_matrix, runner_opts);
-    test_step.dependOn(test_incremental_step);
+    const test_compiler_step = b.step("test-compiler", "Run the compiler tests");
+    try tests.addRunnerTests(b, runner, test_compiler_step, "test/compiler", @import("test/compiler/matrix.zon"), runner_opts);
+    test_step.dependOn(test_compiler_step);
 
     const test_debugger_step = b.step("test-debugger", "Run the debugger tests");
-    if (runner_opts.gdb == null and runner_opts.lldb == null) {
-        test_debugger_step.dependOn(&b.addFail("test-debugger requires -Dgdb and/or -Dlldb").step);
-    } else {
-        try tests.addRunnerTests(b, runner, test_debugger_step, "test/debugger", tests.debugger_matrix, runner_opts);
+    if (runner_opts.gdb != null or runner_opts.lldb != null) {
+        try tests.addRunnerTests(b, runner, test_debugger_step, "test/debugger", @import("test/debugger/matrix.zon"), runner_opts);
         test_step.dependOn(test_debugger_step);
+    } else test_debugger_step.dependOn(&b.addFail("test-debugger requires -Dgdb and/or -Dlldb").step);
+
+    const test_errors_step = b.step("test-errors", "Run the compile error tests");
+    try tests.addRunnerTests(b, runner, test_errors_step, "test/errors", @import("test/errors/matrix.zon"), runner_opts);
+    test_step.dependOn(test_errors_step);
+
+    const test_error_traces_step = b.step("test-error-traces", "Run the error trace tests");
+    try tests.addRunnerTests(b, runner, test_error_traces_step, "test/error_traces", @import("test/error_traces/matrix.zon"), runner_opts);
+    test_step.dependOn(test_error_traces_step);
+
+    const test_incremental_step = b.step("test-incremental", "Run the incremental compilation tests");
+    try tests.addRunnerTests(b, runner, test_incremental_step, "test/incremental", @import("test/incremental/matrix.zon"), runner_opts);
+    test_step.dependOn(test_incremental_step);
+
+    const test_llvm_step = b.step("test-llvm", "Run the LLVM IR tests");
+    try tests.addRunnerTests(b, runner, test_llvm_step, "test/llvm", @import("test/llvm/matrix.zon"), runner_opts);
+    test_step.dependOn(test_llvm_step);
+
+    const test_safety_step = b.step("test-safety", "Run the safety check tests");
+    try tests.addRunnerTests(b, runner, test_safety_step, "test/safety", @import("test/safety/matrix.zon"), runner_opts);
+    test_step.dependOn(test_safety_step);
+
+    const test_stack_traces_step = b.step("test-stack-traces", "Run the stack trace tests");
+    try tests.addRunnerTests(b, runner, test_stack_traces_step, "test/stack_traces", @import("test/stack_traces/matrix.zon"), runner_opts);
+    test_step.dependOn(test_stack_traces_step);
+
+    // Provide steps for manually building commands which are usually JIT-compiled. This can be
+    // useful during development, e.g. for using incremental compilation.
+    {
+        const objdump_step = b.step("objdump", "Build and install objdump (for development purposes only; usually JIT-compiled)");
+        const objdump_exe = b.addExecutable(.{
+            .name = "objdump",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("lib/compiler/Objdump.zig"),
+                .target = target,
+                .optimize = optimize,
+            }),
+        });
+        objdump_step.dependOn(&b.addInstallArtifact(objdump_exe, .{}).step);
+
+        const maker_step = b.step("maker", "Build and install maker (for development purposes only; usually JIT-compiled)");
+        const maker_exe = b.addExecutable(.{
+            .name = "maker",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("lib/compiler/Maker.zig"),
+                .target = target,
+                .optimize = optimize,
+            }),
+        });
+        maker_step.dependOn(&b.addInstallArtifact(maker_exe, .{}).step);
     }
 
     // Remove steps not relevant to the core of the project
     // Can always comment out to enable
     for (&[_][]const u8{
         "uninstall",
-        "test-compiler",
+        "test-zig",
         "test-docs",
         "langref",
         "std-docs",
         "docs",
         "update-cpu-features",
-        "check-mingw",
-        "gen-parser-oracle",
-        "check-parser-oracle",
-        "test-cases",
+        "runner",
         "test-modules",
         "test-behavior",
         "test-compiler-rt",
         "test-std",
-        "test-link",
         "test-libc",
         "test-unit",
         "test-standalone",
         "test-c-abi",
-        "test-stack-traces",
-        "test-error-traces",
+        "test-link",
         "test-cli",
-        "test-debugger",
-        "test-llvm-ir",
         "update-zig1",
         "update-mingw",
-        "test-incremental",
+        "check-mingw",
+        "gen-parser-oracle",
+        "check-parser-oracle",
         "test-libc-nsz",
+        "test-compiler",
+        "test-debugger",
+        "test-errors",
+        "test-error-traces",
+        "test-incremental",
+        "test-llvm",
+        "test-safety",
+        "test-stack-traces",
+        "objdump",
+        "maker",
     }) |tls_name| _ = b.top_level_steps.orderedRemove(tls_name);
 }
 
@@ -812,7 +839,7 @@ fn addWasiUpdateStep(b: *std.Build, version: [:0]const u8) !void {
     exe_options.addOption([:0]const u8, "version", version);
     exe_options.addOption(std.SemanticVersion, "semver", semver);
     exe_options.addOption(bool, "enable_debug_extensions", false);
-    exe_options.addOption(bool, "enable_logging", false);
+    exe_options.addOption(std.log.Level, "log_level", .err);
     exe_options.addOption(bool, "enable_tracy", false);
     exe_options.addOption(bool, "enable_tracy_callstack", false);
     exe_options.addOption(bool, "enable_tracy_allocation", false);
@@ -860,7 +887,7 @@ fn addWasiUpdateStep(b: *std.Build, version: [:0]const u8) !void {
 }
 
 const AddCompilerModOptions = struct {
-    optimize: ?std.lang.Optimize,
+    optimize: std.lang.Optimize,
     target: std.Build.ResolvedTarget,
     strip: ?bool = null,
     valgrind: ?bool = null,
@@ -904,24 +931,6 @@ fn addCompilerStep(b: *std.Build, options: AddCompilerModOptions) *std.Build.Ste
         .root_module = addCompilerMod(b, options),
     });
     exe.stack_size = stack_size;
-
-    // Must match the condition in CMakeLists.txt.
-    const function_data_sections = switch (options.target.result.cpu.arch) {
-        .arm,
-        .armeb,
-        .thumb,
-        .thumbeb,
-        .hexagon,
-        .powerpc,
-        .powerpcle,
-        .powerpc64,
-        .powerpc64le,
-        => true,
-        else => false,
-    };
-
-    exe.link_function_sections = function_data_sections;
-    exe.link_data_sections = function_data_sections;
 
     return exe;
 }
@@ -1107,11 +1116,11 @@ fn addCxxKnownPath(
     const arena = b.graph.arena;
 
     const path_padded = run: {
-        var args = std.array_list.Managed([]const u8).init(arena);
-        try args.append(ctx.cxx_compiler);
+        var args: std.ArrayList([]const u8) = .empty;
+        try args.append(arena, ctx.cxx_compiler);
         var it = std.mem.tokenizeAny(u8, ctx.cxx_compiler_arg1, &std.ascii.whitespace);
-        while (it.next()) |arg| try args.append(arg);
-        try args.append(b.fmt("-print-file-name={s}", .{objname}));
+        while (it.next()) |arg| try args.append(arena, arg);
+        try args.append(arena, b.fmt("-print-file-name={s}", .{objname}));
         break :run b.run(args.items);
     };
     var tokenizer = mem.tokenizeAny(u8, path_padded, "\r\n");
@@ -1175,7 +1184,7 @@ const CMakeConfig = struct {
 
 const max_config_h_bytes = 1 * 1024 * 1024;
 
-fn findConfigH(b: *std.Build, config_h_path_option: ?[]const u8) ?[]const u8 {
+fn findConfigH(b: *std.Build, config_h_path_option: ?[]const u8) std.mem.Allocator.Error!?[]const u8 {
     const arena = b.graph.arena;
     const io = b.graph.io;
     const cwd: Io.Dir = .cwd();
@@ -1193,21 +1202,25 @@ fn findConfigH(b: *std.Build, config_h_path_option: ?[]const u8) ?[]const u8 {
 
     var check_dir = fs.path.dirname(b.graph.zig_exe).?;
     while (true) {
-        var dir = cwd.openDir(io, check_dir, .{}) catch unreachable;
+        var dir = cwd.openDir(io, check_dir, .{}) catch |err| {
+            std.debug.panic("failed to open {q}: {t}", .{ check_dir, err });
+        };
         defer dir.close(io);
 
         // Check if config.h is present in dir
         var config_h_or_err = dir.openFile(io, "config.h", .{});
         if (config_h_or_err) |*file| {
             file.close(io);
-            return fs.path.join(
+            return try fs.path.join(
                 arena,
                 &[_][]const u8{ check_dir, "config.h" },
-            ) catch unreachable;
-        } else |e| switch (e) {
+            );
+        } else |err| switch (err) {
             error.FileNotFound => {},
-            else => unreachable,
+            else => |e| std.debug.panic("failed to check for config.h in {q}: {t}", .{ check_dir, e }),
         }
+
+        b.dependOnFileMetadata(b.graph.cwdRelativePath(check_dir).path(b, "config.h"));
 
         // Check if we reached the source root by looking for .git, and bail if so
         var git_dir_or_err = dir.openDir(io, ".git", .{});

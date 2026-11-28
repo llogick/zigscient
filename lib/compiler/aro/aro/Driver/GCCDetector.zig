@@ -239,7 +239,7 @@ fn collectLibDirsAndTriples(
             biarch_libdirs.appendSliceAssumeCapacity(&AArch64LibDirs);
             biarch_triple_aliases.appendSliceAssumeCapacity(&AArch64Triples);
         },
-        .aarch64_be => {
+        .aarch64be => {
             lib_dirs.appendSliceAssumeCapacity(&AArch64beLibDirs);
             triple_aliases.appendSliceAssumeCapacity(&AArch64beTriples);
             biarch_libdirs.appendSliceAssumeCapacity(&AArch64beLibDirs);
@@ -557,9 +557,9 @@ fn scanGCCForMultilibs(
     var detected: Multilib.Detected = .{};
     if (target.cpu.arch == .csky) {
         // TODO
-    } else if (target.cpu.arch.isMIPS()) {
+    } else if (target.cpu.arch.isMips()) {
         // TODO
-    } else if (target.cpu.arch.isRISCV()) {
+    } else if (target.cpu.arch.isRiscv()) {
         // TODO
     } else if (target.cpu.arch == .msp430) {
         // TODO

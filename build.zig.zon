@@ -4,20 +4,21 @@
     .version = "0.18.0-dev",
     // The minimum Zig version that is required to compile and test this project.
     // Must be a Zig version that is downloadable from https://ziglang.org/download/ or a mirror.
-    .minimum_zig_version = "0.18.0-dev.243+070276d8f",
+    .minimum_zig_version = "0.18.0-dev.1335+e73250965",
     // The minimum Zig version that the server's build_runner can handle:
     // A breaking change to the Zig Build System should be handled by updating the server's build runner (see src/build_runner)
-    .minimum_runtime_zig_version = "0.18.0-dev.249+faf8bbf5b",
+    .minimum_runtime_zig_version = "0.18.0-dev.1335+e73250965",
     // Would like to be accurate even during a dev cycle,
     // but there isn't an easy way to automate this based on the last cherry-picked commit
-    .compiler_internals_version = "0.18.0-dev.249+faf8bbf5b",
+    .compiler_internals_version = "0.18.0-dev.1335+e73250965",
     // The integrated langref version. A valid Zig release version or "master"
     // Used in links to documentation, ie https://ziglang.org/documentation/0.16.0/
     .langref_version = "master",
     .dependencies = .{
         .known_folders = .{
-            .url = "https://github.com/LamplightWorks/known-folders/archive/6da0d0c41b78b9ed2d34fa364fcb81b5ebece6c4.tar.gz",
-            .hash = "known_folders-0.0.0-Fy-PJiDLAAB98m3uYUzatrTb2mO2fpvwx2zpSroEtfbO",
+            .url = "https://github.com/LamplightWorks/known-folders/archive/42066dc46ca0ab4dd0d7fed2daf3c9307349d7a7.tar.gz",
+            .hash = "known_folders-0.0.0-Fy-PJiLLAABzqCdF6GWFmE36oCwioOh6Uxj4FF1Neanr",
+            // .path = "../../../llws-known-folders",
         },
         .diffz = .{
             .url = "https://github.com/LamplightWorks/diffz/archive/aac8aa99c436ab8277b0711922aad062c0167b12.tar.gz",
@@ -30,9 +31,9 @@
             // .path = "../../../lws-lsp-kit",
         },
         .extended_zccs = .{
-            .url = "https://github.com/llogick/extended-zccs/archive/ccaef3d355ea25d37154a4225391f3ddded10d1f.tar.gz",
-            .hash = "extended_zccs-0.17.0-dev-zEaUNkx9DgAuIqkf1ZUYvZXtWC17slcmKqnRfYyTLN3S",
-            //.path = "../../../extended-zccs",
+            .url = "https://github.com/llogick/extended-zccs/archive/a0e224556bbae0b4bde4f8a04c33971dbf724895.tar.gz",
+            .hash = "extended_zccs-0.17.0-dev-zEaUNmWVDgDADYoP7BOnXF-iBoOda0qfnAWsdoZ2G89R",
+            // .path = "../../../extended-zccs",
         },
         .tracy = .{
             .url = "https://github.com/wolfpld/tracy/archive/refs/tags/v0.13.1.tar.gz",

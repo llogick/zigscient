@@ -44,7 +44,8 @@ pub const std_options: std.Options = .{
 
 gpa: Allocator,
 graph: *Graph,
-install_paths: InstallPaths,
+install_paths: PrefixPaths,
+deployed_paths: PrefixPaths,
 scanned_config: *const ScannedConfig,
 /// Includes an extra auto-generated placeholder Step at the end that indicates
 /// configure must be rerun. It is done this way so that the hot path of file
@@ -109,7 +110,7 @@ const use_safe_allocator = switch (builtin.mode) {
     .fast, .small => false,
 };
 
-const InstallPaths = struct {
+const PrefixPaths = struct {
     prefix: Path,
     lib: Path,
     bin: Path,
@@ -222,6 +223,7 @@ pub const CliModule = struct {
 const Override = enum { inactive, active, print_configuration, watch };
 var override: Override = .inactive;
 pub const step_index_arg_prefix = "#$!:";
+pub const custom_json_data_prefix = "###LS_JSON_DATA###\n";
 
 pub fn main(init: process.Init.Minimal) !void {
     // The build runner is long-lived in the following use cases:
@@ -277,6 +279,7 @@ pub fn main(init: process.Init.Minimal) !void {
         .zig_lib_directory = zig_lib_directory,
         .build_root_directory = undefined,
         .random_seed = parseRandomSeed(seed_arg),
+        .host_target = std.zig.resolveTargetQueryOrFatal(io, arena, .{}),
     };
 
     const cmd = stringToEnum(enum { libc, init, fetch, build, @"cache-cat" }, cmd_name) orelse
@@ -530,14 +533,10 @@ pub fn main(init: process.Init.Minimal) !void {
             } else if (mem.eql(u8, arg, "--libc-runtimes") or mem.eql(u8, arg, "--glibc-runtimes")) {
                 // --glibc-runtimes was the old name of the flag; kept for compatibility for now.
                 graph.libc_runtimes_dir = nextArgOrFatal(args, &arg_i);
-            } else if (mem.eql(u8, arg, "--verbose-air")) {
-                graph.verbose_air = true;
             } else if (mem.eql(u8, arg, "--verbose-cc")) {
                 graph.verbose_cc = true;
             } else if (mem.eql(u8, arg, "--verbose-link")) {
                 graph.verbose_link = true;
-            } else if (mem.eql(u8, arg, "--verbose-llvm-ir")) {
-                graph.verbose_llvm_ir = true;
             } else if (mem.eql(u8, arg, "--watch")) {
                 if (override != .inactive) override = .watch; // custom
                 watch_flag = true;
@@ -715,42 +714,62 @@ pub fn main(init: process.Init.Minimal) !void {
     });
     defer main_progress_node.end();
 
-    const install_prefix_path: Path = if (graph.environ_map.get("DESTDIR")) |dest_dir| .{
-        .root_dir = .cwd(),
-        .sub_path = try Dir.path.join(arena, &.{ dest_dir, override_install_prefix orelse "/usr" }),
-    } else if (override_install_prefix) |cwd_relative| .{
-        .root_dir = .cwd(),
-        .sub_path = cwd_relative,
-    } else .{
-        .root_dir = graph.build_root_directory,
-        .sub_path = "zig-out",
+    const deployed_paths: PrefixPaths = blk: {
+        const prefix: Path = if (override_install_prefix) |cwd_relative| .{
+            .root_dir = .cwd(),
+            .sub_path = cwd_relative,
+        } else if (graph.environ_map.get("DESTDIR") != null) .{
+            .root_dir = .cwd(),
+            .sub_path = "/usr",
+        } else .{
+            .root_dir = graph.build_root_directory,
+            .sub_path = "zig-out",
+        };
+        break :blk .{
+            .prefix = prefix,
+            // The lib/bin/include overrides are interpreted relative to the
+            // install prefix unless absolute paths are used.
+            .lib = if (override_lib_dir) |lib_dir|
+                if (Dir.path.isAbsolute(lib_dir)) .{
+                    .root_dir = .cwd(),
+                    .sub_path = lib_dir,
+                } else try prefix.join(arena, lib_dir)
+            else
+                try prefix.join(arena, "lib"),
+            .bin = if (override_bin_dir) |bin_dir|
+                if (Dir.path.isAbsolute(bin_dir)) .{
+                    .root_dir = .cwd(),
+                    .sub_path = bin_dir,
+                } else try prefix.join(arena, bin_dir)
+            else
+                try prefix.join(arena, "bin"),
+            .include = if (override_include_dir) |include_dir|
+                if (Dir.path.isAbsolute(include_dir)) .{
+                    .root_dir = .cwd(),
+                    .sub_path = include_dir,
+                } else try prefix.join(arena, include_dir)
+            else
+                try prefix.join(arena, "include"),
+        };
     };
-
-    // These three overrides are meant to be relative to the install prefix,
-    // not current working directory, unless absolute paths are used.
-    const install_lib_path: Path = if (override_lib_dir) |lib_dir|
-        if (Dir.path.isAbsolute(lib_dir)) .{
+    const install_paths: PrefixPaths = if (graph.environ_map.get("DESTDIR")) |destdir| .{
+        .prefix = .{
             .root_dir = .cwd(),
-            .sub_path = lib_dir,
-        } else try install_prefix_path.join(arena, lib_dir)
-    else
-        try install_prefix_path.join(arena, "lib");
-
-    const install_bin_path: Path = if (override_bin_dir) |bin_dir|
-        if (Dir.path.isAbsolute(bin_dir)) .{
+            .sub_path = try Dir.path.join(arena, &.{ destdir, deployed_paths.prefix.sub_path }),
+        },
+        .lib = .{
             .root_dir = .cwd(),
-            .sub_path = bin_dir,
-        } else try install_prefix_path.join(arena, bin_dir)
-    else
-        try install_prefix_path.join(arena, "bin");
-
-    const install_include_path: Path = if (override_include_dir) |include_dir|
-        if (Dir.path.isAbsolute(include_dir)) .{
+            .sub_path = try Dir.path.join(arena, &.{ destdir, deployed_paths.lib.sub_path }),
+        },
+        .bin = .{
             .root_dir = .cwd(),
-            .sub_path = include_dir,
-        } else try install_prefix_path.join(arena, include_dir)
-    else
-        try install_prefix_path.join(arena, "include");
+            .sub_path = try Dir.path.join(arena, &.{ destdir, deployed_paths.bin.sub_path }),
+        },
+        .include = .{
+            .root_dir = .cwd(),
+            .sub_path = try Dir.path.join(arena, &.{ destdir, deployed_paths.include.sub_path }),
+        },
+    } else deployed_paths;
 
     const now = Io.Clock.Timestamp.now(io, .awake);
 
@@ -786,6 +805,8 @@ pub fn main(init: process.Init.Minimal) !void {
         break :s &protocol_server_allocation;
     } else null;
 
+    var discovered_unlazy_set: Fetch.JobQueue.UnlazySet = .empty; // uses global arena
+
     configure: while (true) {
         // Set of files that, if modified, imply that recompiling and rerunning
         // configurer is needed.
@@ -815,9 +836,12 @@ pub fn main(init: process.Init.Minimal) !void {
             .system_pkg_dir_path = system_pkg_dir_path,
             .print_configuration = print_configuration,
             .forks = forks.items,
+            .unlazy_set = &discovered_unlazy_set,
             .src_files = &configure_source_files,
             .error_bundle = if (protocol_server != null) &configure_error_bundle else null,
         })) |scanned_config| {
+            discovered_unlazy_set.clearRetainingCapacity();
+
             if (help_menu) {
                 scanned_config.printUsage(&graph, initStdoutWriter(io)) catch |err| switch (err) {
                     error.WriteFailed => return stdout_writer_allocation.err.?,
@@ -850,12 +874,8 @@ pub fn main(init: process.Init.Minimal) !void {
                 .gpa = gpa,
                 .graph = &graph,
                 .scanned_config = &scanned_config,
-                .install_paths = .{
-                    .prefix = install_prefix_path,
-                    .lib = install_lib_path,
-                    .bin = install_bin_path,
-                    .include = install_include_path,
-                },
+                .install_paths = install_paths,
+                .deployed_paths = deployed_paths,
 
                 .steps = &.{},
                 .generated_files = &.{},
@@ -897,7 +917,7 @@ pub fn main(init: process.Init.Minimal) !void {
                 try s.serveStringMessage(.bsp_configuration, try arena.print("{f}", .{scanned_config.path}));
 
                 var watch: ?Watch = null;
-                defer if (watch) |*w| w.deinit();
+                defer if (Watch.have_impl) if (watch) |*w| w.deinit();
 
                 const Event = union(enum) {
                     message: Reader.Error!Client.Message.Header,
@@ -940,14 +960,15 @@ pub fn main(init: process.Init.Minimal) !void {
                                 try select.concurrent(.message, Server.receiveMessage, .{s});
 
                                 maker.watch = body.flags.watch;
-                                maker.prepare(steps, &configure_source_files) catch |err| switch (err) {
+                                maker.prepare(steps, &configure_source_files, &discovered_unlazy_set) catch |err| switch (err) {
+                                    error.OutOfMemory => |e| return e,
                                     error.DependencyLoopDetected, error.InsufficientMemory => {
-                                        // TODO handle DependencyLoopDetected as error.FailedButCacheIntact
-                                        // and handle InsufficientMemory as error.AlreadyReported
+                                        // TODO handle error.DependencyLoopDetected as error.FailedButCacheIntact
+                                        // TODO handle error.InsufficientMemory as error.AlreadyReported
                                         _ = io.lockStderr(&.{}, graph.stderr_mode) catch {};
                                         process.exit(1);
                                     },
-                                    else => |e| return e,
+                                    error.LazyDependencyNeeded => continue :configure,
                                 };
 
                                 try maker.makeSteps(main_progress_node, null);
@@ -963,6 +984,7 @@ pub fn main(init: process.Init.Minimal) !void {
                                     });
                                     is_fs_watching = true;
                                 } else if (watch) |*w| {
+                                    if (!Watch.have_impl) unreachable;
                                     w.deinit();
                                     watch = null;
                                 }
@@ -1004,14 +1026,15 @@ pub fn main(init: process.Init.Minimal) !void {
             const initial_steps = try maker.resolveTopLevelSteps(step_names.items);
             defer gpa.free(initial_steps);
 
-            maker.prepare(initial_steps, &configure_source_files) catch |err| switch (err) {
+            maker.prepare(initial_steps, &configure_source_files, &discovered_unlazy_set) catch |err| switch (err) {
+                error.OutOfMemory => |e| return e,
                 error.DependencyLoopDetected, error.InsufficientMemory => {
-                    // TODO handle DependencyLoopDetected as error.FailedButCacheIntact
-                    // and handle InsufficientMemory as error.AlreadyReported
+                    // TODO handle error.DependencyLoopDetected as error.FailedButCacheIntact
+                    // TODO handle error.InsufficientMemory as error.AlreadyReported
                     _ = io.lockStderr(&.{}, graph.stderr_mode) catch {};
                     process.exit(1);
                 },
-                else => |e| return e,
+                error.LazyDependencyNeeded => continue :configure,
             };
 
             var w: Watch = w: {
@@ -1019,7 +1042,7 @@ pub fn main(init: process.Init.Minimal) !void {
                 if (!Watch.have_impl) fatal("--watch not yet implemented for {t}", .{native_os});
                 break :w try .init(&maker);
             };
-            defer if (watch_flag) w.deinit();
+            defer if (Watch.have_impl and watch_flag) w.deinit();
 
             if (web_server) |ws| try ws.updateConfiguration(&maker);
 
@@ -1048,6 +1071,7 @@ pub fn main(init: process.Init.Minimal) !void {
                     );
 
                     var file_writer = std.Io.File.stdout().writer(io, &.{});
+                    file_writer.interface.writeAll(custom_json_data_prefix) catch return file_writer.err.?;
                     file_writer.interface.writeAll(stringified_build_config) catch return file_writer.err.?;
                     std.process.exit(0);
                 }
@@ -1122,6 +1146,9 @@ pub fn main(init: process.Init.Minimal) !void {
                     if (help_menu) printUsageWithoutConfiguration(&graph, "build.zig compilation failure");
                     break :c true;
                 },
+                error.StdoutWriteFailed => {
+                    fatal("failed writing to stdout: {t}", .{stdout_writer_allocation.err.?});
+                },
                 else => |e| w: {
                     log.err("configuration failed: {t}", .{e});
                     break :w false;
@@ -1179,11 +1206,19 @@ const ConfigureOptions = struct {
     system_pkg_dir_path: ?[]const u8,
     print_configuration: PrintConfiguration,
     forks: []Fork,
+    unlazy_set: *Fetch.JobQueue.UnlazySet,
     src_files: *Cache.Manifest.SelfContainedFiles,
     error_bundle: ?*ErrorBundle = null,
 };
 
-fn configure(graph: *Graph, options: ConfigureOptions) !ScannedConfig {
+const ConfigureError = Allocator.Error || Io.Cancelable || error{
+    Unexpected,
+    AlreadyReported,
+    FailedButCacheIntact,
+    StdoutWriteFailed,
+};
+
+fn configure(graph: *Graph, options: ConfigureOptions) ConfigureError!ScannedConfig {
     const configure_argv = options.configure_argv;
     const gpa = graph.cache.gpa;
     const io = graph.io;
@@ -1194,8 +1229,7 @@ fn configure(graph: *Graph, options: ConfigureOptions) !ScannedConfig {
     var http_client: std.http.Client = .{ .allocator = gpa, .io = io };
     defer http_client.deinit();
 
-    var unlazy_set: Package.Fetch.JobQueue.UnlazySet = .{};
-    var fork_set: Package.Fetch.JobQueue.ForkSet = .{};
+    var fork_set: Fetch.JobQueue.ForkSet = .{};
 
     {
         // Populate fork_set.
@@ -1330,7 +1364,7 @@ fn configure(graph: *Graph, options: ConfigureOptions) !ScannedConfig {
                 // Reset fork match counts.
                 for (fork_set.keys()) |*fork| fork.uses = 0;
 
-                var job_queue: Package.Fetch.JobQueue = .{
+                var job_queue: Fetch.JobQueue = .{
                     .io = io,
                     .http_client = &http_client,
                     .global_cache = graph.global_cache_root,
@@ -1340,7 +1374,7 @@ fn configure(graph: *Graph, options: ConfigureOptions) !ScannedConfig {
                     },
                     .recursive = true,
                     .debug_hash = false,
-                    .unlazy_set = unlazy_set,
+                    .unlazy_set = options.unlazy_set.*,
                     .fork_set = fork_set,
                     .mode = options.fetch_mode,
                     .prog_node = fetch_prog_node,
@@ -1349,7 +1383,19 @@ fn configure(graph: *Graph, options: ConfigureOptions) !ScannedConfig {
                 defer job_queue.deinit();
 
                 if (options.system_pkg_dir_path == null) {
-                    try http_client.initDefaultProxies(arena, &graph.environ_map);
+                    http_client.initDefaultProxies(arena, &graph.environ_map) catch |err| switch (err) {
+                        error.NameTooLong,
+                        error.InvalidHostName,
+                        error.InvalidPort,
+                        error.InvalidFormat,
+                        error.UnexpectedCharacter,
+                        error.UriMissingHost,
+                        => |e| {
+                            log.err("failed to initialize HTTP client: {t}", .{e});
+                            return error.AlreadyReported;
+                        },
+                        else => |e| return e,
+                    };
                 }
 
                 try job_queue.all_fetches.ensureUnusedCapacity(gpa, 1);
@@ -1357,12 +1403,17 @@ fn configure(graph: *Graph, options: ConfigureOptions) !ScannedConfig {
 
                 const phantom_package_root: Cache.Path = .{ .root_dir = options.build_root.directory };
 
-                var fetch: Package.Fetch = .{
+                var fetch: Fetch = .{
                     .arena = std.heap.ArenaAllocator.init(gpa),
                     .location = .{ .relative_path = phantom_package_root },
                     .location_tok = 0,
                     .hash_tok = .none,
                     .name_tok = 0,
+                    .name = "",
+                    .parent_specified_paths = .empty,
+                    .parent_specified_paths_tok = .none,
+                    .parent_specified_version = undefined,
+                    .parent_specified_version_tok = .none,
                     .lazy_status = .eager,
                     .remote_package_root = phantom_package_root,
                     .parent_package_root = phantom_package_root,
@@ -1389,11 +1440,11 @@ fn configure(graph: *Graph, options: ConfigureOptions) !ScannedConfig {
                 job_queue.all_fetches.appendAssumeCapacity(&fetch);
 
                 job_queue.table.putAssumeCapacityNoClobber(
-                    Package.Fetch.relativePathDigest(phantom_package_root, graph.global_cache_root),
+                    Fetch.relativePathDigest(phantom_package_root, graph.global_cache_root),
                     &fetch,
                 );
 
-                job_queue.group.async(io, Package.Fetch.workerRun, .{ &fetch, "root" });
+                job_queue.group.async(io, Fetch.workerRun, .{ &fetch, "root" });
                 try job_queue.group.await(io);
 
                 {
@@ -1430,11 +1481,11 @@ fn configure(graph: *Graph, options: ConfigureOptions) !ScannedConfig {
                     printPkgTree(.{
                         .writer = initStdoutWriter(io),
                         .mode = try .detect(io, .stdout(), NO_COLOR, CLICOLOR_FORCE),
-                    }, arena, &job_queue, &fetch) catch |err| switch (err) {
-                        error.WriteFailed => return stdout_writer_allocation.err.?,
+                    }, arena, graph.global_cache_root, &job_queue, &fetch, &fork_set) catch |err| switch (err) {
+                        error.WriteFailed => return error.StdoutWriteFailed,
                         else => |e| return e,
                     };
-                    try stdout_writer_allocation.flush();
+                    stdout_writer_allocation.flush() catch return error.StdoutWriteFailed;
                     process.exit(0);
                 }
 
@@ -1443,7 +1494,7 @@ fn configure(graph: *Graph, options: ConfigureOptions) !ScannedConfig {
                     process.exit(0);
                 }
 
-                try validateFingerprints(gpa, &job_queue);
+                try validateFingerprints(gpa, &job_queue, &fork_set);
 
                 // Create the dependencies.zig file for configurer to
                 // obtain via `@import("@dependencies")`.
@@ -1465,11 +1516,17 @@ fn configure(graph: *Graph, options: ConfigureOptions) !ScannedConfig {
                         .root_dir = graph.local_cache_root,
                         .sub_path = try arena.print("o/{s}/dependencies.zig", .{&hex_digest}),
                     };
-                    var atomic_file = try dependencies_zig_path.root_dir.handle.createFileAtomic(
+                    var atomic_file = dependencies_zig_path.root_dir.handle.createFileAtomic(
                         io,
                         dependencies_zig_path.sub_path,
                         .{ .make_path = true, .replace = true },
-                    );
+                    ) catch |err| switch (err) {
+                        error.Canceled => |e| return e,
+                        else => |e| {
+                            log.err("failed to write {qf}: {t}", .{ dependencies_zig_path, e });
+                            return error.AlreadyReported;
+                        },
+                    };
                     defer atomic_file.deinit(io);
                     atomic_file.file.writeStreamingAll(io, dependencies_source.items) catch |err|
                         fatal("writing dependencies.zig contents: {t}", .{err});
@@ -1477,6 +1534,10 @@ fn configure(graph: *Graph, options: ConfigureOptions) !ScannedConfig {
                         fatal("replacing {f}: {t}", .{ dependencies_zig_path, err });
 
                     deps_mod.root_path = try dependencies_zig_path.toString(arena);
+
+                    if (config_man) |man| {
+                        man.hash.addBytes(&hex_digest);
+                    }
                 }
 
                 {
@@ -1489,10 +1550,29 @@ fn configure(graph: *Graph, options: ConfigureOptions) !ScannedConfig {
                             // The first one is a dummy package for the current project.
                             continue;
                         }
-                        if (!f.has_build_zig)
-                            continue;
-                        const hash_slice = try arena.dupe(u8, hash.toSlice());
+                        if (!f.has_build_zig) continue;
 
+                        if (f.have_manifest) {
+                            const project_id: Package.ProjectId = .init(f.manifest.name, f.manifest.id);
+                            if (fork_set.getKeyPtrAdapted(project_id, @as(Fetch.JobQueue.Fork.Adapter, .{}))) |fork| {
+                                const path = try fork.path.toString(arena);
+                                const gop = deps_mod.deps.getOrPutAssumeCapacity(path);
+                                if (gop.found_existing) {
+                                    assert(fork.uses > 1);
+                                    f.cli_module = gop.value_ptr.*;
+                                } else {
+                                    const m = try arena.create(CliModule);
+                                    m.* = .{
+                                        .root_path = try f.package_root.toString(arena),
+                                        .name = path,
+                                    };
+                                    gop.value_ptr.* = m;
+                                    f.cli_module = m;
+                                }
+                                continue;
+                            }
+                        }
+                        const hash_slice = try arena.dupe(u8, hash.toSlice());
                         const m = try arena.create(CliModule);
                         m.* = .{
                             .root_path = try f.package_root.toString(arena),
@@ -1514,8 +1594,8 @@ fn configure(graph: *Graph, options: ConfigureOptions) !ScannedConfig {
                         const man = &f.manifest;
                         const dep_names = man.dependencies.keys();
                         try mod.deps.ensureUnusedCapacity(arena, @intCast(dep_names.len));
-                        for (dep_names, man.dependencies.values()) |name, dep| {
-                            const dep_digest = Package.Fetch.depDigest(
+                        for (dep_names, man.dependencies.values()) |name, *dep| {
+                            const dep_digest = Fetch.depDigest(
                                 f.package_root,
                                 graph.global_cache_root,
                                 dep,
@@ -1599,11 +1679,17 @@ fn configure(graph: *Graph, options: ConfigureOptions) !ScannedConfig {
             .root_dir = graph.local_cache_root,
             .sub_path = try arena.print("tmp" ++ Dir.path.sep_str ++ "{x}", .{randInt(io, u64)}),
         };
-        const config_tmp_file: Io.File = try config_tmp_path.root_dir.handle.createFile(
+        const config_tmp_file: Io.File = config_tmp_path.root_dir.handle.createFile(
             io,
             config_tmp_path.sub_path,
             .{ .read = true, .exclusive = true },
-        );
+        ) catch |err| switch (err) {
+            error.Canceled => |e| return e,
+            else => |e| {
+                log.err("failed to create {qf}: {t}", .{ config_tmp_path, e });
+                return error.AlreadyReported;
+            },
+        };
         defer config_tmp_file.close(io);
 
         const term = term: {
@@ -1618,7 +1704,7 @@ fn configure(graph: *Graph, options: ConfigureOptions) !ScannedConfig {
             break :term child.wait(io) catch |err|
                 fatal("failed to wait configure script {q}: {t}", .{ configure_argv[0], err });
         };
-        if (!term.success()) {
+        if (!term.eql(.success)) {
             // Failure to produce the configuration file.
             fatal("configure command {f}: {f}", .{ term, @as(std.zig.SubprocessCommand, .{
                 .argv = configure_argv,
@@ -1635,39 +1721,50 @@ fn configure(graph: *Graph, options: ConfigureOptions) !ScannedConfig {
 
         if (configuration.unlazy_deps.len != 0) {
             var any_errors = false;
-            for (configuration.unlazy_deps) |hash_string| {
-                const hash = hash_string.slice(&configuration);
-                assert(hash.len != 0);
-                if (hash.len > Package.Hash.max_len) {
-                    log.err("invalid digest (length {d} exceeds maximum): {q}", .{ hash.len, hash });
-                    any_errors = true;
-                    continue;
+            options.unlazy_set.clearRetainingCapacity();
+            for (configuration.unlazy_deps) |unlazy_dep| {
+                if (unlazy_dep.step != .none) continue; // Handled in `prepare`.
+                for (unlazy_dep.list.slice(&configuration)) |hash_string| {
+                    const hash = hash_string.slice(&configuration);
+                    assert(hash.len != 0);
+                    if (hash.len > Package.Hash.max_len) {
+                        log.err("invalid digest (length {d} exceeds maximum): {q}", .{ hash.len, hash });
+                        any_errors = true;
+                        continue;
+                    }
+                    log.info("fetching lazy dependency {s}", .{hash});
+                    try options.unlazy_set.put(arena, .fromSlice(hash), {});
                 }
-                log.info("fetching lazy dependency {s}", .{hash});
-                try unlazy_set.put(arena, .fromSlice(hash), {});
             }
             if (any_errors) return error.FailedButCacheIntact;
             if (options.system_pkg_dir_path) |p| {
-                // In this mode, the system needs to provide these packages; they
-                // cannot be fetched by Zig.
+                // In this mode, the system needs to provide these packages; they cannot be fetched by Zig.
                 const s = Dir.path.sep_str;
-                for (unlazy_set.keys()) |*hash| {
+                for (options.unlazy_set.keys()) |*hash| {
                     log.err("lazy dependency package not found: {s}" ++ s ++ "{s}", .{ p, hash.toSlice() });
                 }
                 log.info("remote package fetching disabled due to --system mode", .{});
                 log.info("dependencies might be avoidable depending on build configuration", .{});
                 return error.FailedButCacheIntact;
             }
-            continue :cp;
+            if (options.unlazy_set.count() != 0) continue :cp;
         }
 
         if (config_man) |man| for (configuration.path_deps) |path_dep| {
             const path = try confPathDepToCachePath(arena, graph, &configuration, path_dep);
-            try man.addDiscoveredPath(.{
+            var diag: Cache.Manifest.AddDiscoveredPathDiagnostic = undefined;
+            man.addDiscoveredPath(.{
                 .discovered_path = .{ .unresolved = path },
                 .handle = if (path_dep.flags.is_directory) .{ .dir = null } else .{ .file = null },
                 .metadata_only = path_dep.flags.metadata_only,
-            });
+                .diagnostic = &diag,
+            }) catch |err| switch (err) {
+                error.FileSystemFailure => {
+                    log.err("failed to register dependency on {qf}: {f}", .{ path, diag });
+                    return error.AlreadyReported;
+                },
+                else => |e| return e,
+            };
         };
 
         // If it is poisoned, there is no point in moving it to cached
@@ -1795,7 +1892,11 @@ const ValidFingerprintTable = std.array_hash_map.Custom(
 
 /// Ensure that the dependency tree did not have any fingerprint matches with the same semantic version but
 /// differing package hashes.
-fn validateFingerprints(gpa: Allocator, job_queue: *const Fetch.JobQueue) !void {
+fn validateFingerprints(
+    gpa: Allocator,
+    job_queue: *const Fetch.JobQueue,
+    fork_set: *const Fetch.JobQueue.ForkSet,
+) !void {
     var any_errors = false;
 
     var table: ValidFingerprintTable = .empty;
@@ -1803,8 +1904,13 @@ fn validateFingerprints(gpa: Allocator, job_queue: *const Fetch.JobQueue) !void 
 
     for (job_queue.table.keys(), job_queue.table.values()) |pkg_hash, fetch| {
         if (!fetch.have_manifest) continue;
+
+        // Forked packages are exempt since they overide multiple package hashes to have the forked contents.
+        const project_id: Package.ProjectId = .init(fetch.manifest.name, fetch.manifest.id);
+        if (fork_set.containsAdapted(project_id, @as(Fetch.JobQueue.Fork.Adapter, .{}))) continue;
+
         const gop = try table.getOrPut(gpa, .{
-            .project_id = .init(fetch.manifest.name, fetch.manifest.id),
+            .project_id = project_id,
             .version = fetch.manifest.version,
         });
         if (gop.found_existing) {
@@ -1841,8 +1947,10 @@ fn validateFingerprints(gpa: Allocator, job_queue: *const Fetch.JobQueue) !void 
 fn printPkgTree(
     terminal: Io.Terminal,
     arena: Allocator,
+    global_cache_root: Cache.Directory,
     job_queue: *const Fetch.JobQueue,
     root_fetch: *const Fetch,
+    fork_set: *const Fetch.JobQueue.ForkSet,
 ) !void {
     if (!root_fetch.have_manifest) return;
     const names = root_fetch.manifest.dependencies.keys();
@@ -1851,37 +1959,49 @@ fn printPkgTree(
             .parent = null,
             .last = i == names.len - 1,
         };
-        try printPkgTreeChild(terminal, arena, job_queue, &print_node, name, dep.hash);
+        switch (dep.location) {
+            .url => {
+                const child_hash = if (dep.hash) |h| Package.Hash.fromSlice(h) else null;
+                try printPkgTreeChild(terminal, arena, global_cache_root, job_queue, &print_node, name, child_hash, fork_set);
+            },
+            .path => {
+                const child_hash = Fetch.depDigest(root_fetch.package_root, global_cache_root, dep);
+                try printPkgTreeChild(terminal, arena, global_cache_root, job_queue, &print_node, name, child_hash, fork_set);
+            },
+        }
     }
 }
 
 fn printPkgTreeChild(
     terminal: Io.Terminal,
     arena: Allocator,
+    global_cache_root: Cache.Directory,
     job_queue: *const Fetch.JobQueue,
     parent_print_node: *const PrintNode,
     dep_name: []const u8,
-    opt_hash: ?[]const u8,
+    opt_pkg_hash: ?Package.Hash,
+    fork_set: *const Fetch.JobQueue.ForkSet,
 ) !void {
     const w = terminal.writer;
     try parent_print_node.printPrefixedChild(w, terminal.mode);
     try w.writeAll(dep_name);
 
-    const hash = opt_hash orelse {
+    const pkg_hash = opt_pkg_hash orelse {
         try terminal.setColor(.red);
         try w.writeAll(" (missing hash)\n");
         try terminal.setColor(.reset);
         return;
     };
     try terminal.setColor(.dim);
-    try w.print(" {s}", .{hash});
+    try w.print(" {s}", .{pkg_hash.toSlice()});
     try terminal.setColor(.reset);
-    const child_fetch = job_queue.table.get(.fromSlice(hash)) orelse {
+    const child_fetch = job_queue.table.get(pkg_hash) orelse {
         try terminal.setColor(.red);
         try w.writeAll(" (fetch failed)\n");
         try terminal.setColor(.reset);
         return;
     };
+
     switch (child_fetch.lazy_status) {
         .eager, .available => {},
         .unavailable => {
@@ -1891,8 +2011,19 @@ fn printPkgTreeChild(
             return;
         },
     }
+    if (!child_fetch.have_manifest) {
+        try w.writeByte('\n');
+        return;
+    }
+
+    const project_id: Package.ProjectId = .init(child_fetch.manifest.name, child_fetch.manifest.id);
+    if (fork_set.getKeyPtrAdapted(project_id, @as(Fetch.JobQueue.Fork.Adapter, .{}))) |fork| {
+        try terminal.setColor(.yellow);
+        try w.print(" (fork: {f})", .{fork.path});
+        try terminal.setColor(.reset);
+    }
+
     try w.writeByte('\n');
-    if (!child_fetch.have_manifest) return;
 
     const names = child_fetch.manifest.dependencies.keys();
     for (names, child_fetch.manifest.dependencies.values(), 0..) |name, *dep, i| {
@@ -1900,7 +2031,16 @@ fn printPkgTreeChild(
             .parent = parent_print_node,
             .last = i == names.len - 1,
         };
-        try printPkgTreeChild(terminal, arena, job_queue, &print_node, name, dep.hash);
+        switch (dep.location) {
+            .url => {
+                const child_hash = if (dep.hash) |h| Package.Hash.fromSlice(h) else null;
+                try printPkgTreeChild(terminal, arena, global_cache_root, job_queue, &print_node, name, child_hash, fork_set);
+            },
+            .path => {
+                const child_hash = Fetch.depDigest(child_fetch.package_root, global_cache_root, dep);
+                try printPkgTreeChild(terminal, arena, global_cache_root, job_queue, &print_node, name, child_hash, fork_set);
+            },
+        }
     }
 }
 
@@ -2011,6 +2151,11 @@ fn cmdFetch(gpa: Allocator, graph: *Graph, args: []const []const u8) !void {
         .location_tok = 0,
         .hash_tok = .none,
         .name_tok = 0,
+        .name = "",
+        .parent_specified_paths = .empty,
+        .parent_specified_paths_tok = .none,
+        .parent_specified_version = undefined,
+        .parent_specified_version_tok = .none,
         .lazy_status = .eager,
         .remote_package_root = undefined,
         .parent_package_root = if (build_root_initialized) .{ .root_dir = build_root.directory } else .cwd(),
@@ -2251,6 +2396,7 @@ fn cacheCatOne(input_hex_digest: []const u8, contents: []const u8, writer: *Io.W
         try file_obj.field("digest", @as([]const u8, &hex_digest), .{});
         if (file.flags.is_directory) try file_obj.field("directory", true, .{});
         if (file.flags.metadata_only) try file_obj.field("metadata", true, .{});
+        if (!file.flags.exists) try file_obj.field("exists", false, .{});
         try file_obj.field("prefix", file.flags.prefix, .{});
         try file_obj.field("path", path, .{});
         try file_obj.end();
@@ -2487,7 +2633,7 @@ fn cmdLibC(gpa: Allocator, graph: *Graph, args: []const []const u8) !void {
     const target_query = std.zig.parseTargetQueryOrReportFatalError(gpa, .{
         .arch_os_abi = target_arch_os_abi,
     });
-    const target = std.zig.resolveTargetQueryOrFatal(io, target_query);
+    const target = std.zig.resolveTargetQueryOrFatal(io, arena, target_query);
 
     if (print_includes) {
         const libc_installation: ?*LibCInstallation = libc: {
@@ -2575,7 +2721,7 @@ fn markFailedStepsDirty(maker: *Maker) void {
     for (all_steps) |step_index| {
         const step = maker.stepByIndex(step_index);
         switch (step.state) {
-            .success => step.result_cached = true,
+            .success => step.result_cache_status = .hit,
             else => continue,
         }
     }
@@ -2631,7 +2777,8 @@ fn prepare(
     maker: *Maker,
     step_indices: []const Configuration.Step.Index,
     configure_source_files: *const Cache.Manifest.SelfContainedFiles,
-) !void {
+    discovered_unlazy_set: *Fetch.JobQueue.UnlazySet,
+) error{ InsufficientMemory, OutOfMemory, DependencyLoopDetected, LazyDependencyNeeded }!void {
     const gpa = maker.gpa;
     const graph = maker.graph;
     const arena = graph.arena;
@@ -2679,40 +2826,67 @@ fn prepare(
         try constructGraphAndCheckForDependencyLoop(maker, s, &maker.step_stack, rand);
     }
 
-    {
-        // Check that we have enough memory to complete the build.
-        var any_problems = false;
-        var max_needed: u64 = 0;
-        for (step_stack.keys()) |step_index| {
-            const make_step = maker.stepByIndex(step_index);
-            const conf_step = step_index.ptr(c);
-            const max_rss = conf_step.max_rss.toBytes();
-            if (max_rss == 0) continue;
-            max_needed = @max(max_needed, max_rss);
-            if (max_rss > maker.available_rss) {
-                if (maker.skip_oom_steps) {
-                    make_step.state = .skipped_oom;
-                    for (make_step.dependants.items) |dependant| {
-                        maker.stepByIndex(dependant).pending_deps -= 1;
-                    }
-                } else {
-                    log.err("{s}{s}: this step declares an upper bound of {d} bytes of memory, exceeding the available {d} bytes of memory", .{
-                        conf_step.owner.depPrefixSlice(c),
-                        conf_step.name.slice(c),
-                        max_rss,
-                        maker.available_rss,
-                    });
-                    any_problems = true;
+    // Notice when a step's participation in the evaluation graph implies that additional package dependencies
+    // must be fetched.
+    var needed_step_deps: std.array_hash_map.Auto(Configuration.Step.Index, Configuration.StringList) = .empty;
+    defer needed_step_deps.deinit(gpa);
+
+    for (c.unlazy_deps) |unlazy_dep| {
+        const step_index = unlazy_dep.step.unwrap() orelse continue; // Handled in `configure`.
+        try needed_step_deps.put(gpa, step_index, unlazy_dep.list);
+    }
+
+    assert(discovered_unlazy_set.count() == 0);
+    for (step_stack.keys()) |step_index| {
+        const interned_string_list = needed_step_deps.get(step_index) orelse continue;
+        const hash_strings = interned_string_list.slice(c);
+        for (hash_strings) |hash_string| {
+            const hash = hash_string.slice(c);
+            log.debug("due to step {s}, fetching lazy {s}", .{ step_index.ptr(c).name.slice(c), hash });
+            try discovered_unlazy_set.put(arena, .fromSlice(hash), {});
+        }
+    }
+    if (discovered_unlazy_set.count() != 0) return error.LazyDependencyNeeded;
+
+    try checkSufficientMemory(maker);
+}
+
+fn checkSufficientMemory(maker: *Maker) error{InsufficientMemory}!void {
+    const step_stack = &maker.step_stack;
+    const c = &maker.scanned_config.configuration;
+
+    // Check that we have enough memory to complete the build.
+    var any_problems = false;
+    var max_needed: u64 = 0;
+    for (step_stack.keys()) |step_index| {
+        const make_step = maker.stepByIndex(step_index);
+        const conf_step = step_index.ptr(c);
+        const max_rss = conf_step.max_rss.toBytes();
+        if (max_rss == 0) continue;
+        max_needed = @max(max_needed, max_rss);
+        if (max_rss > maker.available_rss) {
+            if (maker.skip_oom_steps) {
+                make_step.state = .skipped_oom;
+                for (make_step.dependants.items) |dependant| {
+                    maker.stepByIndex(dependant).pending_deps -= 1;
                 }
+            } else {
+                log.err("{s}{s}: this step declares an upper bound of {d} bytes of memory, exceeding the available {d} bytes of memory", .{
+                    conf_step.owner.depPrefixSlice(c),
+                    conf_step.name.slice(c),
+                    max_rss,
+                    maker.available_rss,
+                });
+                any_problems = true;
             }
         }
-        if (any_problems) {
-            log.info("use --skip-oom-steps to proceed, skipping memory limited steps", .{});
-            if (maker.max_rss_is_default) {
-                log.info("use --maxrss {d} to proceed, risking system memory exhaustion", .{max_needed});
-            }
-            return error.InsufficientMemory;
+    }
+    if (any_problems) {
+        log.info("use --skip-oom-steps to proceed, skipping memory limited steps", .{});
+        if (maker.max_rss_is_default) {
+            log.info("use --maxrss {d} to proceed, risking system memory exhaustion", .{max_needed});
         }
+        return error.InsufficientMemory;
     }
 }
 
@@ -2942,7 +3116,7 @@ fn makeSteps(
                     const found = switch (maker.summary) {
                         .all, .line, .none => unreachable,
                         .failures => step.state != .success,
-                        .new => !step.result_cached,
+                        .new => step.result_cache_status != .hit,
                     };
                     if (found) break :blk i;
                 }
@@ -3180,7 +3354,7 @@ fn printTreeStep(
     const skip = switch (summary) {
         .none, .line => unreachable,
         .all => false,
-        .new => make_step.result_cached,
+        .new => make_step.result_cache_status == .hit,
         .failures => make_step.state == .success,
     };
     if (skip) return;
@@ -3206,7 +3380,7 @@ fn printTreeStep(
                 const found = switch (summary) {
                     .all, .line, .none => unreachable,
                     .failures => dep.state != .success,
-                    .new => !dep.result_cached,
+                    .new => dep.result_cache_status != .hit,
                 };
                 if (found) break :blk i;
             }
@@ -3250,24 +3424,50 @@ fn printStepStatus(maker: *Maker, step_index: Configuration.Step.Index, stderr: 
         },
 
         .success => {
-            try stderr.setColor(.green);
-            if (s.result_cached) {
-                try writer.writeAll(" cached");
-            } else if (s.test_results.test_count > 0) {
-                const pass_count = s.test_results.passCount();
-                assert(s.test_results.test_count == pass_count + s.test_results.skip_count);
-                try writer.print(" {d} pass", .{pass_count});
-                if (s.test_results.skip_count > 0) {
-                    try stderr.setColor(.reset);
-                    try writer.writeAll(", ");
-                    try stderr.setColor(.yellow);
-                    try writer.print("{d} skip", .{s.test_results.skip_count});
+            cs: {
+                switch (s.result_cache_status) {
+                    .hit => {
+                        try stderr.setColor(.green);
+                        try writer.writeAll(" cached");
+                        break :cs;
+                    },
+                    .incomplete_manifest => {
+                        // Common case: first-time cache miss, print nothing.
+                        try stderr.setColor(.green);
+                    },
+                    .invalid_manifest => {
+                        try stderr.setColor(.blue);
+                        try writer.writeAll(" invalid_manifest");
+                        try stderr.setColor(.green);
+                    },
+                    .path_created,
+                    .path_deleted,
+                    .directory_status_changed,
+                    .metadata_changed,
+                    .contents_changed,
+                    => |path, tag| {
+                        try stderr.setColor(.blue);
+                        try writer.print(" {t}: {s}", .{ tag, path });
+                        try stderr.setColor(.green);
+                    },
                 }
-                try stderr.setColor(.reset);
-                try writer.print(" ({d} total)", .{s.test_results.test_count});
-            } else {
-                try writer.writeAll(" success");
+                if (s.test_results.test_count > 0) {
+                    const pass_count = s.test_results.passCount();
+                    assert(s.test_results.test_count == pass_count + s.test_results.skip_count);
+                    try writer.print(" {d} pass", .{pass_count});
+                    if (s.test_results.skip_count > 0) {
+                        try stderr.setColor(.reset);
+                        try writer.writeAll(", ");
+                        try stderr.setColor(.yellow);
+                        try writer.print("{d} skip", .{s.test_results.skip_count});
+                    }
+                    try stderr.setColor(.reset);
+                    try writer.print(" ({d} total)", .{s.test_results.test_count});
+                } else {
+                    try writer.writeAll(" success");
+                }
             }
+
             try stderr.setColor(.reset);
             if (s.result_duration_ns) |ns| {
                 try stderr.setColor(.dim);
@@ -3408,8 +3608,8 @@ fn printStepFailure(
         try w.writeAll(" failure\n");
     } else {
         assert(s.result_stderr.len > 0);
-        try stderr.setColor(.red);
-        try w.writeAll(" w\n");
+        try stderr.setColor(.yellow);
+        try w.writeAll(" stderr\n");
     }
 }
 
@@ -3434,17 +3634,17 @@ fn printTreeChildLast(writer: *Writer, mode: Io.Terminal.Mode) !void {
     });
 }
 
-/// Traverse the dependency graph depth-first and make it undirected by having
-/// steps know their dependants (they only know dependencies at start).
-/// Along the way, check that there is no dependency loop, and record the steps
-/// in traversal order in `step_stack`.
-/// Each step has its dependencies traversed in random order, this accomplishes
-/// two things:
-/// - `step_stack` will be in randomized-depth-first order, so the build runner
-///   spawns initial steps in a random order
-/// - each step's `dependants` list is also filled in a random order, so that
-///   when it finishes executing in `makeStep`, it spawns next steps to run in
+/// Traverse the dependency graph depth-first and make it undirected by having steps know their dependants
+/// (they only know dependencies at start).
+///
+/// Along the way, check that there is no dependency loop, and record the steps in traversal order in
+/// `step_stack`.
+///
+/// Each step has its dependencies traversed in random order, this accomplishes two things:
+/// - `step_stack` will be in randomized-depth-first order, so the build runner spawns initial steps in a
 ///   random order
+/// - each step's `dependants` list is also filled in a random order, so that when it finishes executing in
+///   `makeStep`, it spawns next steps to run in random order
 fn constructGraphAndCheckForDependencyLoop(
     maker: *Maker,
     step_index: Configuration.Step.Index,
@@ -4054,6 +4254,10 @@ pub fn relativePath(
         .install_lib => try maker.install_paths.lib.join(arena, sub_path),
         .install_bin => try maker.install_paths.bin.join(arena, sub_path),
         .install_include => try maker.install_paths.include.join(arena, sub_path),
+        .deployed_prefix => try maker.deployed_paths.prefix.join(arena, sub_path),
+        .deployed_lib => try maker.deployed_paths.lib.join(arena, sub_path),
+        .deployed_bin => try maker.deployed_paths.bin.join(arena, sub_path),
+        .deployed_include => try maker.deployed_paths.include.join(arena, sub_path),
         .libc_runtimes => if (maker.graph.libc_runtimes_dir) |libc_runtimes_dir| .{
             .root_dir = .cwd(),
             .sub_path = try Dir.path.join(arena, &.{ libc_runtimes_dir, sub_path }),
@@ -4536,12 +4740,13 @@ test sanitizeExampleName {
 const Templates = struct {
     zig_lib_directory: Cache.Directory,
     dir: Io.Dir,
-    buffer: std.array_list.Managed(u8),
+    buffer: std.ArrayList(u8),
+    gpa: Allocator,
 
     fn deinit(templates: *Templates, io: Io) void {
         templates.zig_lib_directory.handle.close(io);
         templates.dir.close(io);
-        templates.buffer.deinit();
+        templates.buffer.deinit(templates.gpa);
         templates.* = undefined;
     }
 
@@ -4564,29 +4769,30 @@ const Templates = struct {
         const contents = templates.dir.readFileAlloc(io, template_path, arena, .limited(max_bytes)) catch |err| {
             fatal("unable to read template file {q}: {t}", .{ template_path, err });
         };
+        const gpa = templates.gpa;
         templates.buffer.clearRetainingCapacity();
-        try templates.buffer.ensureUnusedCapacity(contents.len);
+        try templates.buffer.ensureUnusedCapacity(gpa, contents.len);
         var i: usize = 0;
         while (i < contents.len) {
             if (contents[i] == '_' or contents[i] == '.') {
                 // Both '_' and '.' are allowed because depending on the context
                 // one prefix will be valid, while the other might not.
                 if (std.mem.startsWith(u8, contents[i + 1 ..], "NAME")) {
-                    try templates.buffer.appendSlice(root_name);
+                    try templates.buffer.appendSlice(gpa, root_name);
                     i += "_NAME".len;
                     continue;
                 } else if (std.mem.startsWith(u8, contents[i + 1 ..], "FINGERPRINT")) {
-                    try templates.buffer.print("0x{x}", .{fingerprint.int()});
+                    try templates.buffer.print(gpa, "0x{x}", .{fingerprint.int()});
                     i += "_FINGERPRINT".len;
                     continue;
                 } else if (std.mem.startsWith(u8, contents[i + 1 ..], "ZIGVER")) {
-                    try templates.buffer.appendSlice(builtin.zig_version_string);
+                    try templates.buffer.appendSlice(gpa, builtin.zig_version_string);
                     i += "_ZIGVER".len;
                     continue;
                 }
             }
 
-            try templates.buffer.append(contents[i]);
+            try templates.buffer.append(gpa, contents[i]);
             i += 1;
         }
 
@@ -4607,7 +4813,8 @@ const Templates = struct {
         return .{
             .zig_lib_directory = zig_lib_directory,
             .dir = template_dir,
-            .buffer = std.array_list.Managed(u8).init(gpa),
+            .buffer = .empty,
+            .gpa = gpa,
         };
     }
 
@@ -4663,6 +4870,10 @@ fn confPathDepToCachePath(
         .install_lib => @panic("TODO"),
         .install_bin => @panic("TODO"),
         .install_include => @panic("TODO"),
+        .deployed_prefix => @panic("TODO"),
+        .deployed_lib => @panic("TODO"),
+        .deployed_bin => @panic("TODO"),
+        .deployed_include => @panic("TODO"),
         .libc_runtimes => @panic("TODO"),
     };
 }

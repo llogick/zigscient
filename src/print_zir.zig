@@ -355,7 +355,7 @@ const Writer = struct {
             .addwrap,
             .add_sat,
             .add_unsafe,
-            .array_cat,
+            .cat,
             .mul,
             .mulwrap,
             .mul_sat,
@@ -529,7 +529,7 @@ const Writer = struct {
             .builtin_src => {
                 try stream.writeAll("))");
                 const inst_data = self.code.extraData(Zir.Inst.LineColumn, extended.operand).data;
-                try stream.print(":{d}:{d}", .{ inst_data.line + 1, inst_data.column + 1 });
+                try stream.print(":{d}:{d}", .{ inst_data.line, inst_data.column });
             },
 
             .@"asm" => try self.writeAsm(stream, extended, false),
@@ -712,14 +712,20 @@ const Writer = struct {
             .std_lang_value => try self.writeStdLangValue(stream, extended),
             .inplace_arith_result_ty => try self.writeInplaceArithResultTy(stream, extended),
 
-            .dbg_empty_stmt => try stream.writeAll("))"),
-            .astgen_error => try stream.writeAll("))"),
+            .dbg_empty_stmt, .astgen_error => try stream.writeAll("))"),
+
+            .validate_c_type => {
+                const c_type: std.Target.CType = @fromBackingInt(@intCast(extended.small));
+                const src_node: Ast.Node.Offset = @fromBackingInt(@bitCast(extended.operand));
+                try stream.print("{t})) ", .{c_type});
+                try self.writeSrcNode(stream, src_node);
+            },
         }
     }
 
     fn writeExtNode(self: *Writer, stream: *std.Io.Writer, extended: Zir.Inst.Extended.InstData) !void {
         try stream.writeAll(")) ");
-        const src_node: Ast.Node.Offset = @fromBackingInt(@intCast(@as(i32, @bitCast(extended.operand))));
+        const src_node: Ast.Node.Offset = @fromBackingInt(@bitCast(extended.operand));
         try self.writeSrcNode(stream, src_node);
     }
 
@@ -813,25 +819,25 @@ const Writer = struct {
         var extra_index = extra.end;
         if (inst_data.flags.has_sentinel) {
             try stream.writeAll(", ");
-            try self.writeInstRef(stream, @as(Zir.Inst.Ref, @fromBackingInt(@intCast(self.code.extra[extra_index]))));
+            try self.writeInstRef(stream, @fromBackingInt(self.code.extra[extra_index]));
             extra_index += 1;
         }
         if (inst_data.flags.has_align) {
             try stream.writeAll(", align(");
-            try self.writeInstRef(stream, @as(Zir.Inst.Ref, @fromBackingInt(@intCast(self.code.extra[extra_index]))));
+            try self.writeInstRef(stream, @fromBackingInt(self.code.extra[extra_index]));
             extra_index += 1;
             if (inst_data.flags.has_bit_range) {
                 const bit_start = extra_index + @intFromBool(inst_data.flags.has_addrspace);
                 try stream.writeAll(":");
-                try self.writeInstRef(stream, @as(Zir.Inst.Ref, @fromBackingInt(@intCast(self.code.extra[bit_start]))));
+                try self.writeInstRef(stream, @fromBackingInt(self.code.extra[bit_start]));
                 try stream.writeAll(":");
-                try self.writeInstRef(stream, @as(Zir.Inst.Ref, @fromBackingInt(@intCast(self.code.extra[bit_start + 1]))));
+                try self.writeInstRef(stream, @fromBackingInt(self.code.extra[bit_start + 1]));
             }
             try stream.writeAll(")");
         }
         if (inst_data.flags.has_addrspace) {
             try stream.writeAll(", addrspace(");
-            try self.writeInstRef(stream, @as(Zir.Inst.Ref, @fromBackingInt(@intCast(self.code.extra[extra_index]))));
+            try self.writeInstRef(stream, @fromBackingInt(self.code.extra[extra_index]));
             try stream.writeAll(")");
         }
         try stream.writeAll(") ");
@@ -1288,7 +1294,7 @@ const Writer = struct {
 
         try self.writeFlag(stream, "volatile, ", small.is_volatile);
         if (tmpl_is_expr) {
-            try self.writeInstRef(stream, @fromBackingInt(@intCast(@backingInt(extra.data.asm_source))));
+            try self.writeInstRef(stream, @fromBackingInt(@backingInt(extra.data.asm_source)));
         } else {
             const asm_source = self.code.nullTerminatedString(extra.data.asm_source);
             try stream.print("\"{f}\"", .{std.zig.fmtString(asm_source)});
@@ -1452,7 +1458,7 @@ const Writer = struct {
         self.parent_decl_node = struct_decl.src_node;
         defer self.parent_decl_node = prev_parent_decl_node;
 
-        try stream.print(":{d}:{d} ", .{ struct_decl.src_line + 1, struct_decl.src_column + 1 });
+        try stream.print(":{d}:{d} ", .{ struct_decl.src_line, struct_decl.src_column });
 
         const fields_hash = self.code.getAssociatedSrcHash(inst).?;
         try stream.print("hash({x}) ", .{&fields_hash});
@@ -1460,8 +1466,8 @@ const Writer = struct {
         try stream.print("{s}, ", .{@tagName(struct_decl.name_strategy)});
 
         if (struct_decl.backing_int_type_body) |backing_int_type_body| {
-            assert(struct_decl.layout == .@"packed");
-            try stream.writeAll("packed(");
+            assert(struct_decl.layout == .@"bitpack");
+            try stream.writeAll("bitpack(");
             try self.writeBracedDeclWithBaseline(stream, backing_int_type_body, struct_decl.arg_baseline_src_node);
             try stream.writeAll("), ");
         } else {
@@ -1516,7 +1522,7 @@ const Writer = struct {
         self.parent_decl_node = union_decl.src_node;
         defer self.parent_decl_node = prev_parent_decl_node;
 
-        try stream.print(":{d}:{d} ", .{ union_decl.src_line + 1, union_decl.src_column + 1 });
+        try stream.print(":{d}:{d} ", .{ union_decl.src_line, union_decl.src_column });
 
         const fields_hash = self.code.getAssociatedSrcHash(inst).?;
         try stream.print("hash({x}) ", .{&fields_hash});
@@ -1526,9 +1532,9 @@ const Writer = struct {
         switch (union_decl.kind) {
             .auto => try stream.writeAll("auto, "),
             .@"extern" => try stream.writeAll("extern, "),
-            .@"packed" => try stream.writeAll("packed, "),
-            .packed_explicit => {
-                try stream.writeAll("packed(");
+            .@"bitpack" => try stream.writeAll("bitpack, "),
+            .bitpack_explicit => {
+                try stream.writeAll("bitpack(");
                 try self.writeBracedDeclWithBaseline(stream, union_decl.arg_type_body.?, union_decl.arg_baseline_src_node);
                 try stream.writeAll("), ");
             },
@@ -1594,7 +1600,7 @@ const Writer = struct {
         self.parent_decl_node = enum_decl.src_node;
         defer self.parent_decl_node = prev_parent_decl_node;
 
-        try stream.print(":{d}:{d} ", .{ enum_decl.src_line + 1, enum_decl.src_column + 1 });
+        try stream.print(":{d}:{d} ", .{ enum_decl.src_line, enum_decl.src_column });
 
         const fields_hash = self.code.getAssociatedSrcHash(inst).?;
         try stream.print("hash({x}) ", .{&fields_hash});
@@ -1643,7 +1649,7 @@ const Writer = struct {
         self.parent_decl_node = opaque_decl.src_node;
         defer self.parent_decl_node = prev_parent_decl_node;
 
-        try stream.print(":{d}:{d} ", .{ opaque_decl.src_line + 1, opaque_decl.src_column + 1 });
+        try stream.print(":{d}:{d} ", .{ opaque_decl.src_line, opaque_decl.src_column });
 
         try stream.print("{s}, ", .{@tagName(opaque_decl.name_strategy)});
         try self.writeCaptures(stream, opaque_decl.captures, opaque_decl.capture_names);
@@ -1669,9 +1675,9 @@ const Writer = struct {
             extra_index += 2;
 
             try stream.print("@\"{d}\": ", .{field_idx});
-            try self.writeInstRef(stream, @fromBackingInt(@intCast(field_ty)));
+            try self.writeInstRef(stream, @fromBackingInt(field_ty));
             try stream.writeAll(" = ");
-            try self.writeInstRef(stream, @fromBackingInt(@intCast(field_init)));
+            try self.writeInstRef(stream, @fromBackingInt(field_init));
         }
 
         try stream.writeAll(" }) ");
@@ -1690,10 +1696,10 @@ const Writer = struct {
         try stream.writeAll("{\n");
         self.indent += 2;
 
-        var extra_index = @as(u32, @intCast(extra.end));
+        var extra_index: u32 = @intCast(extra.end);
         const extra_index_end = extra_index + extra.data.fields_len;
         while (extra_index < extra_index_end) : (extra_index += 1) {
-            const name_index: Zir.NullTerminatedString = @fromBackingInt(@intCast(self.code.extra[extra_index]));
+            const name_index: Zir.NullTerminatedString = @fromBackingInt(self.code.extra[extra_index]);
             const name = self.code.nullTerminatedString(name_index);
             try stream.splatByteAll(' ', self.indent);
             try stream.print("{f},\n", .{std.zig.fmtIdP(name)});
@@ -1917,7 +1923,7 @@ const Writer = struct {
                 ret_ty_ref = .void_type;
             },
             1 => {
-                ret_ty_ref = @as(Zir.Inst.Ref, @fromBackingInt(@intCast(self.code.extra[extra_index])));
+                ret_ty_ref = @fromBackingInt(self.code.extra[extra_index]);
                 extra_index += 1;
             },
             else => {
@@ -1968,7 +1974,7 @@ const Writer = struct {
             cc_body = self.code.bodySlice(extra_index, body_len);
             extra_index += cc_body.len;
         } else if (extra.data.bits.has_cc_ref) {
-            cc_ref = @as(Zir.Inst.Ref, @fromBackingInt(@intCast(self.code.extra[extra_index])));
+            cc_ref = @fromBackingInt(self.code.extra[extra_index]);
             extra_index += 1;
         }
         if (extra.data.bits.has_ret_ty_body) {
@@ -1977,7 +1983,7 @@ const Writer = struct {
             ret_ty_body = self.code.bodySlice(extra_index, body_len);
             extra_index += ret_ty_body.len;
         } else if (extra.data.bits.has_ret_ty_ref) {
-            ret_ty_ref = @as(Zir.Inst.Ref, @fromBackingInt(@intCast(self.code.extra[extra_index])));
+            ret_ty_ref = @fromBackingInt(self.code.extra[extra_index]);
             extra_index += 1;
         }
 
@@ -2013,16 +2019,16 @@ const Writer = struct {
 
     fn writeAllocExtended(self: *Writer, stream: *std.Io.Writer, extended: Zir.Inst.Extended.InstData) !void {
         const extra = self.code.extraData(Zir.Inst.AllocExtended, extended.operand);
-        const small = @as(Zir.Inst.AllocExtended.Small, @bitCast(extended.small));
+        const small: Zir.Inst.AllocExtended.Small = @bitCast(extended.small);
 
         var extra_index: usize = extra.end;
         const type_inst: Zir.Inst.Ref = if (!small.has_type) .none else blk: {
-            const type_inst = @as(Zir.Inst.Ref, @fromBackingInt(@intCast(self.code.extra[extra_index])));
+            const type_inst: Zir.Inst.Ref = @fromBackingInt(self.code.extra[extra_index]);
             extra_index += 1;
             break :blk type_inst;
         };
         const align_inst: Zir.Inst.Ref = if (!small.has_align) .none else blk: {
-            const align_inst = @as(Zir.Inst.Ref, @fromBackingInt(@intCast(self.code.extra[extra_index])));
+            const align_inst: Zir.Inst.Ref = @fromBackingInt(self.code.extra[extra_index]);
             extra_index += 1;
             break :blk align_inst;
         };
@@ -2185,8 +2191,8 @@ const Writer = struct {
         try stream.writeAll(") ");
         if (body.len != 0) {
             try stream.print("(lbrace={d}:{d},rbrace={d}:{d}) ", .{
-                src_locs.lbrace_line + 1, @as(u16, @truncate(src_locs.columns)) + 1,
-                src_locs.rbrace_line + 1, @as(u16, @truncate(src_locs.columns >> 16)) + 1,
+                src_locs.lbrace_line, @as(u16, @truncate(src_locs.columns)),
+                src_locs.rbrace_line, @as(u16, @truncate(src_locs.columns >> 16)),
             });
         }
         try self.writeSrcNode(stream, src_node);
@@ -2194,7 +2200,7 @@ const Writer = struct {
 
     fn writeDbgStmt(self: *Writer, stream: *std.Io.Writer, inst: Zir.Inst.Index) !void {
         const inst_data = self.code.instructions.items(.data)[@backingInt(inst)].dbg_stmt;
-        try stream.print("{d}, {d})", .{ inst_data.line + 1, inst_data.column + 1 });
+        try stream.print("{d}, {d})", .{ inst_data.line, inst_data.column });
     }
 
     fn writeDefer(self: *Writer, stream: *std.Io.Writer, inst: Zir.Inst.Index) !void {
@@ -2211,7 +2217,7 @@ const Writer = struct {
         defer self.parent_decl_node = prev_parent_decl_node;
         self.parent_decl_node = decl.src_node;
 
-        try stream.print(":{d}:{d} ", .{ decl.src_line + 1, decl.src_column + 1 });
+        try stream.print(":{d}:{d} ", .{ decl.src_line, decl.src_column });
 
         if (decl.is_pub) try stream.writeAll("pub ");
         switch (decl.linkage) {
@@ -2263,20 +2269,20 @@ const Writer = struct {
 
     fn writeClosureGet(self: *Writer, stream: *std.Io.Writer, extended: Zir.Inst.Extended.InstData) !void {
         try stream.print("{d})) ", .{extended.small});
-        const src_node: Ast.Node.Offset = @fromBackingInt(@intCast(@as(i32, @bitCast(extended.operand))));
+        const src_node: Ast.Node.Offset = @fromBackingInt(@bitCast(extended.operand));
         try self.writeSrcNode(stream, src_node);
     }
 
     fn writeStdLangValue(self: *Writer, stream: *std.Io.Writer, extended: Zir.Inst.Extended.InstData) !void {
-        const val: Zir.Inst.StdLangValue = @fromBackingInt(@intCast(extended.small));
+        const val: Zir.Inst.StdLangValue = @fromBackingInt(extended.small);
         try stream.print("{s})) ", .{@tagName(val)});
-        const src_node: Ast.Node.Offset = @fromBackingInt(@intCast(@as(i32, @bitCast(extended.operand))));
+        const src_node: Ast.Node.Offset = @fromBackingInt(@bitCast(extended.operand));
         try self.writeSrcNode(stream, src_node);
     }
 
     fn writeInplaceArithResultTy(self: *Writer, stream: *std.Io.Writer, extended: Zir.Inst.Extended.InstData) !void {
-        const op: Zir.Inst.InplaceOp = @fromBackingInt(@intCast(extended.small));
-        try self.writeInstRef(stream, @fromBackingInt(@intCast(extended.operand)));
+        const op: Zir.Inst.InplaceOp = @fromBackingInt(extended.small);
+        try self.writeInstRef(stream, @fromBackingInt(extended.operand));
         try stream.print(", {s}))", .{@tagName(op)});
     }
 
@@ -2286,7 +2292,7 @@ const Writer = struct {
         } else if (ref.toIndex()) |i| {
             return self.writeInstIndex(stream, i);
         } else {
-            const val: InternPool.Index = @fromBackingInt(@intCast(@backingInt(ref)));
+            const val: InternPool.Index = @fromBackingInt(@backingInt(ref));
             return stream.print("@{s}", .{@tagName(val)});
         }
     }
@@ -2375,8 +2381,8 @@ const Writer = struct {
         const start = self.line_col_cursor.find(tree.source, src_span.start);
         const end = self.line_col_cursor.find(tree.source, src_span.end);
         try stream.print("node_offset:{d}:{d} to :{d}:{d}", .{
-            start.line + 1, start.column + 1,
-            end.line + 1,   end.column + 1,
+            start.line, start.column,
+            end.line,   end.column,
         });
     }
 
@@ -2388,8 +2394,8 @@ const Writer = struct {
         const start = self.line_col_cursor.find(tree.source, span_start);
         const end = self.line_col_cursor.find(tree.source, span_end);
         try stream.print("token_offset:{d}:{d} to :{d}:{d}", .{
-            start.line + 1, start.column + 1,
-            end.line + 1,   end.column + 1,
+            start.line, start.column,
+            end.line,   end.column,
         });
     }
 
@@ -2400,8 +2406,8 @@ const Writer = struct {
         const start = self.line_col_cursor.find(tree.source, span_start);
         const end = self.line_col_cursor.find(tree.source, span_end);
         try stream.print("token_abs:{d}:{d} to :{d}:{d}", .{
-            start.line + 1, start.column + 1,
-            end.line + 1,   end.column + 1,
+            start.line, start.column,
+            end.line,   end.column,
         });
     }
 

@@ -57,13 +57,13 @@ const Repr = struct {
         typedef,
     };
 
-    const FuncAttrs = packed struct(u32) {
+    const FuncAttrs = bitpack struct(u32) {
         kind: Type.Func.Kind,
         cc: Type.Func.CallingConvention,
         _: u26 = 0,
     };
 
-    const PointerAttrs = packed struct(u32) {
+    const PointerAttrs = bitpack struct(u32) {
         bounds: Type.Pointer.Bounds,
         nullability: Type.Pointer.Nullability,
         _: u27 = 0,
@@ -126,7 +126,7 @@ const Index = enum(u29) {
 
 const TypeStore = @This();
 
-pub const QualType = packed struct(u32) {
+pub const QualType = bitpack struct(u32) {
     @"const": bool = false,
     @"volatile": bool = false,
     restrict: bool = false,
@@ -2398,7 +2398,7 @@ pub fn initNamedTypes(ts: *TypeStore, comp: *Compilation) !void {
         .windows => .ushort,
         .driverkit, .ios, .maccatalyst, .macos, .tvos, .visionos, .watchos => .int,
         else => switch (arch) {
-            .aarch64, .aarch64_be => .uint,
+            .aarch64, .aarch64be => .uint,
             .arm, .armeb, .thumb, .thumbeb => .uint,
             .ve, .msp430 => .uint,
             .x86_64, .x86 => .int,
@@ -2532,7 +2532,7 @@ fn generateVaListType(ts: *TypeStore, comp: *Compilation) !QualType {
         .wasm64,
         .xcore,
         => return .void_pointer,
-        .aarch64, .aarch64_be => switch (comp.target.os.tag) {
+        .aarch64, .aarch64be => switch (comp.target.os.tag) {
             .driverkit, .ios, .maccatalyst, .macos, .tvos, .visionos, .watchos, .windows => return .char_pointer,
             else => .aarch64_va_list,
         },

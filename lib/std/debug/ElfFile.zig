@@ -13,7 +13,7 @@ is_64: bool,
 endian: Endian,
 
 /// This is `null` iff any of the required DWARF sections were missing. `ElfFile.load` does *not*
-/// call `Dwarf.open`, `Dwarf.scanAllFunctions`, etc; that is the caller's responsibility.
+/// call `Dwarf.open`; that is the caller's responsibility.
 dwarf: ?Dwarf,
 
 /// If non-`null`, describes the `.eh_frame` section, which can be used with `Dwarf.Unwind`.
@@ -218,14 +218,15 @@ pub fn load(
             {
                 break :dwarf null; // debug info not present
             }
-            var sections: Dwarf.SectionArray = @splat(null);
-            const info = @typeInfo(Dwarf.Section.Id).@"enum";
-            inline for (info.field_names, info.field_values) |f_name, f_value| {
-                if (result.sections.get(@field(Section.Id, f_name))) |s| {
-                    sections[f_value] = .{ .data = s.bytes, .owned = false };
-                }
-            }
-            break :dwarf .{ .sections = sections };
+            var dwarf: Dwarf = .empty;
+            dwarf.endian = result.endian;
+            for (
+                &dwarf.sections.values,
+                result.sections.values[0..dwarf.sections.values.len],
+            ) |*dwarf_section, section| if (section) |s| {
+                dwarf_section.* = .{ .slice = s.bytes };
+            };
+            break :dwarf dwarf;
         },
         .eh_frame = if (result.sections.get(.eh_frame)) |s| .{
             .vaddr = s.header.sh_addr,
@@ -279,7 +280,7 @@ pub fn searchSymtab(ef: *ElfFile, gpa: Allocator, vaddr: u64) error{
                     // the target address is after the *end* of this symbol. This synchronizes with
                     // the logic in `buildSymbolSearchTable` which sorts by *end* address.
                     var sym = ctx.symbols[sym_index];
-                    if (ctx.swap_endian) std.mem.byteSwapAllFields(Sym, &sym);
+                    if (ctx.swap_endian) std.mem.byteSwap(Sym, &sym);
                     const sym_end = sym.st_value + sym.st_size;
                     return ctx.target >= sym_end;
                 }
@@ -291,7 +292,7 @@ pub fn searchSymtab(ef: *ElfFile, gpa: Allocator, vaddr: u64) error{
             }), SearchContext.predicate);
             if (sym_index_index == search_table.len) return .unknown;
             var sym = symbols[search_table[sym_index_index]];
-            if (swap_endian) std.mem.byteSwapAllFields(Sym, &sym);
+            if (swap_endian) std.mem.byteSwap(Sym, &sym);
             if (vaddr < sym.st_value or vaddr >= sym.st_value + sym.st_size) return .unknown;
             return .{
                 .name = std.mem.sliceTo(strtab[sym.st_name..], 0),
@@ -313,7 +314,7 @@ fn buildSymbolSearchTable(gpa: Allocator, endian: Endian, comptime Sym: type, sy
 
     for (symbols, 0..) |sym_orig, sym_index| {
         var sym = sym_orig;
-        if (swap_endian) std.mem.byteSwapAllFields(Sym, &sym);
+        if (swap_endian) std.mem.byteSwap(Sym, &sym);
         if (sym.st_name == 0) continue;
         if (sym.st_shndx == elf.SHN_UNDEF) continue;
         try result.append(gpa, sym_index);
@@ -327,8 +328,8 @@ fn buildSymbolSearchTable(gpa: Allocator, endian: Endian, comptime Sym: type, sy
             var lhs_sym = ctx.symbols[lhs_sym_index];
             var rhs_sym = ctx.symbols[rhs_sym_index];
             if (ctx.swap_endian) {
-                std.mem.byteSwapAllFields(Sym, &lhs_sym);
-                std.mem.byteSwapAllFields(Sym, &rhs_sym);
+                std.mem.byteSwap(Sym, &lhs_sym);
+                std.mem.byteSwap(Sym, &rhs_sym);
             }
             const lhs_val = lhs_sym.st_value + lhs_sym.st_size;
             const rhs_val = rhs_sym.st_value + rhs_sym.st_size;
@@ -366,6 +367,13 @@ const Section = struct {
         debug_frame,
         symtab,
         strtab,
+
+        comptime {
+            const dwarf_ids = @typeInfo(Dwarf.Section.Id).@"enum".field_names;
+            for (@typeInfo(Id).@"enum".field_names[0..dwarf_ids.len], dwarf_ids) |id, dwarf_id| {
+                std.debug.assert(std.mem.eql(u8, id, dwarf_id));
+            }
+        }
     };
     const Array = std.enums.EnumArray(Section.Id, ?Section);
 };
@@ -378,7 +386,7 @@ fn loadSeparateDebugFile(
     comptime fmt: []const u8,
     args: anytype,
 ) Allocator.Error!?[]align(std.heap.page_size_min) const u8 {
-    const path = try std.fmt.allocPrint(arena, fmt, args);
+    const path = try arena.print(fmt, args);
     const elf_file = Io.Dir.cwd().openFile(io, path, .{}) catch return null;
     defer elf_file.close(io);
 

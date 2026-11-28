@@ -164,7 +164,7 @@ const Fiber = struct {
 
     var next_name: u64 = 0;
 
-    const CancelStatus = packed struct(u32) {
+    const CancelStatus = bitpack struct(u32) {
         requested: bool,
         awaiting: Awaiting,
 
@@ -210,7 +210,7 @@ const Fiber = struct {
         }
     };
 
-    const CancelProtection = packed struct {
+    const CancelProtection = bitpack struct {
         user: Io.CancelProtection,
         acknowledged: bool,
 
@@ -336,13 +336,13 @@ const Fiber = struct {
     const Queue = struct { head: *Fiber, tail: *Fiber };
 
     /// Like a `*Fiber`, but 2 bits smaller than a pointer (because the LSBs are always 0 due to
-    /// alignment) so that those two bits can be used in a `packed struct`.
+    /// alignment) so that those two bits can be used in a `bitpack struct`.
     const PackedPtr = enum(@Int(.unsigned, @bitSizeOf(usize) - 2)) {
         null = 0,
         all_ones = std.math.maxInt(@Int(.unsigned, @bitSizeOf(usize) - 2)),
         _,
 
-        const Split = packed struct(usize) { low: u2, high: PackedPtr };
+        const Split = bitpack struct(usize) { low: u2, high: PackedPtr };
         fn pack(ptr: ?*Fiber) PackedPtr {
             const split: Split = @bitCast(@intFromPtr(ptr));
             assert(split.low == 0);
@@ -1487,8 +1487,7 @@ fn concurrent(
             const thread: *Thread = .current();
             var name_arena = thread.name_arena.promote(std.heap.page_allocator);
             defer thread.name_arena = name_arena.state;
-            break :name std.fmt.allocPrintSentinel(
-                name_arena.allocator(),
+            break :name name_arena.allocator().printSentinel(
                 "task {d}",
                 .{@atomicRmw(u64, &Fiber.next_name, .Add, 1, .monotonic)},
                 0,
@@ -1537,7 +1536,7 @@ fn cancel(
 const Group = struct {
     ptr: *Io.Group,
 
-    const List = packed struct(usize) {
+    const List = bitpack struct(usize) {
         cancel_requested: bool,
         awaiter_delayed: bool,
         fibers: Fiber.PackedPtr,
@@ -1546,7 +1545,7 @@ const Group = struct {
         return @ptrCast(&group.ptr.token);
     }
 
-    const Mutex = packed struct(u32) {
+    const Mutex = bitpack struct(u32) {
         locked: bool,
         contended: bool,
         shared2: u30,
@@ -1560,7 +1559,7 @@ const Group = struct {
         };
     }
 
-    const Awaiter = packed struct(usize) {
+    const Awaiter = bitpack struct(usize) {
         locked: bool,
         contended: bool,
         awaiter: Fiber.PackedPtr,
@@ -1851,8 +1850,7 @@ fn groupConcurrent(
             const thread: *Thread = .current();
             var name_arena = thread.name_arena.promote(std.heap.page_allocator);
             defer thread.name_arena = name_arena.state;
-            break :name std.fmt.allocPrintSentinel(
-                name_arena.allocator(),
+            break :name name_arena.allocator().printSentinel(
                 "group task {d}",
                 .{@atomicRmw(u64, &Fiber.next_name, .Add, 1, .monotonic)},
                 0,
@@ -4756,7 +4754,6 @@ fn childWait(userdata: ?*anyopaque, child: *process.Child) process.Child.WaitErr
 
     var maybe_sync: CancelRegion.Sync.Maybe = .{ .cancel_region = .init() };
     defer maybe_sync.deinit(ev);
-    defer ev.childCleanup(child);
 
     const pid = child.id.?;
     var info: linux.siginfo_t = undefined;
@@ -4782,6 +4779,7 @@ fn childWait(userdata: ?*anyopaque, child: *process.Child) process.Child.WaitErr
         ev.yield(null, .nothing);
         switch (maybe_sync.cancel_region.errno()) {
             .SUCCESS => {
+                ev.childCleanup(child);
                 if (child.request_resource_usage_statistics) {
                     const sync = try maybe_sync.enterSync(ev);
                     while (true) {
@@ -4929,7 +4927,7 @@ fn scanEnviron(ev: *Evented) Io.Cancelable!void {
 fn clockResolution(userdata: ?*anyopaque, clock: Io.Clock) Io.Clock.ResolutionError!Io.Duration {
     const ev: *Evented = @ptrCast(@alignCast(userdata));
     _ = ev;
-    const clock_id = clockToPosix(clock);
+    const clock_id = clockToPosix(clock).?; // All clocks are available on linux
     var timespec: linux.timespec = undefined;
     return switch (linux.errno(linux.clock_getres(clock_id, &timespec))) {
         .SUCCESS => .fromNanoseconds(nanosecondsFromPosix(&timespec)),
@@ -4942,7 +4940,8 @@ fn now(userdata: ?*anyopaque, clock: Io.Clock) Io.Timestamp {
     const ev: *Evented = @ptrCast(@alignCast(userdata));
     _ = ev;
     var tp: linux.timespec = undefined;
-    switch (linux.errno(linux.clock_gettime(clockToPosix(clock), &tp))) {
+    const clock_id = clockToPosix(clock).?; // All clocks are available on linux
+    switch (linux.errno(linux.clock_gettime(clock_id, &tp))) {
         .SUCCESS => return timestampFromPosix(&tp),
         else => return .zero,
     }

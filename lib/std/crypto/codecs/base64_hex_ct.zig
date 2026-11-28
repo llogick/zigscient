@@ -29,7 +29,7 @@ pub const hex = struct {
             const c: u16 = v & 0xf;
             const off = if (case == .upper) 32 else 0;
             const x =
-                ((87 - off + c + (((c -% 10) >> 8) & ~@as(u16, 38 - off))) & 0xff) << 8 |
+                (((87 - off + c + (((c -% 10) >> 8) & ~@as(u16, 38 - off))) & 0xff) << 8) |
                 ((87 - off + b + (((b -% 10) >> 8) & ~@as(u16, 38 - off))) & 0xff);
             encoded[i * 2] = @truncate(x);
             encoded[i * 2 + 1] = @truncate(x >> 8);
@@ -146,7 +146,7 @@ pub const hex = struct {
 /// (best-effort) constant time base64 encoding and decoding.
 pub const base64 = struct {
     /// The base64 variant to use.
-    pub const Variant = packed struct {
+    pub const Variant = bitpack struct {
         /// Use the URL-safe alphabet instead of the standard alphabet.
         urlsafe_alphabet: bool = false,
         /// Enable padding with '=' characters.
@@ -332,6 +332,8 @@ pub const base64 = struct {
                 if (!set.isSet(c)) {
                     return error.InvalidPadding;
                 }
+            } else {
+                return error.InvalidPadding;
             }
             b64_pos += 1;
         }
@@ -459,6 +461,13 @@ test "base64 urlsafe" {
     try testing.expectEqualSlices(u8, "-_8=", encoded);
     const decoded = try base64.decode(&dec_buf, encoded, .urlsafe);
     try testing.expectEqualSlices(u8, &input, decoded);
+}
+
+test "base64 with invalid characters in the padding" {
+    var bin_buf: [4]u8 = undefined;
+    try testing.expectEqualSlices(u8, "A", try base64.decode(&bin_buf, "QQ==", .standard));
+    try testing.expectError(error.InvalidPadding, base64.decode(&bin_buf, "QQ*=*=", .standard));
+    try testing.expectError(error.InvalidPadding, base64.decode(&bin_buf, "QQ=Q=", .standard));
 }
 
 test "base64 with ignored chars" {

@@ -108,7 +108,7 @@ pub const Node = extern union {
         bit_or_assign,
         bit_xor,
         bit_xor_assign,
-        array_cat,
+        cat,
         ellipsis3,
         assign,
 
@@ -363,7 +363,7 @@ pub const Node = extern union {
                 .bit_xor_assign,
                 .div_trunc,
                 .as,
-                .array_cat,
+                .cat,
                 .ellipsis3,
                 .assign,
                 .array_access,
@@ -652,7 +652,7 @@ pub const Payload = struct {
     pub const Container = struct {
         base: Payload,
         data: struct {
-            layout: enum { @"packed", @"extern", none },
+            layout: enum { @"bitpack", @"extern", none },
             fields: []Field,
             decls: []Node,
         },
@@ -1690,7 +1690,7 @@ fn renderNode(c: *Context, node: Node) Allocator.Error!NodeIndex {
         .bit_or_assign => return renderBinOp(c, node, .assign_bit_or, .pipe_equal, "|="),
         .bit_xor => return renderBinOpGrouped(c, node, .bit_xor, .caret, "^"),
         .bit_xor_assign => return renderBinOp(c, node, .assign_bit_xor, .caret_equal, "^="),
-        .array_cat => return renderBinOp(c, node, .array_cat, .plus_plus, "++"),
+        .cat => return renderBinOp(c, node, .cat, .plus_plus, "++"),
         .ellipsis3 => return renderBinOpGrouped(c, node, .switch_range, .ellipsis3, "..."),
         .assign => return renderBinOp(c, node, .assign, .equal, "="),
         .empty_block => {
@@ -2214,8 +2214,8 @@ fn renderNode(c: *Context, node: Node) Allocator.Error!NodeIndex {
 
 fn renderContainer(c: *Context, node: Node) !NodeIndex {
     const payload = @as(*Payload.Container, @alignCast(@fieldParentPtr("base", node.ptr_otherwise))).data;
-    if (payload.layout == .@"packed")
-        _ = try c.addToken(.keyword_packed, "packed")
+    if (payload.layout == .@"bitpack")
+        _ = try c.addToken(.keyword_bitpack, "bitpack")
     else if (payload.layout == .@"extern")
         _ = try c.addToken(.keyword_extern, "extern");
     const kind_tok = if (node.tag() == .@"struct")
@@ -2565,7 +2565,7 @@ fn renderNodeGrouped(c: *Context, node: Node) !NodeIndex {
         .bit_or,
         .bit_xor,
         .empty_block,
-        .array_cat,
+        .cat,
         .array_filler,
         .@"if",
         .@"struct",

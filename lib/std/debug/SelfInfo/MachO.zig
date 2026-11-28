@@ -11,11 +11,11 @@ pub fn deinit(si: *SelfInfo, io: Io) void {
     const gpa = std.debug.getDebugInfoAllocator();
     for (si.modules.keys()) |*module| {
         unwind: {
-            const u = &(module.unwind orelse break :unwind catch break :unwind);
+            const u = &((module.unwind orelse break :unwind) catch break :unwind);
             if (u.dwarf) |*dwarf| dwarf.deinit(gpa);
         }
         file: {
-            const f = &(module.file orelse break :file catch break :file);
+            const f = &((module.file orelse break :file) catch break :file);
             f.deinit(gpa);
         }
     }
@@ -60,7 +60,7 @@ pub fn getSymbols(
         });
     };
 
-    const compile_unit = ofile_dwarf.findCompileUnit(native_endian, ofile_vaddr) catch {
+    const compile_unit = ofile_dwarf.findCompileUnit(ofile_vaddr) orelse {
         // Return at least the symbol name if available.
         return symbols.append(symbol_allocator, .{
             .name = try file.lookupSymbolName(vaddr),
@@ -72,19 +72,10 @@ pub fn getSymbols(
     try symbols.append(symbol_allocator, .{
         .name = ofile_dwarf.getSymbolName(ofile_vaddr) orelse
             try file.lookupSymbolName(vaddr),
-        .compile_unit_name = compile_unit.die.getAttrString(
-            ofile_dwarf,
-            native_endian,
-            std.dwarf.AT.name,
-            ofile_dwarf.section(.debug_str),
-            compile_unit,
-        ) catch |err| switch (err) {
-            error.MissingDebugInfo, error.InvalidDebugInfo => null,
-        },
+        .compile_unit_name = compile_unit.ptr(ofile_dwarf).name,
         .source_location = ofile_dwarf.getLineNumberInfo(
             gpa,
             text_arena,
-            native_endian,
             compile_unit,
             ofile_vaddr,
         ) catch null,
@@ -417,7 +408,7 @@ fn unwindFrameInner(si: *SelfInfo, io: Io, context: *UnwindContext) !usize {
                 const rules = try context.computeRules(gpa, dwarf, unwind.vmaddr_slide, encoding.value.arm64.dwarf);
                 return context.next(gpa, &rules);
             },
-            .FRAME => ip: {
+            .FRAME, .FRAME_PAUTH_LR => ip: {
                 const frame = encoding.value.arm64.frame;
 
                 const fp = (try dwarfRegNative(&context.cpu_state, fp_reg_num)).*;
@@ -426,10 +417,10 @@ fn unwindFrameInner(si: *SelfInfo, io: Io, context: *UnwindContext) !usize {
                 var reg_addr = fp - @sizeOf(usize);
                 inline for (@typeInfo(@TypeOf(frame.x_reg_pairs)).@"struct".field_names, 0..) |field_name, i| {
                     if (@field(frame.x_reg_pairs, field_name) != 0) {
-                        (try dwarfRegNative(&context.cpu_state, 19 + i)).* = @as(*const usize, @ptrFromInt(reg_addr)).*;
-                        reg_addr += @sizeOf(usize);
-                        (try dwarfRegNative(&context.cpu_state, 20 + i)).* = @as(*const usize, @ptrFromInt(reg_addr)).*;
-                        reg_addr += @sizeOf(usize);
+                        (try dwarfRegNative(&context.cpu_state, 19 + i * 2)).* = @as(*const usize, @ptrFromInt(reg_addr)).*;
+                        reg_addr -= @sizeOf(usize);
+                        (try dwarfRegNative(&context.cpu_state, 20 + i * 2)).* = @as(*const usize, @ptrFromInt(reg_addr)).*;
+                        reg_addr -= @sizeOf(usize);
                     }
                 }
 
@@ -437,7 +428,7 @@ fn unwindFrameInner(si: *SelfInfo, io: Io, context: *UnwindContext) !usize {
                 // vector registers in the AArch64 `cpu_context` anyway, so there's no reason to
                 // fail a legitimate unwind just because we're asked to restore the registers here.
                 // If some weird/broken unwind info tells us to read them later, we will fail then.
-                reg_addr += 16 * @as(usize, @popCount(@as(u4, @bitCast(frame.d_reg_pairs))));
+                reg_addr -= 16 * @as(usize, @popCount(@as(u4, @bitCast(frame.d_reg_pairs))));
 
                 const new_ip = @as(*const usize, @ptrFromInt(ip_ptr)).*;
                 const new_fp = @as(*const usize, @ptrFromInt(fp)).*;
@@ -451,7 +442,7 @@ fn unwindFrameInner(si: *SelfInfo, io: Io, context: *UnwindContext) !usize {
         else => comptime unreachable, // unimplemented
     };
 
-    const ret_addr = std.debug.stripInstructionPtrAuthCode(new_ip);
+    const ret_addr = std.debug.stripInstructionPtrMarkerBits(new_ip);
 
     // Like `Dwarf.SelfUnwinder.next`, adjust our next lookup pc in case the `call` was this
     // function's last instruction making `ret_addr` one byte past its end.

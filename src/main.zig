@@ -42,11 +42,8 @@ pub const thread_stack_size = 60 << 20;
 
 pub const std_options: std.Options = .{
     .logFn = log,
-
-    .log_level = switch (builtin.mode) {
-        .debug => .debug,
-        .safe, .fast => .info,
-        .small => .err,
+    .log_level = switch (build_options.log_level) {
+        inline else => |log_level| @field(std.log.Level, @tagName(log_level)),
     },
 };
 
@@ -105,7 +102,7 @@ const normal_usage =
     \\  help             Print this help and exit
     \\  cache-cat        Print a zig-cache manifest file as zon
     \\  std              View standard library documentation in a browser
-    \\  libc             Display native libc paths file or validate one
+    \\  libc             Print native libc paths file or validate one
     \\  targets          List available compilation targets
     \\  version          Print version number and exit
     \\  zen              Print Zen of Zig and exit
@@ -127,7 +124,15 @@ const debug_usage = normal_usage ++
 
 pub const usage = if (build_options.enable_debug_extensions) debug_usage else normal_usage;
 
-var log_scopes: std.ArrayList([]const u8) = .empty;
+var log_scopes: std.array_hash_map.String(void) = .empty;
+
+pub fn debugLogScopeEnabled(scope: []const u8) bool {
+    switch (build_options.log_level) {
+        else => {},
+        .debug => if (log_scopes.contains(scope)) return true,
+    }
+    return false;
+}
 
 pub fn log(
     comptime level: std.log.Level,
@@ -136,18 +141,11 @@ pub fn log(
     args: anytype,
 ) void {
     // Hide debug messages unless:
-    // * logging enabled with `-Dlog`.
+    // * logging enabled with `-Ddebug-extensions` or `-Dlog=debug`.
     // * the --debug-log arg for the scope has been provided
-    if (@backingInt(level) > @backingInt(std.options.log_level) or
-        @backingInt(level) > @backingInt(std.log.Level.info))
-    {
-        if (!build_options.enable_logging) return;
-
-        const scope_name = @tagName(scope);
-        for (log_scopes.items) |log_scope| {
-            if (mem.eql(u8, log_scope, scope_name))
-                break;
-        } else return;
+    switch (level) {
+        else => {},
+        .debug => if (!debugLogScopeEnabled(@tagName(scope))) return,
     }
 
     // Otherwise, use the default implementation.
@@ -422,7 +420,7 @@ pub fn mainArgs(
         .objdump => {
             return jitCmd(gpa, arena, io, cmd_args, environ_map, .{
                 .cmd_name = "objdump",
-                .root_src_path = "objdump.zig",
+                .root_src_path = "Objdump.zig",
             });
         },
         .std => {
@@ -451,7 +449,7 @@ pub fn mainArgs(
                 .cwd = try std.zig.getResolvedCwd(io, arena),
             });
             defer dirs.deinit(io);
-            const host = std.zig.resolveTargetQueryOrFatal(io, .{});
+            const host = std.zig.resolveTargetQueryOrFatal(io, arena, .{});
             var stdout_writer = Io.File.stdout().writer(io, &stdout_buffer);
             try @import("print_targets.zig").cmdTargets(
                 arena,
@@ -485,7 +483,7 @@ pub fn mainArgs(
                 .cwd = try std.zig.getResolvedCwd(io, arena),
             });
             defer dirs.deinit(io);
-            const host = std.zig.resolveTargetQueryOrFatal(io, .{});
+            const host = std.zig.resolveTargetQueryOrFatal(io, arena, .{});
             var stdout_writer = Io.File.stdout().writer(io, &stdout_buffer);
             try @import("print_env.zig").cmdEnv(
                 arena,
@@ -576,11 +574,14 @@ const compile_usage =
     \\  -fno-emit-docs            (default) Do not produce docs/ dir with html documentation
     \\  -femit-implib[=path]      (default) Produce an import .lib when building a Windows DLL
     \\  -fno-emit-implib          Do not produce an import .lib when building a Windows DLL
-    \\  --show-builtin            Output the source of @import("builtin") then exit
     \\  --cache-dir [path]        Override the local cache directory
     \\  --global-cache-dir [path] Override the global cache directory
     \\  --zig-lib-dir [path]      Override path to Zig installation lib directory
     \\  --build-root [path]       Override path to project source files
+    \\  --show-builtin            Output the source of @import("builtin") then exit
+    \\  --time-report             Send timing diagnostics to '--listen' clients
+    \\  --verbose-cc              Print C compiler commands before executing them
+    \\  --verbose-link            Print linker commands before executing them
     \\
     \\Global Compile Options:
     \\  --name [name]                    Compilation unit name (not a file path)
@@ -612,7 +613,6 @@ const compile_usage =
     \\  -fpatchable-function-entry=[num] Add num NOPs of padding in function prologues
     \\  -mexec-model=[value]             (WASI) Execution model
     \\  -municode                        (Windows) Use wmain/wWinMain as entry point
-    \\  --time-report                    Send timing diagnostics to '--listen' clients
     \\
     \\Per-Module Compile Options:
     \\  --dep [[import=]name]     Add an entry to the next module's import table
@@ -623,13 +623,15 @@ const compile_usage =
     \\    safe                    Enable both safety checks and machine code optimizations
     \\    small                   Prioritize small binary size. Safety checks off.
     \\  -ofmt=[fmt]               Override target object format
-    \\    elf                     Executable and Linking Format
     \\    c                       C source code
-    \\    wasm                    WebAssembly
     \\    coff                    Common Object File Format (Windows)
+    \\    elf                     Executable and Linking Format
+    \\    llvmir                  LLVM text intermediate representation
+    \\    llvmbc                  LLVM binary intermediate representation
     \\    macho                   macOS relocatables
-    \\    spirv                   Standard, Portable Intermediate Representation V (SPIR-V)
     \\    plan9                   Plan 9 from Bell Labs object format
+    \\    spirv                   Standard, Portable Intermediate Representation V (SPIR-V)
+    \\    wasm                    WebAssembly
     \\    hex  (planned feature)  Intel IHEX
     \\    raw  (planned feature)  Dump machine code directly
     \\  -mcpu [cpu]               Specify target CPU and feature set
@@ -810,15 +812,7 @@ const compile_usage =
     \\Debug Options (Zig Compiler Development):
     \\  -fopt-bisect-limit=[limit]   Only run [limit] first LLVM optimization passes
     \\  -fstack-report               Print stack size diagnostics
-    \\  --verbose-link               Display linker invocations
-    \\  --verbose-cc                 Display C compiler invocations
-    \\  --verbose-air                Enable compiler debug output for Zig AIR
-    \\  --verbose-intern-pool        Enable compiler debug output for InternPool
-    \\  --verbose-generic-instances  Enable compiler debug output for generic instance generation
-    \\  --verbose-llvm-ir[=path]     Enable compiler debug output for unoptimized LLVM IR
-    \\  --verbose-llvm-bc=[path]     Enable compiler debug output for unoptimized LLVM BC
-    \\  --verbose-cimport            Enable compiler debug output for C imports
-    \\  --verbose-llvm-cpu-features  Enable compiler debug output for LLVM CPU features
+    \\  -flegalize-all               Force-enable all codegen legalizations for testing
     \\  --debug-log [scope]          Enable printing debug/info log messages for scope
     \\  --debug-compile-errors       Crash with helpful diagnostics at the first compile error
     \\  --debug-link-snapshot        Dump linker state and output file information for troubleshooting
@@ -943,20 +937,12 @@ pub const CompilationState = struct {
     version: std.SemanticVersion = .{ .major = 0, .minor = 0, .patch = 0 },
     have_version: bool = false,
     compatibility_version: ?std.SemanticVersion = null,
-    function_sections: bool = false,
-    data_sections: bool = false,
     listen: Listen = .none,
     debug_compile_errors: bool = false,
     debug_incremental: bool = false,
-    verbose_link: bool = false,
     verbose_cc: bool = false,
-    verbose_air: bool = false,
-    verbose_intern_pool: bool = false,
-    verbose_generic_instances: bool = false,
-    verbose_llvm_ir: ?[]const u8 = null,
-    verbose_llvm_bc: ?[]const u8 = null,
+    verbose_link: bool = false,
     link_depfile: ?[]const u8 = null,
-    verbose_llvm_cpu_features: bool = false,
     time_report: bool = false,
     stack_report: bool = false,
     show_builtin: bool = false,
@@ -1118,6 +1104,7 @@ pub const CompilationState = struct {
         .rc_source_files = .empty,
 
         .llvm_m_args = .empty,
+        .cc_mmcu = null,
         .sysroot = null,
         .lib_dir_args = .empty, // populated from CLI arg parsing
         .lib_directories = .empty, // populated by createModule()
@@ -1172,22 +1159,14 @@ pub fn buildOutputType(
     cs.version = .{ .major = 0, .minor = 0, .patch = 0 };
     cs.have_version = false;
     cs.compatibility_version = null;
-    cs.function_sections = false;
-    cs.data_sections = false;
     cs.listen = .none;
     cs.debug_compile_errors = false;
     cs.debug_incremental = false;
-    cs.verbose_link = (native_os != .wasi or builtin.link_libc) and
-        EnvVar.ZIG_VERBOSE_LINK.isSet(environ_map);
     cs.verbose_cc = (native_os != .wasi or builtin.link_libc) and
         EnvVar.ZIG_VERBOSE_CC.isSet(environ_map);
-    cs.verbose_air = false;
-    cs.verbose_intern_pool = false;
-    cs.verbose_generic_instances = false;
-    cs.verbose_llvm_ir = null;
-    cs.verbose_llvm_bc = null;
+    cs.verbose_link = (native_os != .wasi or builtin.link_libc) and
+        EnvVar.ZIG_VERBOSE_LINK.isSet(environ_map);
     cs.link_depfile = null;
-    cs.verbose_llvm_cpu_features = false;
     cs.time_report = false;
     cs.stack_report = false;
     cs.show_builtin = false;
@@ -1351,6 +1330,7 @@ pub fn buildOutputType(
         .rc_source_files = .empty,
 
         .llvm_m_args = .empty,
+        .cc_mmcu = null,
         .sysroot = null,
         .lib_dir_args = .empty, // populated from CLI arg parsing
         .lib_directories = .empty, // populated by createModule()
@@ -1755,10 +1735,12 @@ pub fn buildOutputType(
                         cs.test_execve = true;
                     } else if (mem.eql(u8, arg, "-fstack-report")) {
                         cs.stack_report = true;
+                    } else if (mem.eql(u8, arg, "-flegalize-all")) {
+                        cs.create_module.opts.legalize_all = true;
                     } else if (mem.eql(u8, arg, "-fPIC")) {
-                        cs.mod_opts.pic = true;
+                        cs.create_module.opts.pic = true;
                     } else if (mem.eql(u8, arg, "-fno-PIC")) {
-                        cs.mod_opts.pic = false;
+                        cs.create_module.opts.pic = false;
                     } else if (mem.eql(u8, arg, "-fPIE")) {
                         cs.create_module.opts.pie = true;
                     } else if (mem.eql(u8, arg, "-fno-PIE")) {
@@ -1939,13 +1921,13 @@ pub fn buildOutputType(
                     } else if (mem.eql(u8, arg, "-fno-single-threaded")) {
                         cs.mod_opts.single_threaded = false;
                     } else if (mem.eql(u8, arg, "-ffunction-sections")) {
-                        cs.function_sections = true;
+                        cs.create_module.opts.function_sections = true;
                     } else if (mem.eql(u8, arg, "-fno-function-sections")) {
-                        cs.function_sections = false;
+                        cs.create_module.opts.function_sections = false;
                     } else if (mem.eql(u8, arg, "-fdata-sections")) {
-                        cs.data_sections = true;
+                        cs.create_module.opts.data_sections = true;
                     } else if (mem.eql(u8, arg, "-fno-data-sections")) {
-                        cs.data_sections = false;
+                        cs.create_module.opts.data_sections = false;
                     } else if (mem.eql(u8, arg, "-fbuiltin")) {
                         cs.mod_opts.no_builtin = false;
                     } else if (mem.eql(u8, arg, "-fno-builtin")) {
@@ -2051,24 +2033,10 @@ pub fn buildOutputType(
                         } else {
                             warn("Zig was compiled without debug extensions. --debug-compile-errors has no effect.", .{});
                         }
-                    } else if (mem.eql(u8, arg, "--verbose-link")) {
-                        cs.verbose_link = true;
                     } else if (mem.eql(u8, arg, "--verbose-cc")) {
                         cs.verbose_cc = true;
-                    } else if (mem.eql(u8, arg, "--verbose-air")) {
-                        cs.verbose_air = true;
-                    } else if (mem.eql(u8, arg, "--verbose-intern-pool")) {
-                        cs.verbose_intern_pool = true;
-                    } else if (mem.eql(u8, arg, "--verbose-generic-instances")) {
-                        cs.verbose_generic_instances = true;
-                    } else if (mem.eql(u8, arg, "--verbose-llvm-ir")) {
-                        cs.verbose_llvm_ir = "-";
-                    } else if (mem.cutPrefix(u8, arg, "--verbose-llvm-ir=")) |rest| {
-                        cs.verbose_llvm_ir = rest;
-                    } else if (mem.cutPrefix(u8, arg, "--verbose-llvm-bc=")) |rest| {
-                        cs.verbose_llvm_bc = rest;
-                    } else if (mem.eql(u8, arg, "--verbose-llvm-cpu-features")) {
-                        cs.verbose_llvm_cpu_features = true;
+                    } else if (mem.eql(u8, arg, "--verbose-link")) {
+                        cs.verbose_link = true;
                     } else if (mem.cutPrefix(u8, arg, "-T")) |rest| {
                         cs.linker_script = rest;
                     } else if (mem.cutPrefix(u8, arg, "-L")) |rest| {
@@ -2226,8 +2194,8 @@ pub fn buildOutputType(
             var c_out_mode: ?COutMode = null;
             var out_path: ?[]const u8 = null;
             var is_shared_lib = false;
-            var preprocessor_args = std.array_list.Managed([]const u8).init(arena);
-            var linker_args = std.array_list.Managed([]const u8).init(arena);
+            var preprocessor_args: std.ArrayList([]const u8) = .empty;
+            var linker_args: std.ArrayList([]const u8) = .empty;
             var it = ClangArgIterator.init(arena, all_args);
             var emit_llvm = false;
             var needed = false;
@@ -2384,8 +2352,8 @@ pub fn buildOutputType(
                         // Never mind what we're doing, just pass the args directly. For example --help.
                         return process.exit(try clangMain(arena, all_args));
                     },
-                    .pic => cs.mod_opts.pic = true,
-                    .no_pic => cs.mod_opts.pic = false,
+                    .pic => cs.create_module.opts.pic = true,
+                    .no_pic => cs.create_module.opts.pic = false,
                     .pie => cs.create_module.opts.pie = true,
                     .no_pie => cs.create_module.opts.pie = false,
                     .lto => {
@@ -2406,10 +2374,10 @@ pub fn buildOutputType(
                     .no_red_zone => cs.mod_opts.red_zone = false,
                     .omit_frame_pointer => cs.mod_opts.omit_frame_pointer = true,
                     .no_omit_frame_pointer => cs.mod_opts.omit_frame_pointer = false,
-                    .function_sections => cs.function_sections = true,
-                    .no_function_sections => cs.function_sections = false,
-                    .data_sections => cs.data_sections = true,
-                    .no_data_sections => cs.data_sections = false,
+                    .function_sections => cs.create_module.opts.function_sections = true,
+                    .no_function_sections => cs.create_module.opts.function_sections = false,
+                    .data_sections => cs.create_module.opts.data_sections = true,
+                    .no_data_sections => cs.create_module.opts.data_sections = false,
                     .builtin => cs.mod_opts.no_builtin = false,
                     .no_builtin => cs.mod_opts.no_builtin = true,
                     .color_diagnostics => cs.color = .on,
@@ -2473,12 +2441,12 @@ pub fn buildOutputType(
                                 if (mem.findScalar(u8, preprocessor_arg, '=')) |equals_pos| {
                                     const key = preprocessor_arg[0..equals_pos];
                                     const value = preprocessor_arg[equals_pos + 1 ..];
-                                    try preprocessor_args.append(key);
-                                    try preprocessor_args.append(value);
+                                    try preprocessor_args.append(arena, key);
+                                    try preprocessor_args.append(arena, value);
                                     continue;
                                 }
                             }
-                            try preprocessor_args.append(preprocessor_arg);
+                            try preprocessor_args.append(arena, preprocessor_arg);
                         }
                     },
                     .wl => {
@@ -2510,8 +2478,8 @@ pub fn buildOutputType(
                                         continue;
                                     }
 
-                                    try linker_args.append(key);
-                                    try linker_args.append(value);
+                                    try linker_args.append(arena, key);
+                                    try linker_args.append(arena, value);
                                     continue;
                                 }
                             }
@@ -2550,7 +2518,7 @@ pub fn buildOutputType(
                                 cs.lib_search_strategy = .mode_first;
                                 cs.lib_preferred_mode = .dynamic;
                             } else {
-                                try linker_args.append(linker_arg);
+                                try linker_args.append(arena, linker_arg);
                             }
                         }
                     },
@@ -2717,8 +2685,8 @@ pub fn buildOutputType(
                                     continue;
                                 }
 
-                                try linker_args.append(key);
-                                try linker_args.append(value);
+                                try linker_args.append(arena, key);
+                                try linker_args.append(arena, value);
                                 break :blk;
                             }
                         }
@@ -2825,15 +2793,20 @@ pub fn buildOutputType(
                             cs.lib_search_strategy = .mode_first;
                             cs.lib_preferred_mode = .dynamic;
                         } else {
-                            try linker_args.append(it.only_arg);
+                            try linker_args.append(arena, it.only_arg);
                         }
                     },
                     .linker_input_z => {
-                        try linker_args.append("-z");
-                        try linker_args.append(it.only_arg);
+                        try linker_args.append(arena, "-z");
+                        try linker_args.append(arena, it.only_arg);
                     },
                     .lib_dir => try cs.create_module.lib_dir_args.append(arena, it.only_arg),
                     .mcpu => cs.target_mcpu = it.only_arg,
+                    // We need to pass this through to Clang, but for AVR, it should also select the CPU like `-mcpu`.
+                    .mmcu => {
+                        cs.create_module.cc_mmcu = it.only_arg;
+                        try cs.cc_argv.appendSlice(arena, it.other_args);
+                    },
                     .m => try cs.create_module.llvm_m_args.append(arena, it.only_arg),
                     .dep_file => {
                         cs.disable_c_depfile = true;
@@ -3681,7 +3654,7 @@ pub fn buildOutputType(
             const test_mod = if (cs.test_runner_path) |test_runner| test_mod: {
                 const test_mod = try Module.create(arena, .{
                     .paths = .{
-                        .root = try .fromUnresolved(arena, cs.dirs, &.{fs.path.dirname(test_runner) orelse "."}),
+                        .root = try .fromUnresolved(arena, &cs.dirs, &.{fs.path.dirname(test_runner) orelse "."}),
                         .root_src_path = fs.path.basename(test_runner),
                     },
                     .fully_qualified_name = "root",
@@ -3694,7 +3667,7 @@ pub fn buildOutputType(
                 break :test_mod test_mod;
             } else try Module.create(arena, .{
                 .paths = .{
-                    .root = try .fromRoot(arena, cs.dirs, .zig_lib, "compiler"),
+                    .root = try .fromRoot(arena, &cs.dirs, .zig_lib, "compiler"),
                     .root_src_path = "test_runner.zig",
                 },
                 .fully_qualified_name = "root",
@@ -3712,7 +3685,7 @@ pub fn buildOutputType(
     const target = &main_mod.resolved_target.result;
 
     if (target.cpu.arch == .arc or target.cpu.arch.isNvptx()) {
-        if (cs.emit_bin != .no and cs.create_module.resolved_options.use_llvm) {
+        if (cs.emit_bin != .no and target.ofmt != .llvmbc and target.ofmt != .llvmir and cs.create_module.resolved_options.use_llvm) {
             fatal("cannot emit {s} binary with the LLVM backend; only '-femit-asm' is supported", .{
                 @tagName(target.cpu.arch),
             });
@@ -3876,7 +3849,7 @@ pub fn buildOutputType(
     };
 
     const thread_limit = @min(
-        @max(cs.n_jobs orelse std.Thread.getCpuCount() catch 1, 1),
+        @max(cs.n_jobs orelse (std.Thread.getCpuCount() catch 1), 1),
         std.math.maxInt(Zcu.PerThread.IdBacking),
     );
     try setThreadLimit(arena, thread_limit, if (ds) |_| &cs.*.io_impl else globals.io_impl_ptr);
@@ -3931,7 +3904,36 @@ pub fn buildOutputType(
     if (build_options.have_llvm and emit_asm_resolved != .no) {
         // LLVM has no way to set this non-globally.
         const argv = [_][*:0]const u8{ "zig (LLVM option parsing)", "--x86-asm-syntax=intel" };
-        @import("codegen/llvm/bindings.zig").ParseCommandLineOptions(argv.len, &argv);
+        @import("codegen/llvm/lib.zig").bindings.ParseCommandLineOptions(argv.len, &argv);
+    }
+
+    if (build_options.have_llvm and cs.create_module.resolved_options.use_llvm and target.cpu.arch.isSpirv()) {
+        // LLVM has no way to set this non-globally other
+        // than SPIRVTranslate() but it cannot emits assembly.
+        var extensions: std.ArrayList(u8) = .empty;
+        defer extensions.deinit(gpa);
+        try extensions.appendSlice(gpa, "--spirv-ext=");
+
+        var has_extension = false;
+        if (!root_mod.strip) {
+            try extensions.appendSlice(gpa, "+SPV_KHR_non_semantic_info");
+            has_extension = true;
+        }
+
+        for (std.enums.values(std.Target.spirv.Feature)) |feature| {
+            const name = @tagName(feature);
+            if (!mem.startsWith(u8, name, "SPV_")) continue;
+            if (!target.cpu.has(.spirv, feature)) continue;
+            if (mem.eql(u8, name, "SPV_KHR_variable_pointers") and target.cpu.has(.spirv, .v1_3)) continue;
+
+            if (has_extension) try extensions.append(gpa, ',');
+            try extensions.append(gpa, '+');
+            try extensions.appendSlice(gpa, name);
+            has_extension = true;
+        }
+
+        const argv = [_][*:0]const u8{ "zig (LLVM option parsing)", try extensions.toOwnedSliceSentinel(gpa, 0) };
+        @import("codegen/llvm/lib.zig").bindings.ParseCommandLineOptions(argv.len, &argv);
     }
 
     const clang_passthrough_mode = switch (arg_mode) {
@@ -4042,22 +4044,14 @@ pub fn buildOutputType(
         .force_undefined_symbols = cs.force_undefined_symbols,
         .stack_size = cs.stack_size,
         .image_base = cs.image_base,
-        .function_sections = cs.function_sections,
-        .data_sections = cs.data_sections,
         .clang_passthrough_mode = clang_passthrough_mode,
         .clang_preprocessor_mode = cs.clang_preprocessor_mode,
         .version = optional_version,
         .compatibility_version = cs.compatibility_version,
         .libc_installation = if (cs.create_module.libc_installation) |*lci| lci else null,
-        .verbose_cc = cs.verbose_cc,
         .verbose_link = cs.verbose_link,
-        .verbose_air = cs.verbose_air,
-        .verbose_intern_pool = cs.verbose_intern_pool,
-        .verbose_generic_instances = cs.verbose_generic_instances,
-        .verbose_llvm_ir = cs.verbose_llvm_ir,
-        .verbose_llvm_bc = cs.verbose_llvm_bc,
+        .verbose_cc = cs.verbose_cc,
         .link_depfile = cs.link_depfile,
-        .verbose_llvm_cpu_features = cs.verbose_llvm_cpu_features,
         .time_report = cs.time_report,
         .stack_report = cs.stack_report,
         .build_id = cs.build_id,
@@ -4097,10 +4091,10 @@ pub fn buildOutputType(
 
                 for (std.zig.target.available_libcs) |t| {
                     if (t.arch == target.cpu.arch and t.os == target.os.tag) {
-                        // If there's a `glibc_min`, there's also an `os_ver`.
-                        if (t.glibc_min) |glibc_min| {
+                        // If there's a `libc_min`, there's also an `os_ver`.
+                        if (t.libc_min) |libc_min| {
                             std.log.info("zig can provide libc for related target {t}-{t}.{f}-{t}.{d}.{d}", .{
-                                t.arch, t.os, t.os_ver.?, t.abi, glibc_min.major, glibc_min.minor,
+                                t.arch, t.os, t.os_ver.?, t.abi, libc_min.major, libc_min.minor,
                             });
                         } else if (t.os_ver) |os_ver| {
                             std.log.info("zig can provide libc for related target {t}-{t}.{f}-{t}", .{
@@ -4286,10 +4280,10 @@ pub fn buildOutputType(
                 });
             }
 
-            try cs.test_exec_args.ensureUnusedCapacity(arena, 2 * log_scopes.items.len + @intFromBool(cs.verbose_link) + @intFromBool(cs.verbose_cc));
-            for (log_scopes.items) |log_scope| cs.test_exec_args.appendSliceAssumeCapacity(&.{ "--debug-log", log_scope });
-            if (cs.verbose_link) cs.test_exec_args.appendAssumeCapacity("--verbose-link");
+            try cs.test_exec_args.ensureUnusedCapacity(arena, 2 * log_scopes.count() + @intFromBool(cs.verbose_link) + @intFromBool(cs.verbose_cc));
+            for (log_scopes.keys()) |log_scope| cs.test_exec_args.appendSliceAssumeCapacity(&.{ "--debug-log", log_scope });
             if (cs.verbose_cc) cs.test_exec_args.appendAssumeCapacity("--verbose-cc");
+            if (cs.verbose_link) cs.test_exec_args.appendAssumeCapacity("--verbose-link");
         }
 
         try runOrTest(
@@ -4338,6 +4332,7 @@ const CreateModule = struct {
     /// This array is populated by zig cc frontend and then has to be converted to zig-style
     /// CPU features.
     llvm_m_args: std.ArrayList([]const u8),
+    cc_mmcu: ?[]const u8,
     sysroot: ?[]const u8,
     lib_dir_args: std.ArrayList([]const u8),
     lib_directories: std.ArrayList(Directory),
@@ -4381,6 +4376,11 @@ fn createModule(
             .object_format = create_module.object_format,
         };
 
+        if (create_module.cc_mmcu) |mmcu| {
+            // On AVR, `-mmcu` needs to have the same effect as `-mcpu`.
+            if (std.Target.Query.parseCpuArch(target_parse_options) == .avr) target_parse_options.cpu_features = mmcu;
+        }
+
         // Before passing the mcpu string in for parsing, we convert any -m flags that were
         // passed in via zig cc to zig-style.
         if (create_module.llvm_m_args.items.len != 0) {
@@ -4395,10 +4395,10 @@ fn createModule(
                     try llvm_to_zig_name.put(llvm_name, feature.name);
                 }
 
-                var mcpu_buffer = std.array_list.Managed(u8).init(gpa);
-                defer mcpu_buffer.deinit();
+                var mcpu_buffer: std.ArrayList(u8) = .empty;
+                defer mcpu_buffer.deinit(gpa);
 
-                try mcpu_buffer.appendSlice(cli_mod.target_mcpu orelse "baseline");
+                try mcpu_buffer.appendSlice(gpa, target_parse_options.cpu_features orelse "baseline");
 
                 for (create_module.llvm_m_args.items) |llvm_m_arg| {
                     if (mem.cutPrefix(u8, llvm_m_arg, "mno-")) |llvm_name| {
@@ -4407,16 +4407,16 @@ fn createModule(
                                 cpu_arch, llvm_name,
                             });
                         };
-                        try mcpu_buffer.append('-');
-                        try mcpu_buffer.appendSlice(zig_name);
+                        try mcpu_buffer.append(gpa, '-');
+                        try mcpu_buffer.appendSlice(gpa, zig_name);
                     } else if (mem.cutPrefix(u8, llvm_m_arg, "m")) |llvm_name| {
                         const zig_name = llvm_to_zig_name.get(llvm_name) orelse {
                             fatal("target architecture {t} has no LLVM CPU feature named {q}", .{
                                 cpu_arch, llvm_name,
                             });
                         };
-                        try mcpu_buffer.append('+');
-                        try mcpu_buffer.appendSlice(zig_name);
+                        try mcpu_buffer.append(gpa, '+');
+                        try mcpu_buffer.appendSlice(gpa, zig_name);
                     } else {
                         unreachable;
                     }
@@ -4429,11 +4429,12 @@ fn createModule(
         }
 
         const target_query = std.zig.parseTargetQueryOrReportFatalError(arena, target_parse_options);
-        const target = std.zig.resolveTargetQueryOrFatal(io, target_query);
+        const target = std.zig.resolveTargetQueryOrFatal(io, arena, target_query);
         break :t .{
             .result = target,
             .is_native_os = target_query.isNativeOs(),
             .is_native_abi = target_query.isNativeAbi(),
+            .is_explicit_musl_version = target_query.musl_version != null,
             .is_explicit_dynamic_linker = target_query.dynamic_linker != null,
         };
     };
@@ -4582,9 +4583,7 @@ fn createModule(
                 fatal("unable to parse libc paths file at path {s}: {t}", .{ paths_file, err });
         }
 
-        if (target.os.tag == .windows and (target.abi == .msvc or target.abi == .itanium) and
-            any_named_library_queries)
-        {
+        if (target.os.tag == .windows and target.abi == .msvc and any_named_library_queries) {
             if (create_module.libc_installation == null) {
                 create_module.libc_installation = LibCInstallation.findNative(arena, io, .{
                     .verbose = true,
@@ -4654,6 +4653,9 @@ fn createModule(
             error.SharedLibrariesRequireDynamicLinking => fatal("using shared libraries requires dynamic linking", .{}),
             error.DynamicLinkingWithLldRequiresSharedLibraries => fatal("dynamic linking with lld requires at least one shared library", .{}),
             error.ExportMemoryAndDynamicIncompatible => fatal("exporting memory is incompatible with dynamic linking", .{}),
+            error.TargetRequiresPic => fatal("unable to create module {q}: the selected target requires position independent code", .{name}),
+            error.PieRequiresPic => fatal("unable to create module {q}: making a Position Independent Executable requires enabling Position Independent Code", .{name}),
+            error.DynamicLinkingRequiresPic => fatal("unable to create module {q}: dynamic linking requires enabling Position Independent Code", .{name}),
             error.DynamicLibraryPrecludesPie => fatal("dynamic libraries cannot be position independent executables", .{}),
             error.TargetRequiresPie => fatal("the specified target requires position independent executables", .{}),
             error.SanitizeThreadRequiresPie => fatal("thread sanitization requires position independent executables", .{}),
@@ -4666,10 +4668,11 @@ fn createModule(
             error.DllExportFnsRequiresWindows => fatal("only Windows OS targets support DLLs", .{}),
             error.NewLinkerIncompatibleWithLld => fatal("using the new linker is incompatible with using lld", .{}),
             error.NewLinkerIncompatibleObjectFormat => fatal("no new linker available for '{t}' files", .{target.ofmt}),
+            error.LegalizeAllRequiresLlvm => fatal("'-flegalize-all' requires the LLVM backend", .{}),
         };
     }
 
-    const root: Compilation.Path = try .fromUnresolved(arena, create_module.dirs, &.{cli_mod.root_path});
+    const root: Compilation.Path = try .fromUnresolved(arena, &create_module.dirs, &.{cli_mod.root_path});
 
     const mod = Module.create(arena, .{
         .paths = .{
@@ -4686,9 +4689,6 @@ fn createModule(
         error.ValgrindUnsupportedOnTarget => fatal("unable to create module {q}: valgrind does not support the selected target CPU architecture", .{name}),
         error.TargetRequiresSingleThreaded => fatal("unable to create module {q}: the selected target does not support multithreading", .{name}),
         error.BackendRequiresSingleThreaded => fatal("unable to create module {q}: the selected machine code backend is limited to single-threaded applications", .{name}),
-        error.TargetRequiresPic => fatal("unable to create module {q}: the selected target requires position independent code", .{name}),
-        error.PieRequiresPic => fatal("unable to create module {q}: making a Position Independent Executable requires enabling Position Independent Code", .{name}),
-        error.DynamicLinkingRequiresPic => fatal("unable to create module {q}: dynamic linking requires enabling Position Independent Code", .{name}),
         error.TargetHasNoRedZone => fatal("unable to create module {q}: the selected target does not have a red zone", .{name}),
         error.StackCheckUnsupportedByTarget => fatal("unable to create module {q}: the selected target does not support stack checking", .{name}),
         error.StackProtectorUnsupportedByTarget => fatal("unable to create module {q}: the selected target does not support stack protection", .{name}),
@@ -4739,13 +4739,16 @@ fn serve(
     try server.serveStringMessage(.zig_version, build_options.version);
 
     try server.serveConfig(.{ .flags = .{
-        .output_mode = comp.config.output_mode,
         .link_mode = comp.config.link_mode,
         .link_libc = comp.config.link_libc,
         .link_libcpp = comp.config.link_libcpp,
         .link_libunwind = comp.config.link_libunwind,
+        .use_llvm = comp.config.use_llvm,
+        .use_lld = comp.config.use_lld,
+        .use_new_linker = comp.config.use_new_linker,
+        .pic = comp.config.pic,
         .pie = comp.config.pie,
-    } });
+    } }, comp.root_name);
 
     var child_pid: ?std.process.Child.Id = null;
 
@@ -4776,13 +4779,12 @@ fn serve(
         switch (hdr.tag) {
             .exit => return cleanExit(io),
             .update => {
-                file_system_inputs.clearRetainingCapacity();
-
                 if (arg_mode == .translate_c) {
                     var arena_instance = std.heap.ArenaAllocator.init(gpa);
                     defer arena_instance.deinit();
                     const arena = arena_instance.allocator();
                     var output: Compilation.TranslateCResult = undefined;
+                    file_system_inputs.clearRetainingCapacity();
                     try cmdTranslateC(comp, arena, &output, file_system_inputs, main_progress_node, environ_map);
                     defer output.deinit(gpa);
 
@@ -4800,7 +4802,6 @@ fn serve(
 
                     continue;
                 }
-
                 try comp.makeBinFileWritable();
                 try comp.update(main_progress_node);
                 try comp.makeBinFileExecutable();
@@ -4826,7 +4827,6 @@ fn serve(
                 //);
             },
             .hot_update => {
-                file_system_inputs.clearRetainingCapacity();
                 if (child_pid) |pid| {
                     try comp.hotCodeSwap(main_progress_node, pid);
                     try serveUpdateResults(&server, comp);
@@ -4992,23 +4992,24 @@ fn runOrTest(
         }),
     };
 
-    var argv = std.array_list.Managed([]const u8).init(gpa);
-    defer argv.deinit();
+    var argv: std.ArrayList([]const u8) = .empty;
+    defer argv.deinit(gpa);
 
     if (test_exec_args.len == 0) {
-        try argv.append(exe_path);
+        try argv.append(gpa, exe_path);
         if (arg_mode == .zig_test) {
             try argv.append(
+                gpa,
                 try arena.print("--seed=0x{x}", .{randInt(io, u32)}),
             );
         }
     } else {
         for (test_exec_args) |arg| {
-            try argv.append(arg orelse exe_path);
+            try argv.append(gpa, arg orelse exe_path);
         }
     }
     if (runtime_args_start) |i| {
-        try argv.appendSlice(all_args[i..]);
+        try argv.appendSlice(gpa, all_args[i..]);
     }
     try environ_map.put("ZIG_EXE", self_exe_path);
 
@@ -5148,33 +5149,33 @@ fn runOrTestHotSwap(
     };
     defer gpa.free(exe_path);
 
-    var argv = std.array_list.Managed([]const u8).init(gpa);
-    defer argv.deinit();
+    var argv: std.ArrayList([]const u8) = .empty;
+    defer argv.deinit(gpa);
 
     if (test_exec_args.len == 0) {
         // when testing pass the zig_exe_path to argv
         if (arg_mode == .zig_test)
-            try argv.appendSlice(&[_][]const u8{
+            try argv.appendSlice(gpa, &.{
                 exe_path, self_exe_path_or_argv0,
             })
             // when running just pass the current exe
         else
-            try argv.appendSlice(&[_][]const u8{
+            try argv.appendSlice(gpa, &.{
                 exe_path,
             });
     } else {
         for (test_exec_args) |arg| {
             if (arg) |a| {
-                try argv.append(a);
+                try argv.append(gpa, a);
             } else {
-                try argv.appendSlice(&[_][]const u8{
+                try argv.appendSlice(gpa, &.{
                     exe_path, self_exe_path_or_argv0,
                 });
             }
         }
     }
     if (runtime_args_start) |i| {
-        try argv.appendSlice(all_args[i..]);
+        try argv.appendSlice(gpa, all_args[i..]);
     }
 
     if (!process.can_spawn) {
@@ -5379,9 +5380,10 @@ fn jitCmdInner(
 
     const target_query: std.Target.Query = .{};
     const resolved_target: Module.ResolvedTarget = .{
-        .result = std.zig.resolveTargetQueryOrFatal(io, target_query),
+        .result = std.zig.resolveTargetQueryOrFatal(io, arena, target_query),
         .is_native_os = true,
         .is_native_abi = true,
+        .is_explicit_musl_version = false,
         .is_explicit_dynamic_linker = false,
     };
 
@@ -5427,7 +5429,7 @@ fn jitCmdInner(
     // big block here to ensure the cleanup gets run when we extract out our argv.
     if (lsp_doc_store == null) {
         const main_mod_paths: Module.CreateOptions.Paths = .{
-            .root = try .fromRoot(arena, dirs, .zig_lib, "compiler"),
+            .root = try .fromRoot(arena, &dirs, .zig_lib, "compiler"),
             .root_src_path = options.root_src_path,
         };
 
@@ -5457,7 +5459,7 @@ fn jitCmdInner(
         if (options.depend_on_aro) {
             const aro_mod = try Module.create(arena, .{
                 .paths = .{
-                    .root = try .fromRoot(arena, dirs, .zig_lib, "compiler/aro"),
+                    .root = try .fromRoot(arena, &dirs, .zig_lib, "compiler/aro"),
                     .root_src_path = "aro.zig",
                 },
                 .fully_qualified_name = "aro",
@@ -5588,7 +5590,7 @@ fn jitCmdInner(
 
         break :t try child.wait(io);
     };
-    if (term.success()) {
+    if (term.eql(.success)) {
         if (options.capture != null) return;
         return cleanExit(io);
     }
@@ -5690,14 +5692,14 @@ pub fn lldMain(
     const argv = try argsCopyZ(arena, args[1..]);
     // "If an error occurs, false will be returned."
     const ok = rc: {
-        const llvm = @import("codegen/llvm/bindings.zig");
+        const libllvm = @import("codegen/llvm/lib.zig");
         const argc = @as(c_int, @intCast(argv.len));
         if (mem.eql(u8, args[1], "ld.lld")) {
-            break :rc llvm.LinkELF(argc, argv.ptr, can_exit_early, false);
+            break :rc libllvm.bindings.LinkELF(argc, argv.ptr, can_exit_early, false);
         } else if (mem.eql(u8, args[1], "lld-link")) {
-            break :rc llvm.LinkCOFF(argc, argv.ptr, can_exit_early, false);
+            break :rc libllvm.bindings.LinkCOFF(argc, argv.ptr, can_exit_early, false);
         } else if (mem.eql(u8, args[1], "wasm-ld")) {
-            break :rc llvm.LinkWasm(argc, argv.ptr, can_exit_early, false);
+            break :rc libllvm.bindings.LinkWasm(argc, argv.ptr, can_exit_early, false);
         } else {
             unreachable;
         }
@@ -5771,11 +5773,11 @@ pub const ClangArgIterator = struct {
             // NOTE: The ArgIteratorResponseFile returns tokens from next() that are slices of an
             // internal buffer. This internal buffer is arena allocated, so it is not cleaned up here.
 
-            var resp_arg_list = std.array_list.Managed([]const u8).init(arena);
-            defer resp_arg_list.deinit();
+            var resp_arg_list: std.ArrayList([]const u8) = .empty;
+            defer resp_arg_list.deinit(arena);
             {
                 while (self.arg_iterator_response_file.next()) |token| {
-                    try resp_arg_list.append(token);
+                    try resp_arg_list.append(arena, token);
                 }
 
                 const args = try arena.create(Args);
@@ -5786,7 +5788,7 @@ pub const ClangArgIterator = struct {
                 };
                 self.root_args = args;
             }
-            const resp_arg_slice = try resp_arg_list.toOwnedSlice();
+            const resp_arg_slice = try resp_arg_list.toOwnedSlice(arena);
             self.next_index = 0;
             self.argv = resp_arg_slice;
 
@@ -5979,17 +5981,17 @@ fn cmdAstCheck(arena: Allocator, io: Io, args: []const []const u8, environ_map: 
         }
     }
 
-    const display_path = zig_source_path orelse "<stdin>";
+    const print_path = zig_source_path orelse "<stdin>";
     const source: [:0]const u8 = s: {
         var f = if (zig_source_path) |p| file: {
             break :file Io.Dir.cwd().openFile(io, p, .{}) catch |err| {
-                fatal("unable to open file {q} for ast-check: {t}", .{ display_path, err });
+                fatal("unable to open file {q} for ast-check: {t}", .{ print_path, err });
             };
         } else Io.File.stdin();
         defer if (zig_source_path != null) f.close(io);
         var file_reader: Io.File.Reader = f.reader(io, &stdin_buffer);
         break :s std.zig.readSourceFileToEndAlloc(arena, &file_reader) catch |err| {
-            fatal("unable to load file {q} for ast-check: {t}", .{ display_path, err });
+            fatal("unable to load file {q} for ast-check: {t}", .{ print_path, err });
         };
     };
 
@@ -6013,7 +6015,7 @@ fn cmdAstCheck(arena: Allocator, io: Io, args: []const []const u8, environ_map: 
 
             if (zir.hasCompileErrors()) {
                 var wip_errors: std.zig.ErrorBundle.Wip = try .init(arena);
-                try wip_errors.addZirErrorMessages(zir, tree, source, display_path);
+                try wip_errors.addZirErrorMessages(zir, tree, source, print_path);
                 var error_bundle = try wip_errors.toOwnedBundle("");
                 try error_bundle.renderToStderr(io, .{}, color);
                 if (zir.loweringFailed()) {
@@ -6083,7 +6085,7 @@ fn cmdAstCheck(arena: Allocator, io: Io, args: []const []const u8, environ_map: 
             const zoir = try ZonGen.generate(arena, tree, .{});
             if (zoir.hasCompileErrors()) {
                 var wip_errors: std.zig.ErrorBundle.Wip = try .init(arena);
-                try wip_errors.addZoirErrorMessages(zoir, tree, source, display_path);
+                try wip_errors.addZoirErrorMessages(zoir, tree, source, print_path);
                 var error_bundle = try wip_errors.toOwnedBundle("");
                 error_bundle.renderToStderr(io, .{}, color) catch {};
                 process.exit(1);
@@ -6106,6 +6108,9 @@ fn cmdAstCheck(arena: Allocator, io: Io, args: []const []const u8, environ_map: 
 
 /// This is only enabled for debug builds.
 fn cmdDumpZir(arena: Allocator, io: Io, args: []const []const u8) !void {
+    if (args.len == 0)
+        fatal("zir cache file is required", .{});
+
     const Zir = std.zig.Zir;
 
     const cache_file = args[0];
@@ -6234,7 +6239,7 @@ fn warnAboutForeignBinaries(io: Io, arena: Allocator, opts: struct {
     link_mode: std.lang.LinkMode,
     link_libc: bool,
 }) !void {
-    const host_target = std.zig.resolveTargetQueryOrFatal(io, .{});
+    const host_target = std.zig.resolveTargetQueryOrFatal(io, arena, .{});
 
     switch (std.zig.system.getExternalExecutor(io, opts.target, .{
         .host_cpu_arch = host_target.cpu.arch,
@@ -6435,7 +6440,7 @@ const ClangSearchSanitizer = struct {
 
     const Group = enum { I, isystem, iwithsysroot, idirafter, iframework, iframeworkwithsysroot, embed_dir };
 
-    const Membership = packed struct {
+    const Membership = bitpack struct {
         I: bool = false,
         isystem: bool = false,
         iwithsysroot: bool = false,
@@ -6610,9 +6615,8 @@ pub fn randInt(io: Io, comptime T: type) T {
 }
 
 fn addDebugLog(arena: Allocator, scope_name: []const u8) error{OutOfMemory}!void {
-    if (!build_options.enable_logging) {
-        warn("Zig was compiled without logging enabled (-Dlog). --debug-log has no effect.", .{});
-    } else {
-        try log_scopes.append(arena, scope_name);
+    switch (build_options.log_level) {
+        else => warn("Zig was compiled without logging enabled (-Dlog). --debug-log has no effect.", .{}),
+        .debug => try log_scopes.put(arena, try arena.dupe(u8, scope_name), {}),
     }
 }

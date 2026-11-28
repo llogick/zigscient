@@ -24,7 +24,7 @@ pub fn main(init: std.process.Init) !void {
     defer mingw_libcommon_dir.close(io);
 
     var walker = try mingw_libcommon_dir.walk(arena);
-    defer walker.deinit();
+    defer walker.deinit(io);
 
     while (try walker.next(io)) |entry| {
         if (entry.kind != .file) continue;
@@ -41,7 +41,7 @@ pub fn main(init: std.process.Init) !void {
 
             const aro = pp: {
                 const target_triple = try target.zigTriple(pp_arena);
-                const target_arg = try std.fmt.allocPrint(pp_arena, "--target={s}", .{target_triple});
+                const target_arg = try pp_arena.print("--target={s}", .{target_triple});
                 const result = std.process.run(pp_arena, io, .{
                     .argv = &.{
                         "arocc",
@@ -101,24 +101,24 @@ const targets = [_]std.Target{
         .ofmt = .coff,
         .abi = .gnu,
         .os = .{ .tag = .windows, .version_range = .default(.thumb, .windows, .gnu) },
-        .cpu = .{ .arch = .thumb, .model = .generic(.thumb), .features = .empty },
+        .cpu = .{ .arch = .thumb, .model = std.Target.Cpu.Model.generic(.thumb).?, .features = .empty },
     },
     .{
         .ofmt = .coff,
         .abi = .gnu,
         .os = .{ .tag = .windows, .version_range = .default(.aarch64, .windows, .gnu) },
-        .cpu = .{ .arch = .aarch64, .model = .generic(.aarch64), .features = .empty },
+        .cpu = .{ .arch = .aarch64, .model = std.Target.Cpu.Model.generic(.aarch64).?, .features = .empty },
     },
     .{
         .ofmt = .coff,
         .abi = .gnu,
         .os = .{ .tag = .windows, .version_range = .default(.x86, .windows, .gnu) },
-        .cpu = .{ .arch = .x86, .model = .generic(.x86), .features = .empty },
+        .cpu = .{ .arch = .x86, .model = std.Target.Cpu.Model.generic(.x86).?, .features = .empty },
     },
     .{
         .ofmt = .coff,
         .abi = .gnu,
         .os = .{ .tag = .windows, .version_range = .default(.x86_64, .windows, .gnu) },
-        .cpu = .{ .arch = .x86_64, .model = .generic(.x86_64), .features = .empty },
+        .cpu = .{ .arch = .x86_64, .model = std.Target.Cpu.Model.generic(.x86_64).?, .features = .empty },
     },
 };

@@ -44,7 +44,7 @@ pub const TokenType = enum(u32) {
     keywordLiteral,
 };
 
-pub const TokenModifiers = packed struct(u16) {
+pub const TokenModifiers = bitpack struct(u16) {
     declaration: bool = false,
     definition: bool = false,
     readonly: bool = false,
@@ -796,7 +796,7 @@ fn writeNodeTokens(builder: *Builder, node: Ast.Node.Index) Analyser.Error!void 
         .add,
         .add_wrap,
         .add_sat,
-        .array_cat,
+        .cat,
         .assign,
         .assign_bit_and,
         .assign_bit_or,
@@ -890,7 +890,7 @@ fn writeNodeTokens(builder: *Builder, node: Ast.Node.Index) Analyser.Error!void 
             if (opt_end.unwrap()) |end| try writeNodeTokens(builder, end);
         },
         .identifier => {
-            std.debug.assert(main_token == ast.identifierTokenFromIdentifierNode(tree, node) orelse return);
+            std.debug.assert(main_token == (ast.identifierTokenFromIdentifierNode(tree, node) orelse return));
             try writeIdentifier(builder, main_token);
         },
         .field_access => {

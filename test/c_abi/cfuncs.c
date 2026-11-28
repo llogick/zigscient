@@ -15858,9 +15858,9 @@ struct MedStructMixed {
 void zig_med_struct_mixed(struct MedStructMixed);
 struct MedStructMixed zig_ret_med_struct_mixed();
 
-void zig_small_packed_struct(uint8_t);
+void zig_small_bitpack_struct(uint8_t);
 #ifndef ZIG_NO_I128
-void zig_big_packed_struct(__int128);
+void zig_big_bitpack_struct(__int128);
 #endif
 
 struct SplitStructInts {
@@ -15983,7 +15983,7 @@ void run_c_tests(void) {
         __int128 s = 0;
         s |= 1 << 0;
         s |= (__int128)2 << 64;
-        zig_big_packed_struct(s);
+        zig_big_bitpack_struct(s);
     }
 #endif
 
@@ -15993,7 +15993,7 @@ void run_c_tests(void) {
         s |= 1 << 2;
         s |= 2 << 4;
         s |= 3 << 6;
-        zig_small_packed_struct(s);
+        zig_small_bitpack_struct(s);
     }
 
 #ifndef __hexagon__
@@ -16113,6 +16113,40 @@ void c_i64(int64_t x) {
 #ifndef ZIG_NO_I128
 void c_struct_i128(struct i128 x) {
     assert_or_panic(x.value == -6);
+}
+
+union aligned_int_union {
+    __int128 value;
+    uint64_t words[2];
+};
+
+static const __int128 aligned_int_value =
+    ((__int128)0x123456789abcdef0 << 64) | (__int128)0xfedcba9876543210ULL;
+
+struct i128 c_aligned_int_struct(int64_t a, int64_t b, int64_t c, int64_t d,
+                                 int64_t e, struct i128 s, int64_t tail) {
+    assert_or_panic(a == 1 && b == 2 && c == 3 && d == 4 && e == 5 && tail == 6);
+    assert_or_panic(s.value == aligned_int_value);
+    return s;
+}
+
+union aligned_int_union c_aligned_int_union(int64_t a, int64_t b, int64_t c, int64_t d,
+                                            int64_t e, union aligned_int_union u, int64_t tail) {
+    assert_or_panic(a == 1 && b == 2 && c == 3 && d == 4 && e == 5 && tail == 6);
+    assert_or_panic(u.value == aligned_int_value);
+    return u;
+}
+
+struct i128 zig_aligned_int_struct(int64_t, int64_t, int64_t, int64_t, int64_t, struct i128, int64_t);
+union aligned_int_union zig_aligned_int_union(int64_t, int64_t, int64_t, int64_t, int64_t, union aligned_int_union, int64_t);
+
+void c_check_aligned_int_arguments(void) {
+    struct i128 s = {aligned_int_value};
+    s = zig_aligned_int_struct(1, 2, 3, 4, 5, s, 6);
+    assert_or_panic(s.value == aligned_int_value);
+    union aligned_int_union u = {aligned_int_value};
+    u = zig_aligned_int_union(1, 2, 3, 4, 5, u, 6);
+    assert_or_panic(u.value == aligned_int_value);
 }
 #endif
 
@@ -16246,7 +16280,7 @@ void c_split_struct_mixed(struct SplitStructMixed x) {
     assert_or_panic(y.c == 1337.0f);
 }
 
-uint8_t c_ret_small_packed_struct(void) {
+uint8_t c_ret_small_bitpack_struct(void) {
     uint8_t s = 0;
     s |= 0 << 0;
     s |= 1 << 2;
@@ -16255,7 +16289,7 @@ uint8_t c_ret_small_packed_struct(void) {
     return s;
 }
 
-void c_small_packed_struct(uint8_t x) {
+void c_small_bitpack_struct(uint8_t x) {
     assert_or_panic(((x >> 0) & 0x3) == 0);
     assert_or_panic(((x >> 2) & 0x3) == 1);
     assert_or_panic(((x >> 4) & 0x3) == 2);
@@ -16263,14 +16297,14 @@ void c_small_packed_struct(uint8_t x) {
 }
 
 #ifndef ZIG_NO_I128
-__int128 c_ret_big_packed_struct(void) {
+__int128 c_ret_big_bitpack_struct(void) {
     __int128 s = 0;
     s |= 1 << 0;
     s |= (__int128)2 << 64;
     return s;
 }
 
-void c_big_packed_struct(__int128 x) {
+void c_big_bitpack_struct(__int128 x) {
     assert_or_panic(((x >> 0) & 0xFFFFFFFFFFFFFFFF) == 1);
     assert_or_panic(((x >> 64) & 0xFFFFFFFFFFFFFFFF) == 2);
 }

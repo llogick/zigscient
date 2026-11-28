@@ -55,7 +55,7 @@ pub const Diags = struct {
         wasm: File.Wasm.SourceLocation,
     };
 
-    pub const Flags = packed struct {
+    pub const Flags = bitpack struct {
         no_entry_point_found: bool = false,
         missing_libc: bool = false,
         alloc_failure_occurred: bool = false,
@@ -123,12 +123,12 @@ pub const Diags = struct {
         ) Allocator.Error!void {
             const gpa = err.diags.gpa;
             const err_msg = &err.diags.msgs.items[err.index];
-            err_msg.msg = try std.fmt.allocPrint(gpa, format, args);
+            err_msg.msg = try gpa.print(format, args);
         }
 
         pub fn addNote(err: *ErrorWithNotes, comptime format: []const u8, args: anytype) void {
             const gpa = err.diags.gpa;
-            const msg = std.fmt.allocPrint(gpa, format, args) catch return err.diags.setAllocFailure();
+            const msg = gpa.print(format, args) catch return err.diags.setAllocFailure();
             const err_msg = &err.diags.msgs.items[err.index];
             assert(err.note_slot < err_msg.notes.len);
             err_msg.notes[err.note_slot] = .{ .msg = msg };
@@ -197,7 +197,7 @@ pub const Diags = struct {
 
                 try diags.lld.ensureUnusedCapacity(gpa, 1);
 
-                const duped_msg = try std.fmt.allocPrint(gpa, "{s}: {s}", .{ prefix, split.rest() });
+                const duped_msg = try gpa.print("{s}: {s}", .{ prefix, split.rest() });
 
                 current_err = diags.lld.addOneAssumeCapacity();
                 current_err.?.* = .{ .msg = duped_msg };
@@ -241,7 +241,7 @@ pub const Diags = struct {
         @branchHint(.cold);
         const gpa = diags.gpa;
         const io = diags.io;
-        const eu_main_msg = std.fmt.allocPrint(gpa, format, args);
+        const eu_main_msg = gpa.print(format, args);
         diags.mutex.lockUncancelable(io);
         defer diags.mutex.unlock(io);
         addErrorLockedFallible(diags, sl, eu_main_msg) catch |err| switch (err) {
@@ -293,7 +293,7 @@ pub const Diags = struct {
         @branchHint(.cold);
         const gpa = diags.gpa;
         const io = diags.io;
-        const eu_main_msg = std.fmt.allocPrint(gpa, format, args);
+        const eu_main_msg = gpa.print(format, args);
         diags.mutex.lockUncancelable(io);
         defer diags.mutex.unlock(io);
         addMissingLibraryErrorLockedFallible(diags, checked_paths, eu_main_msg) catch |err| switch (err) {
@@ -313,7 +313,7 @@ pub const Diags = struct {
         const notes = try gpa.alloc(Msg, checked_paths.len);
         errdefer gpa.free(notes);
         for (checked_paths, notes) |path, *note| {
-            note.* = .{ .msg = try std.fmt.allocPrint(gpa, "tried {s}", .{path}) };
+            note.* = .{ .msg = try gpa.print("tried {s}", .{path}) };
         }
         diags.msgs.appendAssumeCapacity(.{
             .msg = main_msg,
@@ -330,7 +330,7 @@ pub const Diags = struct {
         @branchHint(.cold);
         const gpa = diags.gpa;
         const io = diags.io;
-        const eu_main_msg = std.fmt.allocPrint(gpa, format, args);
+        const eu_main_msg = gpa.print(format, args);
         diags.mutex.lockUncancelable(io);
         defer diags.mutex.unlock(io);
         addParseErrorLockedFallible(diags, path, eu_main_msg) catch |err| switch (err) {
@@ -343,7 +343,7 @@ pub const Diags = struct {
         const main_msg = try m;
         errdefer gpa.free(main_msg);
         try diags.msgs.ensureUnusedCapacity(gpa, 1);
-        const note = try std.fmt.allocPrint(gpa, "while parsing {f}", .{path});
+        const note = try gpa.print("while parsing {f}", .{path});
         errdefer gpa.free(note);
         const notes = try gpa.create([1]Msg);
         errdefer gpa.destroy(notes);
@@ -550,6 +550,7 @@ pub const File = struct {
                 return &ptr.base;
             },
             .lld => unreachable, // not known from ofmt
+            .llvm => |tag| return createDummy(arena, tag, comp, emit),
         }
     }
 
@@ -573,7 +574,24 @@ pub const File = struct {
                 return &ptr.base;
             },
             .lld => unreachable, // not known from ofmt
+            .llvm => |tag| return createDummy(arena, tag, comp, emit),
         }
+    }
+
+    fn createDummy(arena: Allocator, tag: Tag, comp: *Compilation, path: Path) Allocator.Error!*File {
+        const base = try arena.create(File);
+        base.* = .{
+            .tag = tag,
+            .comp = comp,
+            .emit = path,
+            .file = null,
+            .gc_sections = false,
+            .print_gc_sections = false,
+            .build_id = .none,
+            .allow_shlib_undefined = false,
+            .stack_size = 0,
+        };
+        return base;
     }
 
     pub fn cast(base: *File, comptime tag: Tag) if (dev.env.supports(tag.devFeature())) ?*tag.Type() else ?noreturn {
@@ -606,7 +624,7 @@ pub const File = struct {
         const gpa = comp.gpa;
         const io = comp.io;
         switch (base.tag) {
-            .lld => assert(base.file == null),
+            .lld, .llvm => assert(base.file == null),
             .elf, .macho, .wasm => {
                 dev.checkAny(&.{ .coff_linker, .elf_linker, .macho_linker, .plan9_linker, .wasm_linker });
                 if (base.file != null) return;
@@ -624,7 +642,7 @@ pub const File = struct {
                             io.random(@ptrCast(&x));
                             break :r x;
                         };
-                        const tmp_sub_path = try std.fmt.allocPrint(gpa, "{s}-{x}", .{
+                        const tmp_sub_path = try gpa.print("{s}-{x}", .{
                             emit.sub_path, random_integer,
                         });
                         defer gpa.free(tmp_sub_path);
@@ -706,7 +724,7 @@ pub const File = struct {
         if (!base.canMakeExecutable())
             return;
         switch (base.tag) {
-            .lld => assert(base.file == null),
+            .lld, .llvm => assert(base.file == null),
             .elf => if (base.file) |f| {
                 dev.check(.elf_linker);
                 f.close(io);
@@ -808,13 +826,24 @@ pub const File = struct {
     /// * `updateLineNumber`
     ///
     /// Asserts that the ZCU is not using the LLVM backend.
-    fn zcuFilesReady(base: *File, zcu: *Zcu) Error!void {
+    fn zcuFilesReady(base: *File, zcu: *const Zcu) Error!void {
         assert(zcu.llvm_object == null);
         switch (base.tag) {
             else => {},
             inline .elf2 => |tag| {
                 dev.check(tag.devFeature());
                 return @as(*tag.Type(), @fieldParentPtr("base", base)).zcuFilesReady(zcu);
+            },
+        }
+    }
+
+    fn zcuFileRootTypeReady(base: *File, pt: Zcu.PerThread, file_index: Zcu.File.Index) Error!void {
+        assert(pt.zcu.llvm_object == null);
+        switch (base.tag) {
+            else => {},
+            inline .elf2 => |tag| {
+                dev.check(tag.devFeature());
+                return @as(*tag.Type(), @fieldParentPtr("base", base)).zcuFileRootTypeReady(pt, file_index);
             },
         }
     }
@@ -827,6 +856,7 @@ pub const File = struct {
 
         switch (base.tag) {
             .lld => unreachable,
+            .llvm => unreachable,
             .plan9 => unreachable,
             inline else => |tag| {
                 dev.check(tag.devFeature());
@@ -862,6 +892,7 @@ pub const File = struct {
         assert(pt.zcu.llvm_object == null);
         switch (base.tag) {
             .lld => unreachable,
+            .llvm => unreachable,
             .plan9 => unreachable,
             inline else => |tag| {
                 dev.check(tag.devFeature());
@@ -897,6 +928,7 @@ pub const File = struct {
         }
         switch (base.tag) {
             .lld => unreachable,
+            .llvm => unreachable,
             .plan9 => unreachable,
             .spirv => {},
             .coff => {},
@@ -941,6 +973,7 @@ pub const File = struct {
         base.releaseLock();
         if (base.file) |f| f.close(io);
         switch (base.tag) {
+            .llvm => {},
             .plan9 => unreachable,
             inline else => |tag| {
                 dev.check(tag.devFeature());
@@ -1003,6 +1036,7 @@ pub const File = struct {
         }
         assert(base.post_prelink);
         switch (base.tag) {
+            .llvm => {},
             .plan9 => unreachable,
             inline else => |tag| {
                 dev.check(tag.devFeature());
@@ -1030,6 +1064,7 @@ pub const File = struct {
 
         switch (base.tag) {
             .lld => unreachable,
+            .llvm => unreachable,
             .plan9 => unreachable,
             inline else => |tag| {
                 dev.check(tag.devFeature());
@@ -1042,7 +1077,7 @@ pub const File = struct {
         parent: Parent,
         offset: u64,
         target: SymbolId,
-        addend: u32,
+        addend: i64,
 
         pub const Parent = union(enum) {
             none,
@@ -1056,6 +1091,7 @@ pub const File = struct {
         assert(base.comp.zcu.?.llvm_object == null);
         switch (base.tag) {
             .lld => unreachable,
+            .llvm => unreachable,
             .c => unreachable,
             .spirv => unreachable,
             .wasm => unreachable,
@@ -1078,6 +1114,7 @@ pub const File = struct {
         assert(pt.zcu.llvm_object == null);
         switch (base.tag) {
             .lld => unreachable,
+            .llvm => unreachable,
             .c => unreachable,
             .spirv => unreachable,
             .wasm => unreachable,
@@ -1095,6 +1132,7 @@ pub const File = struct {
         assert(base.comp.zcu.?.llvm_object == null);
         switch (base.tag) {
             .lld => unreachable,
+            .llvm => unreachable,
             .c => unreachable,
             .spirv => unreachable,
             .wasm => unreachable,
@@ -1124,6 +1162,7 @@ pub const File = struct {
             .spirv,
             .plan9,
             .lld,
+            .llvm,
             .spork8,
             => return .unimplemented,
             inline else => |tag| {
@@ -1240,7 +1279,7 @@ pub const File = struct {
                 dev.check(tag.devFeature());
                 return @as(*tag.Type(), @fieldParentPtr("base", base)).loadInput(input);
             },
-            .c, .spork8, .plan9, .lld => {},
+            .c, .spork8, .plan9, .lld, .llvm => {},
         }
     }
 
@@ -1269,16 +1308,16 @@ pub const File = struct {
             else => return diags.failParse(sdk_settings_path, "failed to parse Darwin SDK settings: file is not a JSON object", .{}),
         };
 
-        const version_json = parsed_object.get("MinimalDisplayName") orelse return diags.failParse(
+        const version_json = parsed_object.get("Version") orelse return diags.failParse(
             sdk_settings_path,
-            "failed to parse Darwin SDK settings: 'MinimalDisplayName' missing",
+            "failed to parse Darwin SDK settings: 'Version' missing",
             .{},
         );
         const version_str: []const u8 = switch (version_json) {
             .string => |str| str,
             else => return diags.failParse(
                 sdk_settings_path,
-                "failed to parse Darwin SDK settings: 'MinimalDisplayName' not a string",
+                "failed to parse Darwin SDK settings: 'Version' not a string",
                 .{},
             ),
         };
@@ -1352,6 +1391,7 @@ pub const File = struct {
         coff,
         elf,
         elf2,
+        llvm,
         macho,
         macho2,
         c,
@@ -1366,13 +1406,14 @@ pub const File = struct {
                 .coff => Coff,
                 .elf => Elf,
                 .elf2 => Elf2,
+                .llvm => File,
                 .macho => MachO,
                 .macho2 => MachO2,
                 .c => C,
                 .wasm => Wasm,
                 .spirv => Spirv,
                 .lld => Lld,
-                .plan9 => comptime unreachable,
+                .plan9 => unreachable,
                 .spork8 => Spork8,
             };
         }
@@ -1381,6 +1422,7 @@ pub const File = struct {
             return switch (ofmt) {
                 .coff => .coff,
                 .elf => if (use_new_linker) .elf2 else .elf,
+                .llvmbc, .llvmir => .llvm,
                 .macho => if (use_new_linker) .macho2 else .macho,
                 .wasm => .wasm,
                 .plan9 => .plan9,
@@ -1506,6 +1548,8 @@ pub const ZcuTask = union(enum) {
     /// Sent once per update, as the very first `ZcuTask` in the update. Indicates that all per-file
     /// state (e.g. `Zcu.alive_files`) is populated so can now be safely accessed by the linker.
     files_ready,
+    /// Sent when an `@import` is first analyzed, and `Zcu.fileRootType` will return non-`.none`.
+    file_root_type_ready: Zcu.File.Index,
     /// Write the constant value for a Decl to the output file.
     link_nav: InternPool.Nav.Index,
     /// Write the machine code for a function to the output file.
@@ -1580,8 +1624,7 @@ pub fn doPrelinkTask(comp: *Compilation, task: PrelinkTask) void {
                     .dynamic => loaded: {
                         if (target.os.tag.isDarwin()) {
                             // Prefer .tbd over .dylib.
-                            const tbd_path: Path = .initCwd(std.fmt.allocPrint(
-                                comp.arena,
+                            const tbd_path: Path = .initCwd(comp.arena.print(
                                 "{s}" ++ sep ++ "{s}{s}.tbd",
                                 .{ crt_dir, target.libPrefix(), lib_name },
                             ) catch return diags.setAllocFailure());
@@ -1607,8 +1650,7 @@ pub fn doPrelinkTask(comp: *Compilation, task: PrelinkTask) void {
                         }
 
                         // Try dynamic library.
-                        const dso_path: Path = .initCwd(std.fmt.allocPrint(
-                            comp.arena,
+                        const dso_path: Path = .initCwd(comp.arena.print(
                             "{s}" ++ sep ++ "{s}{s}{s}",
                             .{ crt_dir, target.libPrefix(), lib_name, target.dynamicLibSuffix() },
                         ) catch return diags.setAllocFailure());
@@ -1624,9 +1666,47 @@ pub fn doPrelinkTask(comp: *Compilation, task: PrelinkTask) void {
                             else => |e| diags.addParseError(dso_path, "failed to parse shared library: {s}", .{@errorName(e)}),
                         }
 
+                        if (target.os.tag == .openbsd) versioned: {
+                            const best_match = findVersionedLib(
+                                comp.arena,
+                                io,
+                                .cwd(),
+                                crt_dir,
+                                lib_name,
+                            ) catch |err| switch (err) {
+                                error.OutOfMemory => return diags.setAllocFailure(),
+                                error.Canceled => {
+                                    io.recancel();
+                                    break :versioned;
+                                },
+                                else => |e| {
+                                    diags.addError("unable to search for shared library 'lib{s}.so.*' in '{s}': {t}", .{
+                                        lib_name, crt_dir, e,
+                                    });
+                                    break :loaded;
+                                },
+                            };
+                            const basename = best_match orelse break :versioned;
+                            const versioned_path: Path = .initCwd(comp.arena.print(
+                                "{s}" ++ sep ++ "{s}",
+                                .{ crt_dir, basename },
+                            ) catch return diags.setAllocFailure());
+                            if (base.openLoadDso(versioned_path, .{
+                                .preferred_mode = .dynamic,
+                                .search_strategy = .paths_first,
+                            })) {
+                                break :loaded;
+                            } else |err| switch (err) {
+                                error.FileNotFound => {},
+                                error.AlreadyReported => return,
+                                error.Canceled => io.recancel(),
+                                else => |e| diags.addParseError(versioned_path, "failed to parse shared library: {t}", .{e}),
+                            }
+                        }
+
                         // Also try static.
                         const archive_path = Path.initCwd(
-                            std.fmt.allocPrint(comp.arena, "{s}" ++ sep ++ "{s}{s}{s}", .{
+                            comp.arena.print("{s}" ++ sep ++ "{s}{s}{s}", .{
                                 crt_dir, target.libPrefix(), lib_name, target.staticLibSuffix(),
                             }) catch return diags.setAllocFailure(),
                         );
@@ -1646,7 +1726,7 @@ pub fn doPrelinkTask(comp: *Compilation, task: PrelinkTask) void {
                     },
                     .static => {
                         const path = Path.initCwd(
-                            std.fmt.allocPrint(comp.arena, "{s}" ++ sep ++ "{s}{s}{s}", .{
+                            comp.arena.print("{s}" ++ sep ++ "{s}{s}{s}", .{
                                 crt_dir, target.libPrefix(), lib_name, target.staticLibSuffix(),
                             }) catch return diags.setAllocFailure(),
                         );
@@ -1663,8 +1743,7 @@ pub fn doPrelinkTask(comp: *Compilation, task: PrelinkTask) void {
             }
 
             if (target.os.tag.isDarwin()) {
-                const sdk_settings_path: Path = .initCwd(std.fmt.allocPrint(
-                    comp.arena,
+                const sdk_settings_path: Path = .initCwd(comp.arena.print(
                     "{s}" ++ sep ++ "SDKSettings.json",
                     .{libc_installation.darwin_sdk_dir.?},
                 ) catch return diags.setAllocFailure());
@@ -1700,7 +1779,7 @@ pub fn doPrelinkTask(comp: *Compilation, task: PrelinkTask) void {
 
                 for (inputs) |lib| {
                     const path = Path.initCwd(
-                        std.fmt.allocPrint(comp.arena, "{s}" ++ sep ++ "{s}", .{
+                        comp.arena.print("{s}" ++ sep ++ "{s}", .{
                             switch (lib.dir) {
                                 .crt => crt_dir,
                                 .msvc_lib => libc_installation.msvc_lib_dir.?,
@@ -1804,6 +1883,16 @@ pub fn doZcuTask(comp: *Compilation, tid: Zcu.PerThread.Id, task: ZcuTask) void 
                 error.OutOfMemory => return diags.setAllocFailure(),
             };
             return;
+        },
+        .file_root_type_ready => |file_index| nav: {
+            if (zcu.llvm_object != null) return;
+            const lf = comp.bin_file orelse return;
+            lf.zcuFileRootTypeReady(pt, file_index) catch |err| switch (err) {
+                error.Canceled => io.recancel(),
+                error.AlreadyReported => return,
+                error.OutOfMemory => return diags.setAllocFailure(),
+            };
+            break :nav null;
         },
         .link_nav => |nav_index| nav: {
             const fqn_slice = ip.getNav(nav_index).fqn.toSlice(ip);
@@ -2426,7 +2515,7 @@ fn resolveLibInput(
         // Prefer .tbd over .dylib.
         const test_path: Path = .{
             .root_dir = lib_directory,
-            .sub_path = try std.fmt.allocPrint(arena, "lib{s}.tbd", .{lib_name}),
+            .sub_path = try arena.print("lib{s}.tbd", .{lib_name}),
         };
         try checked_paths.print(gpa, "\n  {f}", .{test_path});
         var file = test_path.root_dir.handle.openFile(io, test_path.sub_path, .{}) catch |err| switch (err) {
@@ -2447,7 +2536,7 @@ fn resolveLibInput(
     {
         const test_path: Path = .{
             .root_dir = lib_directory,
-            .sub_path = if (name_query.name_done) lib_name else try std.fmt.allocPrint(arena, "{s}{s}{s}", .{
+            .sub_path = if (name_query.name_done) lib_name else try arena.print("{s}{s}{s}", .{
                 target.libPrefix(),
                 lib_name,
                 switch (link_mode) {
@@ -2471,7 +2560,7 @@ fn resolveLibInput(
     if (target.os.tag.isDarwin() and link_mode == .dynamic and !name_query.name_done) so: {
         const test_path: Path = .{
             .root_dir = lib_directory,
-            .sub_path = try std.fmt.allocPrint(arena, "lib{s}.so", .{lib_name}),
+            .sub_path = try arena.print("lib{s}.so", .{lib_name}),
         };
         try checked_paths.print(gpa, "\n  {f}", .{test_path});
         var file = test_path.root_dir.handle.openFile(io, test_path.sub_path, .{}) catch |err| switch (err) {
@@ -2495,7 +2584,7 @@ fn resolveLibInput(
     if (target.isMinGW() and link_mode == .static and !name_query.name_done) mingw: {
         const test_path: Path = .{
             .root_dir = lib_directory,
-            .sub_path = try std.fmt.allocPrint(arena, "lib{s}.a", .{lib_name}),
+            .sub_path = try arena.print("lib{s}.a", .{lib_name}),
         };
         try checked_paths.print(gpa, "\n  {f}", .{test_path});
         var file = test_path.root_dir.handle.openFile(io, test_path.sub_path, .{}) catch |err| switch (err) {
@@ -2512,45 +2601,13 @@ fn resolveLibInput(
         return .ok;
     }
 
-    // In the case of OpenBSD, dynamic libraries are always versioned, without
-    // unversioned symlinks. OpenBSD patches LLD to select the highest-versioned
-    // shared library, and this code is intended to match that upstream behavior.
-    if (target.isOpenBSDLibC() and link_mode == .dynamic and !name_query.name_done) versioned: {
-        const prefix = try std.fmt.allocPrint(arena, "lib{s}.so.", .{lib_name});
-
-        var dir = lib_directory.handle.openDir(io, ".", .{ .iterate = true }) catch |err| switch (err) {
-            error.NotDir, error.FileNotFound => break :versioned,
-            else => |e| fatal("unable to search for shared library \"{f}.*\": {t}", .{
-                std.zig.fmtString(prefix), e,
+    if (target.os.tag == .openbsd and link_mode == .dynamic and !name_query.name_done) {
+        const best_match = findVersionedLib(arena, io, lib_directory.handle, ".", lib_name) catch |err| switch (err) {
+            error.OutOfMemory => |e| return e,
+            else => |e| fatal("unable to search for shared library \"lib{f}.so.*\": {t}", .{
+                std.zig.fmtString(lib_name), e,
             }),
         };
-        defer dir.close(io);
-
-        var best_match_major: u32 = 0;
-        var best_match_minor: u32 = 0;
-        var best_match: ?[]const u8 = null;
-
-        var iter = dir.iterate();
-        while (iter.next(io) catch |err| {
-            fatal("scanning library directory: {t}", .{err});
-        }) |entry| {
-            if (entry.kind != .file) continue;
-            if (!std.mem.startsWith(u8, entry.name, prefix)) continue;
-
-            const rest = entry.name[prefix.len..];
-            var sit = std.mem.splitScalar(u8, rest, '.');
-            const major_str = sit.next() orelse continue;
-            const minor_str = sit.next() orelse continue;
-            if (sit.next() != null) continue;
-            const major = std.fmt.parseInt(u32, major_str, 10) catch continue;
-            const minor = std.fmt.parseInt(u32, minor_str, 10) catch continue;
-
-            if (major > best_match_major or (major == best_match_major and minor >= best_match_minor)) {
-                best_match_major = major;
-                best_match_minor = minor;
-                best_match = try arena.dupe(u8, entry.name);
-            }
-        }
 
         if (best_match) |found| {
             const test_path: Path = .{
@@ -2569,6 +2626,52 @@ fn resolveLibInput(
     }
 
     return .no_match;
+}
+
+/// In the case of OpenBSD, system dynamic libraries are always versioned,
+/// without unversioned symlinks. OpenBSD patches LLD to select the
+/// highest-versioned shared library, and this code is intended to match that
+/// upstream behavior.
+fn findVersionedLib(
+    arena: Allocator,
+    io: Io,
+    dir: Io.Dir,
+    sub_path: []const u8,
+    lib_name: []const u8,
+) (Allocator.Error || Io.Dir.OpenError || Io.Dir.Iterator.Error)!?[]const u8 {
+    const prefix = try arena.print("lib{s}.so.", .{lib_name});
+
+    var search_dir = dir.openDir(io, sub_path, .{ .iterate = true }) catch |err| switch (err) {
+        error.NotDir, error.FileNotFound => return null,
+        else => |e| return e,
+    };
+    defer search_dir.close(io);
+
+    var best_match_major: u32 = 0;
+    var best_match_minor: u32 = 0;
+    var best_match: ?[]const u8 = null;
+
+    var iter = search_dir.iterate();
+    while (try iter.next(io)) |entry| {
+        if (entry.kind != .file) continue;
+        if (!std.mem.startsWith(u8, entry.name, prefix)) continue;
+
+        const rest = entry.name[prefix.len..];
+        var sit = std.mem.splitScalar(u8, rest, '.');
+        const major_str = sit.next() orelse continue;
+        const minor_str = sit.next() orelse continue;
+        if (sit.next() != null) continue;
+        const major = std.fmt.parseInt(u32, major_str, 10) catch continue;
+        const minor = std.fmt.parseInt(u32, minor_str, 10) catch continue;
+
+        if (major > best_match_major or (major == best_match_major and minor >= best_match_minor)) {
+            best_match_major = major;
+            best_match_minor = minor;
+            best_match = try arena.dupe(u8, entry.name);
+        }
+    }
+
+    return best_match;
 }
 
 fn resolveFrameworkInput(
@@ -2594,8 +2697,7 @@ fn resolveFrameworkInput(
     tbd: {
         const test_path: Path = .{
             .root_dir = framework_directory,
-            .sub_path = try std.fmt.allocPrint(
-                arena,
+            .sub_path = try arena.print(
                 "{s}.framework" ++ sep ++ "{s}.tbd",
                 .{ framework_query.name, framework_query.name },
             ),
@@ -2619,8 +2721,7 @@ fn resolveFrameworkInput(
     dylib: {
         const test_path: Path = .{
             .root_dir = framework_directory,
-            .sub_path = try std.fmt.allocPrint(
-                arena,
+            .sub_path = try arena.print(
                 "{s}.framework" ++ sep ++ "{s}.dylib",
                 .{ framework_query.name, framework_query.name },
             ),
@@ -2645,8 +2746,7 @@ fn resolveFrameworkInput(
     ambiguous: {
         const test_path: Path = .{
             .root_dir = framework_directory,
-            .sub_path = try std.fmt.allocPrint(
-                arena,
+            .sub_path = try arena.print(
                 "{s}.framework" ++ sep ++ "{s}",
                 .{ framework_query.name, framework_query.name },
             ),
@@ -3022,7 +3122,7 @@ pub fn firstObjectInput(inputs: []const Input) ?Input.Object {
     return null;
 }
 
-pub const DarwinSdkVersion = packed struct(u32) {
+pub const DarwinSdkVersion = bitpack struct(u32) {
     patch: u8,
     minor: u8,
     major: u16,

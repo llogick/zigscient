@@ -122,18 +122,6 @@ test "parsing empty string gives appropriate error" {
     try testing.expectError(error.UnexpectedEndOfInput, testParse(arena_allocator.allocator(), ""));
 }
 
-test "Value.array allocator should still be usable after parsing" {
-    var parsed = try parseFromSlice(Value, std.testing.allocator, "[]", .{});
-    defer parsed.deinit();
-
-    // Allocation should succeed
-    var i: usize = 0;
-    while (i < 100) : (i += 1) {
-        try parsed.value.array.append(Value{ .integer = 100 });
-    }
-    try testing.expectEqual(parsed.value.array.items.len, 100);
-}
-
 test "integer after float has proper type" {
     var arena_allocator = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_allocator.deinit();
@@ -236,7 +224,7 @@ test "Value.jsonStringify" {
         .{ .number_string = "43" },
         .{ .float = 42 },
         .{ .string = "weeee" },
-        .{ .array = Array.fromOwnedSlice(undefined, &vals) },
+        .{ .array = .fromOwnedSlice(&vals) },
         .{ .object = obj },
     };
     var buffer: [0x1000]u8 = undefined;
@@ -390,4 +378,40 @@ test "negative zero" {
 
 fn smallBufferJsonReader(allocator: Allocator, io_reader: anytype) Scanner.Reader {
     return .init(allocator, io_reader);
+}
+
+const ScannerParseTest = struct {
+    testNum: u8,
+};
+
+test "diagnostics - parseFromTokenSource" {
+    var diags = std.json.Diagnostics{};
+
+    var buf: [4096]u8 = undefined;
+    var writer: std.Io.Writer = .fixed(&buf);
+
+    var fbs: std.Io.Reader = .fixed("{\"testNum\":false}");
+    var json_reader: Scanner.Reader = .init(testing.allocator, &fbs);
+    defer json_reader.deinit();
+
+    if (parseFromTokenSource(ScannerParseTest, testing.allocator, &json_reader, .{ .diagnostics = &diags })) |parsed| {
+        defer parsed.deinit();
+        return error.expectedParseFailure;
+    } else |err| {
+        diags.dump(&writer, err, "input.json") catch {};
+        try writer.flush();
+        const output = writer.buffered();
+
+        try std.testing.expectEqual(error.UnexpectedToken, err);
+        try std.testing.expectEqualStrings(
+            \\input.json:1:17: UnexpectedToken
+            \\{"testNum":false}...
+            \\                ^
+            \\expected: int, found: bool
+            \\  in u8
+            \\  in json.dynamic_test.ScannerParseTest.testNum
+            \\  in json.dynamic_test.ScannerParseTest
+            \\
+        , output);
+    }
 }

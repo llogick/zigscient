@@ -10,8 +10,9 @@ MCPU="baseline"
 CACHE_BASENAME="zig+llvm+lld+clang-$TARGET-0.18.0-dev.92+1e1964473"
 PREFIX="$HOME/deps/$CACHE_BASENAME"
 ZIG="$PREFIX/bin/zig"
+SPIRV_TEST_EXECUTOR="$HOME/deps/zig-spirv-test-executor-20ed6f7"
 
-export PATH="$HOME/deps/wasmtime-v46.0.1-x86_64-linux:$HOME/deps/qemu-linux-x86_64-11.1.1.1/bin:$HOME/local/bin:$PATH"
+export PATH="$HOME/deps/wasmtime-v50.0.0-x86_64-linux:$HOME/deps/qemu-linux-x86_64-11.1.1.1/bin:$HOME/local/bin:$PATH"
 
 # Override the cache directories because they won't actually help other CI runs
 # which will be testing alternate versions of zig, and ultimately would just
@@ -43,14 +44,20 @@ export ZIG_LIB_DIR="$PWD/../lib"
 # Simultaneously test building self-hosted without LLVM and with 32-bit arm
 stage3-debug/bin/zig build \
   --maxrss "${ZSF_MAX_RSS:-0}" \
-  -Dtarget=arm-linux-musleabihf \
+  -Dtarget=arm-linux-musl \
   -Dno-lib
+
+SPIRV_TEST_EXECUTOR_OUT="$PWD/spirv-test-executor"
+stage3-debug/bin/zig build \
+  --build-file "$SPIRV_TEST_EXECUTOR/build.zig" \
+  --prefix "$SPIRV_TEST_EXECUTOR_OUT" \
+  --system "$SPIRV_TEST_EXECUTOR/zig-pkg"
 
 stage3-debug/bin/zig build install test docs \
   --maxrss "${ZSF_MAX_RSS:-0}" \
   --prefix stage4-debug \
   --search-prefix "$PREFIX" \
-  --libc-runtimes "$HOME/deps/glibc-2.43-musl-1.2.5" \
+  --libc-runtimes "$HOME/deps/glibc-2.44-musl-1.2.6" \
   --test-timeout 12m \
   -fqemu \
   -fwasmtime \
@@ -67,7 +74,9 @@ stage3-debug/bin/zig build install test docs \
   -Dskip-windows \
   -Dskip-darwin \
   -Denable-superhtml \
-  -Dlldb="$HOME/deps/lldb-zig/Debug-86a744cac9/bin/lldb" \
+  -Dspirv-test-executor="$SPIRV_TEST_EXECUTOR_OUT/bin/zig-spirv-test-executor" \
+  -Dspirv-test-driver=lavapipe \
+  -Dlldb="$HOME/deps/lldb-zig/Debug-ebe4dd859f/bin/lldb" \
   -Dlibc-test-path="$HOME/deps/libc-test-b95fe84"
 
 stage4-debug/bin/zig test ../test/behavior.zig

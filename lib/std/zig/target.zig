@@ -4,111 +4,228 @@ pub const ArchOsAbi = struct {
     abi: std.Target.Abi,
     os_ver: ?std.SemanticVersion = null,
 
-    /// Minimum glibc version that provides support for the arch/OS when ABI is GNU. Note that Zig
-    /// can only target glibc 2.2.5+, so `null` means the minimum is older than that.
-    glibc_min: ?std.SemanticVersion = null,
+    /// Minimum glibc/musl version that provides support for the arch/OS when ABI is gnu/musl. Note
+    /// that Zig can only target glibc 2.2.5+ and musl 1.2.0+, so `null` means the minimum is older
+    /// than that.
+    libc_min: ?std.SemanticVersion = null,
     /// Override for `glibcRuntimeTriple` when glibc has an unusual directory name for the target.
     glibc_triple: ?[]const u8 = null,
 };
 
 pub const available_libcs = [_]ArchOsAbi{
-    .{ .arch = .arc, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 4, .minor = 2, .patch = 0 }, .glibc_min = .{ .major = 2, .minor = 32, .patch = 0 } },
-    .{ .arch = .arm, .os = .freebsd, .abi = .eabihf, .os_ver = .{ .major = 10, .minor = 0, .patch = 0 } },
-    .{ .arch = .arm, .os = .linux, .abi = .gnueabi, .os_ver = .{ .major = 2, .minor = 1, .patch = 0 } },
-    .{ .arch = .arm, .os = .linux, .abi = .gnueabihf, .os_ver = .{ .major = 2, .minor = 1, .patch = 0 } },
-    .{ .arch = .arm, .os = .linux, .abi = .musleabi, .os_ver = .{ .major = 2, .minor = 1, .patch = 0 } },
-    .{ .arch = .arm, .os = .linux, .abi = .musleabihf, .os_ver = .{ .major = 2, .minor = 1, .patch = 0 } },
-    .{ .arch = .arm, .os = .netbsd, .abi = .eabi, .os_ver = .{ .major = 1, .minor = 2, .patch = 0 } },
-    .{ .arch = .arm, .os = .netbsd, .abi = .eabihf, .os_ver = .{ .major = 1, .minor = 2, .patch = 0 } },
-    .{ .arch = .arm, .os = .openbsd, .abi = .eabi, .os_ver = .{ .major = 6, .minor = 1, .patch = 0 } },
-    .{ .arch = .armeb, .os = .linux, .abi = .gnueabi, .os_ver = .{ .major = 2, .minor = 6, .patch = 0 }, .glibc_triple = "armeb-linux-gnueabi-be8" },
-    .{ .arch = .armeb, .os = .linux, .abi = .gnueabihf, .os_ver = .{ .major = 2, .minor = 6, .patch = 0 }, .glibc_triple = "armeb-linux-gnueabihf-be8" },
-    .{ .arch = .armeb, .os = .linux, .abi = .musleabi, .os_ver = .{ .major = 2, .minor = 6, .patch = 0 } },
-    .{ .arch = .armeb, .os = .linux, .abi = .musleabihf, .os_ver = .{ .major = 2, .minor = 6, .patch = 0 } },
-    .{ .arch = .armeb, .os = .netbsd, .abi = .eabi, .os_ver = .{ .major = 1, .minor = 2, .patch = 0 } },
-    .{ .arch = .armeb, .os = .netbsd, .abi = .eabihf, .os_ver = .{ .major = 1, .minor = 2, .patch = 0 } },
-    .{ .arch = .thumb, .os = .linux, .abi = .musleabi, .os_ver = .{ .major = 2, .minor = 1, .patch = 0 } },
-    .{ .arch = .thumb, .os = .linux, .abi = .musleabihf, .os_ver = .{ .major = 2, .minor = 1, .patch = 0 } },
-    .{ .arch = .thumb, .os = .windows, .abi = .gnu },
-    .{ .arch = .thumbeb, .os = .linux, .abi = .musleabi, .os_ver = .{ .major = 2, .minor = 6, .patch = 0 } },
-    .{ .arch = .thumbeb, .os = .linux, .abi = .musleabihf, .os_ver = .{ .major = 2, .minor = 6, .patch = 0 } },
     .{ .arch = .aarch64, .os = .freebsd, .abi = .none, .os_ver = .{ .major = 11, .minor = 0, .patch = 0 } },
-    .{ .arch = .aarch64, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 3, .minor = 7, .patch = 0 }, .glibc_min = .{ .major = 2, .minor = 17, .patch = 0 } },
+    .{ .arch = .aarch64, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 3, .minor = 7, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 17, .patch = 0 } },
     .{ .arch = .aarch64, .os = .linux, .abi = .musl, .os_ver = .{ .major = 3, .minor = 7, .patch = 0 } },
     .{ .arch = .aarch64, .os = .maccatalyst, .abi = .none, .os_ver = .{ .major = 11, .minor = 0, .patch = 0 } },
     .{ .arch = .aarch64, .os = .macos, .abi = .none, .os_ver = .{ .major = 11, .minor = 0, .patch = 0 } },
     .{ .arch = .aarch64, .os = .netbsd, .abi = .none, .os_ver = .{ .major = 9, .minor = 0, .patch = 0 } },
     .{ .arch = .aarch64, .os = .openbsd, .abi = .none, .os_ver = .{ .major = 6, .minor = 1, .patch = 0 } },
     .{ .arch = .aarch64, .os = .windows, .abi = .gnu },
-    .{ .arch = .aarch64_be, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 3, .minor = 13, .patch = 0 }, .glibc_min = .{ .major = 2, .minor = 17, .patch = 0 } },
-    .{ .arch = .aarch64_be, .os = .linux, .abi = .musl, .os_ver = .{ .major = 3, .minor = 13, .patch = 0 } },
-    .{ .arch = .aarch64_be, .os = .netbsd, .abi = .none, .os_ver = .{ .major = 9, .minor = 0, .patch = 0 } },
-    .{ .arch = .csky, .os = .linux, .abi = .gnueabi, .os_ver = .{ .major = 4, .minor = 20, .patch = 0 }, .glibc_min = .{ .major = 2, .minor = 29, .patch = 0 }, .glibc_triple = "csky-linux-gnuabiv2-soft" },
-    .{ .arch = .csky, .os = .linux, .abi = .gnueabihf, .os_ver = .{ .major = 4, .minor = 20, .patch = 0 }, .glibc_min = .{ .major = 2, .minor = 29, .patch = 0 }, .glibc_triple = "csky-linux-gnuabiv2" },
+
+    .{ .arch = .aarch64be, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 3, .minor = 13, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 17, .patch = 0 }, .glibc_triple = "aarch64_be-linux-gnu" },
+    .{ .arch = .aarch64be, .os = .linux, .abi = .musl, .os_ver = .{ .major = 3, .minor = 13, .patch = 0 } },
+    .{ .arch = .aarch64be, .os = .netbsd, .abi = .none, .os_ver = .{ .major = 9, .minor = 0, .patch = 0 } },
+
+    .{ .arch = .arc, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 4, .minor = 2, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 32, .patch = 0 } },
+    .{ .arch = .arm, .os = .freebsd, .abi = .none, .os_ver = .{ .major = 10, .minor = 0, .patch = 0 } },
+    .{ .arch = .arm, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 2, .minor = 1, .patch = 0 }, .glibc_triple = "arm-linux-gnueabihf" },
+    .{ .arch = .arm, .os = .linux, .abi = .gnusf, .os_ver = .{ .major = 2, .minor = 1, .patch = 0 }, .glibc_triple = "arm-linux-gnueabi" },
+    .{ .arch = .arm, .os = .linux, .abi = .musl, .os_ver = .{ .major = 2, .minor = 1, .patch = 0 } },
+    .{ .arch = .arm, .os = .linux, .abi = .muslsf, .os_ver = .{ .major = 2, .minor = 1, .patch = 0 } },
+    .{ .arch = .arm, .os = .netbsd, .abi = .none, .os_ver = .{ .major = 1, .minor = 2, .patch = 0 } },
+    .{ .arch = .arm, .os = .netbsd, .abi = .sf, .os_ver = .{ .major = 1, .minor = 2, .patch = 0 } },
+    .{ .arch = .arm, .os = .openbsd, .abi = .sf, .os_ver = .{ .major = 6, .minor = 1, .patch = 0 } },
+
+    .{ .arch = .armeb, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 2, .minor = 6, .patch = 0 }, .glibc_triple = "armeb-linux-gnueabihf-be8" },
+    .{ .arch = .armeb, .os = .linux, .abi = .gnusf, .os_ver = .{ .major = 2, .minor = 6, .patch = 0 }, .glibc_triple = "armeb-linux-gnueabi-be8" },
+    .{ .arch = .armeb, .os = .linux, .abi = .musl, .os_ver = .{ .major = 2, .minor = 6, .patch = 0 } },
+    .{ .arch = .armeb, .os = .linux, .abi = .muslsf, .os_ver = .{ .major = 2, .minor = 6, .patch = 0 } },
+    .{ .arch = .armeb, .os = .netbsd, .abi = .none, .os_ver = .{ .major = 1, .minor = 2, .patch = 0 } },
+    .{ .arch = .armeb, .os = .netbsd, .abi = .sf, .os_ver = .{ .major = 1, .minor = 2, .patch = 0 } },
+
+    .{ .arch = .csky, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 4, .minor = 20, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 29, .patch = 0 }, .glibc_triple = "csky-linux-gnuabiv2" },
+    .{ .arch = .csky, .os = .linux, .abi = .gnusf, .os_ver = .{ .major = 4, .minor = 20, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 29, .patch = 0 }, .glibc_triple = "csky-linux-gnuabiv2-soft" },
+
     .{ .arch = .hexagon, .os = .linux, .abi = .musl, .os_ver = .{ .major = 3, .minor = 2, .patch = 102 } },
-    .{ .arch = .loongarch32, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 6, .minor = 19, .patch = 0 }, .glibc_min = .{ .major = 2, .minor = 44, .patch = 0 }, .glibc_triple = "loongarch32-linux-gnuf64" },
-    .{ .arch = .loongarch32, .os = .linux, .abi = .gnusf, .os_ver = .{ .major = 6, .minor = 19, .patch = 0 }, .glibc_min = .{ .major = 2, .minor = 44, .patch = 0 }, .glibc_triple = "loongarch32-linux-gnusf" },
-    .{ .arch = .loongarch64, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 5, .minor = 19, .patch = 0 }, .glibc_min = .{ .major = 2, .minor = 36, .patch = 0 }, .glibc_triple = "loongarch64-linux-gnuf64" },
-    .{ .arch = .loongarch64, .os = .linux, .abi = .gnusf, .os_ver = .{ .major = 5, .minor = 19, .patch = 0 }, .glibc_min = .{ .major = 2, .minor = 36, .patch = 0 }, .glibc_triple = "loongarch64-linux-gnusf" },
-    .{ .arch = .loongarch64, .os = .linux, .abi = .musl, .os_ver = .{ .major = 5, .minor = 19, .patch = 0 } },
-    .{ .arch = .loongarch64, .os = .linux, .abi = .muslf32, .os_ver = .{ .major = 5, .minor = 19, .patch = 0 } },
-    .{ .arch = .loongarch64, .os = .linux, .abi = .muslsf, .os_ver = .{ .major = 5, .minor = 19, .patch = 0 } },
+
+    .{ .arch = .loongarch32, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 6, .minor = 19, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 44, .patch = 0 }, .glibc_triple = "loongarch32-linux-gnuf64" },
+    .{ .arch = .loongarch32, .os = .linux, .abi = .gnusf, .os_ver = .{ .major = 6, .minor = 19, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 44, .patch = 0 } },
+
+    .{ .arch = .loongarch64, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 5, .minor = 19, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 36, .patch = 0 }, .glibc_triple = "loongarch64-linux-gnuf64" },
+    .{ .arch = .loongarch64, .os = .linux, .abi = .gnusf, .os_ver = .{ .major = 5, .minor = 19, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 36, .patch = 0 } },
+    .{ .arch = .loongarch64, .os = .linux, .abi = .musl, .os_ver = .{ .major = 5, .minor = 19, .patch = 0 }, .libc_min = .{ .major = 1, .minor = 2, .patch = 5 } },
+    .{ .arch = .loongarch64, .os = .linux, .abi = .muslf32, .os_ver = .{ .major = 5, .minor = 19, .patch = 0 }, .libc_min = .{ .major = 1, .minor = 2, .patch = 5 } },
+    .{ .arch = .loongarch64, .os = .linux, .abi = .muslsf, .os_ver = .{ .major = 5, .minor = 19, .patch = 0 }, .libc_min = .{ .major = 1, .minor = 2, .patch = 5 } },
+
     .{ .arch = .m68k, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 1, .minor = 3, .patch = 94 } },
     .{ .arch = .m68k, .os = .linux, .abi = .musl, .os_ver = .{ .major = 1, .minor = 3, .patch = 94 } },
     .{ .arch = .m68k, .os = .netbsd, .abi = .none },
-    .{ .arch = .mips, .os = .linux, .abi = .gnueabi, .os_ver = .{ .major = 1, .minor = 1, .patch = 82 }, .glibc_triple = "mips-linux-gnu-soft" },
-    .{ .arch = .mips, .os = .linux, .abi = .gnueabihf, .os_ver = .{ .major = 1, .minor = 1, .patch = 82 }, .glibc_triple = "mips-linux-gnu" },
-    .{ .arch = .mips, .os = .linux, .abi = .musleabi, .os_ver = .{ .major = 1, .minor = 1, .patch = 82 } },
-    .{ .arch = .mips, .os = .linux, .abi = .musleabihf, .os_ver = .{ .major = 1, .minor = 1, .patch = 82 } },
-    .{ .arch = .mips, .os = .netbsd, .abi = .eabi, .os_ver = .{ .major = 1, .minor = 1, .patch = 0 } },
-    .{ .arch = .mips, .os = .netbsd, .abi = .eabihf, .os_ver = .{ .major = 1, .minor = 1, .patch = 0 } },
-    .{ .arch = .mipsel, .os = .linux, .abi = .gnueabi, .os_ver = .{ .major = 1, .minor = 1, .patch = 82 }, .glibc_triple = "mipsel-linux-gnu-soft" },
-    .{ .arch = .mipsel, .os = .linux, .abi = .gnueabihf, .os_ver = .{ .major = 1, .minor = 1, .patch = 82 }, .glibc_triple = "mipsel-linux-gnu" },
-    .{ .arch = .mipsel, .os = .linux, .abi = .musleabi, .os_ver = .{ .major = 1, .minor = 1, .patch = 82 } },
-    .{ .arch = .mipsel, .os = .linux, .abi = .musleabihf, .os_ver = .{ .major = 1, .minor = 1, .patch = 82 } },
-    .{ .arch = .mipsel, .os = .netbsd, .abi = .eabi, .os_ver = .{ .major = 1, .minor = 1, .patch = 0 } },
-    .{ .arch = .mipsel, .os = .netbsd, .abi = .eabihf, .os_ver = .{ .major = 1, .minor = 1, .patch = 0 } },
-    .{ .arch = .mips64, .os = .linux, .abi = .gnuabi64, .os_ver = .{ .major = 2, .minor = 3, .patch = 48 }, .glibc_triple = "mips64-linux-gnu-n64" },
-    .{ .arch = .mips64, .os = .linux, .abi = .gnuabin32, .os_ver = .{ .major = 2, .minor = 6, .patch = 0 }, .glibc_triple = "mips64-linux-gnu-n32" },
-    .{ .arch = .mips64, .os = .linux, .abi = .muslabi64, .os_ver = .{ .major = 2, .minor = 3, .patch = 48 } },
-    .{ .arch = .mips64, .os = .linux, .abi = .muslabin32, .os_ver = .{ .major = 2, .minor = 6, .patch = 0 } },
+
+    .{ .arch = .mips, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 1, .minor = 1, .patch = 82 } },
+    .{ .arch = .mips, .os = .linux, .abi = .gnusf, .os_ver = .{ .major = 1, .minor = 1, .patch = 82 }, .glibc_triple = "mips-linux-gnu-soft" },
+    .{ .arch = .mips, .os = .linux, .abi = .musl, .os_ver = .{ .major = 1, .minor = 1, .patch = 82 } },
+    .{ .arch = .mips, .os = .linux, .abi = .muslsf, .os_ver = .{ .major = 1, .minor = 1, .patch = 82 } },
+    .{ .arch = .mips, .os = .netbsd, .abi = .none, .os_ver = .{ .major = 1, .minor = 1, .patch = 0 } },
+    .{ .arch = .mips, .os = .netbsd, .abi = .sf, .os_ver = .{ .major = 1, .minor = 1, .patch = 0 } },
+
+    .{ .arch = .mipsel, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 1, .minor = 1, .patch = 82 } },
+    .{ .arch = .mipsel, .os = .linux, .abi = .gnusf, .os_ver = .{ .major = 1, .minor = 1, .patch = 82 }, .glibc_triple = "mipsel-linux-gnu-soft" },
+    .{ .arch = .mipsel, .os = .linux, .abi = .musl, .os_ver = .{ .major = 1, .minor = 1, .patch = 82 } },
+    .{ .arch = .mipsel, .os = .linux, .abi = .muslsf, .os_ver = .{ .major = 1, .minor = 1, .patch = 82 } },
+    .{ .arch = .mipsel, .os = .netbsd, .abi = .none, .os_ver = .{ .major = 1, .minor = 1, .patch = 0 } },
+    .{ .arch = .mipsel, .os = .netbsd, .abi = .sf, .os_ver = .{ .major = 1, .minor = 1, .patch = 0 } },
+
+    .{ .arch = .mipsf32, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 1, .minor = 1, .patch = 82 }, .glibc_triple = "mips-linux-gnu" },
+    .{ .arch = .mipsf32, .os = .linux, .abi = .musl, .os_ver = .{ .major = 1, .minor = 1, .patch = 82 } },
+    .{ .arch = .mipsf32, .os = .netbsd, .abi = .none, .os_ver = .{ .major = 1, .minor = 1, .patch = 0 } },
+
+    .{ .arch = .mipsf32el, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 1, .minor = 1, .patch = 82 }, .glibc_triple = "mipsel-linux-gnu" },
+    .{ .arch = .mipsf32el, .os = .linux, .abi = .musl, .os_ver = .{ .major = 1, .minor = 1, .patch = 82 } },
+    .{ .arch = .mipsf32el, .os = .netbsd, .abi = .none, .os_ver = .{ .major = 1, .minor = 1, .patch = 0 } },
+
+    .{ .arch = .mipsf64, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 4, .minor = 0, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 21, .patch = 0 }, .glibc_triple = "mips-linux-gnu" },
+    .{ .arch = .mipsf64, .os = .linux, .abi = .musl, .os_ver = .{ .major = 4, .minor = 0, .patch = 0 } },
+
+    .{ .arch = .mipsf64el, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 4, .minor = 0, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 21, .patch = 0 }, .glibc_triple = "mipsel-linux-gnu" },
+    .{ .arch = .mipsf64el, .os = .linux, .abi = .musl, .os_ver = .{ .major = 4, .minor = 0, .patch = 0 } },
+
+    .{ .arch = .mipsf64n8, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 23, .patch = 0 }, .glibc_triple = "mips-linux-gnu-nan2008" },
+    .{ .arch = .mipsf64n8, .os = .linux, .abi = .musl, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 } },
+
+    .{ .arch = .mipsf64n8el, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 23, .patch = 0 }, .glibc_triple = "mipsel-linux-gnu-nan2008" },
+    .{ .arch = .mipsf64n8el, .os = .linux, .abi = .musl, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 } },
+
+    .{ .arch = .mipsn8, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 23, .patch = 0 }, .glibc_triple = "mips-linux-gnu-nan2008" },
+    .{ .arch = .mipsn8, .os = .linux, .abi = .gnusf, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 23, .patch = 0 }, .glibc_triple = "mips-linux-gnu-nan2008-soft" },
+    .{ .arch = .mipsn8, .os = .linux, .abi = .musl, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 } },
+    .{ .arch = .mipsn8, .os = .linux, .abi = .muslsf, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 } },
+
+    .{ .arch = .mipsn8el, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 23, .patch = 0 }, .glibc_triple = "mipsel-linux-gnu-nan2008" },
+    .{ .arch = .mipsn8el, .os = .linux, .abi = .gnusf, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 23, .patch = 0 }, .glibc_triple = "mipsel-linux-gnu-nan2008-soft" },
+    .{ .arch = .mipsn8el, .os = .linux, .abi = .musl, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 } },
+    .{ .arch = .mipsn8el, .os = .linux, .abi = .muslsf, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 } },
+
+    .{ .arch = .mipsr6, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 23, .patch = 0 }, .glibc_triple = "mipsisa32r6-linux-gnu" },
+    .{ .arch = .mipsr6, .os = .linux, .abi = .gnusf, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 23, .patch = 0 }, .glibc_triple = "mipsisa32r6-linux-gnu-soft" },
+    .{ .arch = .mipsr6, .os = .linux, .abi = .musl, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 } },
+    .{ .arch = .mipsr6, .os = .linux, .abi = .muslsf, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 } },
+
+    .{ .arch = .mipsr6el, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 23, .patch = 0 }, .glibc_triple = "mipsisa32r6el-linux-gnu" },
+    .{ .arch = .mipsr6el, .os = .linux, .abi = .gnusf, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 23, .patch = 0 }, .glibc_triple = "mipsisa32r6el-linux-gnu-soft" },
+    .{ .arch = .mipsr6el, .os = .linux, .abi = .musl, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 } },
+    .{ .arch = .mipsr6el, .os = .linux, .abi = .muslsf, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 } },
+
+    .{ .arch = .mips64, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 2, .minor = 3, .patch = 48 }, .glibc_triple = "mips64-linux-gnu-n64" },
+    .{ .arch = .mips64, .os = .linux, .abi = .gnun32, .os_ver = .{ .major = 2, .minor = 6, .patch = 0 }, .glibc_triple = "mips64-linux-gnu-n32" },
+    .{ .arch = .mips64, .os = .linux, .abi = .gnun32sf, .os_ver = .{ .major = 2, .minor = 6, .patch = 0 }, .glibc_triple = "mips64-linux-gnu-n32-soft" },
+    .{ .arch = .mips64, .os = .linux, .abi = .gnusf, .os_ver = .{ .major = 2, .minor = 3, .patch = 48 }, .glibc_triple = "mips64-linux-gnu-n64-soft" },
+    .{ .arch = .mips64, .os = .linux, .abi = .musl, .os_ver = .{ .major = 2, .minor = 3, .patch = 48 } },
+    .{ .arch = .mips64, .os = .linux, .abi = .musln32, .os_ver = .{ .major = 2, .minor = 6, .patch = 0 } },
+    .{ .arch = .mips64, .os = .linux, .abi = .musln32sf, .os_ver = .{ .major = 2, .minor = 6, .patch = 0 } },
+    .{ .arch = .mips64, .os = .linux, .abi = .muslsf, .os_ver = .{ .major = 2, .minor = 3, .patch = 48 } },
+    .{ .arch = .mips64, .os = .netbsd, .abi = .n32sf, .os_ver = .{ .major = 6, .minor = 0, .patch = 0 } },
+    .{ .arch = .mips64, .os = .netbsd, .abi = .sf, .os_ver = .{ .major = 10, .minor = 0, .patch = 0 } },
     .{ .arch = .mips64, .os = .openbsd, .abi = .none, .os_ver = .{ .major = 5, .minor = 4, .patch = 0 } },
-    .{ .arch = .mips64el, .os = .linux, .abi = .gnuabi64, .os_ver = .{ .major = 2, .minor = 3, .patch = 48 }, .glibc_triple = "mips64el-linux-gnu-n64" },
-    .{ .arch = .mips64el, .os = .linux, .abi = .gnuabin32, .os_ver = .{ .major = 2, .minor = 6, .patch = 0 }, .glibc_triple = "mips64el-linux-gnu-n32" },
-    .{ .arch = .mips64el, .os = .linux, .abi = .muslabi64, .os_ver = .{ .major = 2, .minor = 3, .patch = 48 } },
-    .{ .arch = .mips64el, .os = .linux, .abi = .muslabin32, .os_ver = .{ .major = 2, .minor = 6, .patch = 0 } },
-    .{ .arch = .mips64el, .os = .openbsd, .abi = .none, .os_ver = .{ .major = 4, .minor = 7, .patch = 0 } },
-    .{ .arch = .powerpc, .os = .linux, .abi = .musleabi, .os_ver = .{ .major = 1, .minor = 3, .patch = 45 } },
-    .{ .arch = .powerpc, .os = .linux, .abi = .musleabihf, .os_ver = .{ .major = 1, .minor = 3, .patch = 45 } },
-    .{ .arch = .powerpc, .os = .netbsd, .abi = .eabihf, .os_ver = .{ .major = 1, .minor = 4, .patch = 0 } },
-    .{ .arch = .powerpc, .os = .openbsd, .abi = .eabihf, .os_ver = .{ .major = 2, .minor = 8, .patch = 0 } },
+
+    .{ .arch = .mips64el, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 2, .minor = 3, .patch = 48 }, .glibc_triple = "mips64el-linux-gnu-n64" },
+    .{ .arch = .mips64el, .os = .linux, .abi = .gnun32, .os_ver = .{ .major = 2, .minor = 6, .patch = 0 }, .glibc_triple = "mips64el-linux-gnu-n32" },
+    .{ .arch = .mips64el, .os = .linux, .abi = .gnun32sf, .os_ver = .{ .major = 2, .minor = 6, .patch = 0 }, .glibc_triple = "mips64el-linux-gnu-n32-soft" },
+    .{ .arch = .mips64el, .os = .linux, .abi = .gnusf, .os_ver = .{ .major = 2, .minor = 3, .patch = 48 }, .glibc_triple = "mips64el-linux-gnu-n64-soft" },
+    .{ .arch = .mips64el, .os = .linux, .abi = .musl, .os_ver = .{ .major = 2, .minor = 3, .patch = 48 } },
+    .{ .arch = .mips64el, .os = .linux, .abi = .musln32, .os_ver = .{ .major = 2, .minor = 6, .patch = 0 } },
+    .{ .arch = .mips64el, .os = .linux, .abi = .musln32sf, .os_ver = .{ .major = 2, .minor = 6, .patch = 0 } },
+    .{ .arch = .mips64el, .os = .linux, .abi = .muslsf, .os_ver = .{ .major = 2, .minor = 3, .patch = 48 } },
+    .{ .arch = .mips64el, .os = .netbsd, .abi = .n32sf, .os_ver = .{ .major = 6, .minor = 0, .patch = 0 } },
+    .{ .arch = .mips64el, .os = .netbsd, .abi = .sf, .os_ver = .{ .major = 10, .minor = 0, .patch = 0 } },
+
+    .{ .arch = .mips64n8, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 23, .patch = 0 }, .glibc_triple = "mips64-linux-gnu-n64-nan2008" },
+    .{ .arch = .mips64n8, .os = .linux, .abi = .gnun32, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 23, .patch = 0 }, .glibc_triple = "mips64-linux-gnu-n32-nan2008" },
+    .{ .arch = .mips64n8, .os = .linux, .abi = .gnun32sf, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 23, .patch = 0 }, .glibc_triple = "mips64-linux-gnu-n32-nan2008-soft" },
+    .{ .arch = .mips64n8, .os = .linux, .abi = .gnusf, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 23, .patch = 0 }, .glibc_triple = "mips64-linux-gnu-n64-nan2008-soft" },
+    .{ .arch = .mips64n8, .os = .linux, .abi = .musl, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 } },
+    .{ .arch = .mips64n8, .os = .linux, .abi = .musln32, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 } },
+    .{ .arch = .mips64n8, .os = .linux, .abi = .musln32sf, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 } },
+    .{ .arch = .mips64n8, .os = .linux, .abi = .muslsf, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 } },
+
+    .{ .arch = .mips64n8el, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 23, .patch = 0 }, .glibc_triple = "mips64el-linux-gnu-n64-nan2008" },
+    .{ .arch = .mips64n8el, .os = .linux, .abi = .gnun32, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 23, .patch = 0 }, .glibc_triple = "mips64el-linux-gnu-n32-nan2008" },
+    .{ .arch = .mips64n8el, .os = .linux, .abi = .gnun32sf, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 23, .patch = 0 }, .glibc_triple = "mips64el-linux-gnu-n32-nan2008-soft" },
+    .{ .arch = .mips64n8el, .os = .linux, .abi = .gnusf, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 23, .patch = 0 }, .glibc_triple = "mips64el-linux-gnu-n64-nan2008-soft" },
+    .{ .arch = .mips64n8el, .os = .linux, .abi = .musl, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 } },
+    .{ .arch = .mips64n8el, .os = .linux, .abi = .musln32, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 } },
+    .{ .arch = .mips64n8el, .os = .linux, .abi = .musln32sf, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 } },
+    .{ .arch = .mips64n8el, .os = .linux, .abi = .muslsf, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 } },
+
+    .{ .arch = .mips64r6, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 23, .patch = 0 }, .glibc_triple = "mipsisa64r6-linux-gnu-n64" },
+    .{ .arch = .mips64r6, .os = .linux, .abi = .gnun32, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 23, .patch = 0 }, .glibc_triple = "mipsisa64r6-linux-gnu-n32" },
+    .{ .arch = .mips64r6, .os = .linux, .abi = .gnun32sf, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 23, .patch = 0 }, .glibc_triple = "mipsisa64r6-linux-gnu-n32-soft" },
+    .{ .arch = .mips64r6, .os = .linux, .abi = .gnusf, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 23, .patch = 0 }, .glibc_triple = "mipsisa64r6-linux-gnu-n64-soft" },
+    .{ .arch = .mips64r6, .os = .linux, .abi = .musl, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 } },
+    .{ .arch = .mips64r6, .os = .linux, .abi = .musln32, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 } },
+    .{ .arch = .mips64r6, .os = .linux, .abi = .musln32sf, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 } },
+    .{ .arch = .mips64r6, .os = .linux, .abi = .muslsf, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 } },
+
+    .{ .arch = .mips64r6el, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 23, .patch = 0 }, .glibc_triple = "mipsisa64r6el-linux-gnu-n64" },
+    .{ .arch = .mips64r6el, .os = .linux, .abi = .gnun32, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 23, .patch = 0 }, .glibc_triple = "mipsisa64r6el-linux-gnu-n32" },
+    .{ .arch = .mips64r6el, .os = .linux, .abi = .gnun32sf, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 23, .patch = 0 }, .glibc_triple = "mipsisa64r6el-linux-gnu-n32-soft" },
+    .{ .arch = .mips64r6el, .os = .linux, .abi = .gnusf, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 23, .patch = 0 }, .glibc_triple = "mipsisa64r6el-linux-gnu-n64-soft" },
+    .{ .arch = .mips64r6el, .os = .linux, .abi = .musl, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 } },
+    .{ .arch = .mips64r6el, .os = .linux, .abi = .musln32, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 } },
+    .{ .arch = .mips64r6el, .os = .linux, .abi = .musln32sf, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 } },
+    .{ .arch = .mips64r6el, .os = .linux, .abi = .muslsf, .os_ver = .{ .major = 4, .minor = 5, .patch = 0 } },
+
+    .{ .arch = .powerpc, .os = .linux, .abi = .musl, .os_ver = .{ .major = 1, .minor = 3, .patch = 45 } },
+    .{ .arch = .powerpc, .os = .linux, .abi = .muslsf, .os_ver = .{ .major = 1, .minor = 3, .patch = 45 } },
+    .{ .arch = .powerpc, .os = .netbsd, .abi = .none, .os_ver = .{ .major = 1, .minor = 4, .patch = 0 } },
+    .{ .arch = .powerpc, .os = .openbsd, .abi = .none, .os_ver = .{ .major = 2, .minor = 8, .patch = 0 } },
+
     .{ .arch = .powerpc64, .os = .freebsd, .abi = .none, .os_ver = .{ .major = 8, .minor = 0, .patch = 0 } },
     .{ .arch = .powerpc64, .os = .linux, .abi = .musl, .os_ver = .{ .major = 2, .minor = 6, .patch = 0 } },
     .{ .arch = .powerpc64, .os = .openbsd, .abi = .none, .os_ver = .{ .major = 6, .minor = 8, .patch = 0 } },
+
     .{ .arch = .powerpc64le, .os = .freebsd, .abi = .none, .os_ver = .{ .major = 13, .minor = 0, .patch = 0 } },
-    .{ .arch = .powerpc64le, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 3, .minor = 14, .patch = 0 }, .glibc_min = .{ .major = 2, .minor = 19, .patch = 0 } },
+    .{ .arch = .powerpc64le, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 3, .minor = 14, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 19, .patch = 0 } },
     .{ .arch = .powerpc64le, .os = .linux, .abi = .musl, .os_ver = .{ .major = 3, .minor = 14, .patch = 0 } },
-    .{ .arch = .riscv32, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 4, .minor = 15, .patch = 0 }, .glibc_min = .{ .major = 2, .minor = 33, .patch = 0 }, .glibc_triple = "riscv32-linux-gnu-rv32imafdc-ilp32d" },
-    .{ .arch = .riscv32, .os = .linux, .abi = .musl, .os_ver = .{ .major = 4, .minor = 15, .patch = 0 } },
+
+    .{ .arch = .riscv32, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 4, .minor = 15, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 33, .patch = 0 }, .glibc_triple = "riscv32-linux-gnu-rv32imafdc-ilp32d" },
+    .{ .arch = .riscv32, .os = .linux, .abi = .gnusf, .os_ver = .{ .major = 4, .minor = 15, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 33, .patch = 0 }, .glibc_triple = "riscv32-linux-gnu-rv32imac-ilp32" },
+    .{ .arch = .riscv32, .os = .linux, .abi = .musl, .os_ver = .{ .major = 4, .minor = 15, .patch = 0 }, .libc_min = .{ .major = 1, .minor = 2, .patch = 5 } },
+    .{ .arch = .riscv32, .os = .linux, .abi = .muslf32, .os_ver = .{ .major = 4, .minor = 15, .patch = 0 }, .libc_min = .{ .major = 1, .minor = 2, .patch = 5 } },
+    .{ .arch = .riscv32, .os = .linux, .abi = .muslsf, .os_ver = .{ .major = 4, .minor = 15, .patch = 0 }, .libc_min = .{ .major = 1, .minor = 2, .patch = 5 } },
     .{ .arch = .riscv32, .os = .netbsd, .abi = .none, .os_ver = .{ .major = 11, .minor = 0, .patch = 0 } },
+
     .{ .arch = .riscv64, .os = .freebsd, .abi = .none, .os_ver = .{ .major = 12, .minor = 0, .patch = 0 } },
-    .{ .arch = .riscv64, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 4, .minor = 15, .patch = 0 }, .glibc_min = .{ .major = 2, .minor = 27, .patch = 0 }, .glibc_triple = "riscv64-linux-gnu-rv64imafdc-lp64d" },
+    .{ .arch = .riscv64, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 4, .minor = 15, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 27, .patch = 0 }, .glibc_triple = "riscv64-linux-gnu-rv64imafdc-lp64d" },
+    .{ .arch = .riscv64, .os = .linux, .abi = .gnusf, .os_ver = .{ .major = 4, .minor = 15, .patch = 0 }, .libc_min = .{ .major = 2, .minor = 27, .patch = 0 }, .glibc_triple = "riscv64-linux-gnu-rv64imac-lp64" },
     .{ .arch = .riscv64, .os = .linux, .abi = .musl, .os_ver = .{ .major = 4, .minor = 15, .patch = 0 } },
+    .{ .arch = .riscv64, .os = .linux, .abi = .muslf32, .os_ver = .{ .major = 4, .minor = 15, .patch = 0 } },
+    .{ .arch = .riscv64, .os = .linux, .abi = .muslsf, .os_ver = .{ .major = 4, .minor = 15, .patch = 0 } },
     .{ .arch = .riscv64, .os = .netbsd, .abi = .none, .os_ver = .{ .major = 11, .minor = 0, .patch = 0 } },
     .{ .arch = .riscv64, .os = .openbsd, .abi = .none, .os_ver = .{ .major = 7, .minor = 0, .patch = 0 } },
+
     .{ .arch = .s390x, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 2, .minor = 4, .patch = 2 } },
     .{ .arch = .s390x, .os = .linux, .abi = .musl, .os_ver = .{ .major = 2, .minor = 4, .patch = 2 } },
+
     .{ .arch = .sparc, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 2, .minor = 1, .patch = 19 }, .glibc_triple = "sparcv9-linux-gnu" },
     .{ .arch = .sparc, .os = .netbsd, .abi = .none },
+
     .{ .arch = .sparc64, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 2, .minor = 1, .patch = 19 } },
     .{ .arch = .sparc64, .os = .netbsd, .abi = .none, .os_ver = .{ .major = 1, .minor = 4, .patch = 0 } },
     .{ .arch = .sparc64, .os = .openbsd, .abi = .none, .os_ver = .{ .major = 3, .minor = 0, .patch = 0 } },
-    .{ .arch = .x86, .os = .freebsd, .abi = .none },
+
+    .{ .arch = .thumb, .os = .linux, .abi = .musl, .os_ver = .{ .major = 2, .minor = 1, .patch = 0 } },
+    .{ .arch = .thumb, .os = .linux, .abi = .muslsf, .os_ver = .{ .major = 2, .minor = 1, .patch = 0 } },
+    .{ .arch = .thumb, .os = .windows, .abi = .gnu },
+
+    .{ .arch = .thumbeb, .os = .linux, .abi = .musl, .os_ver = .{ .major = 2, .minor = 6, .patch = 0 } },
+    .{ .arch = .thumbeb, .os = .linux, .abi = .muslsf, .os_ver = .{ .major = 2, .minor = 6, .patch = 0 } },
+
     .{ .arch = .x86, .os = .linux, .abi = .gnu, .glibc_triple = "i686-linux-gnu" },
     .{ .arch = .x86, .os = .linux, .abi = .musl },
     .{ .arch = .x86, .os = .netbsd, .abi = .none },
     .{ .arch = .x86, .os = .openbsd, .abi = .none },
     .{ .arch = .x86, .os = .windows, .abi = .gnu },
+
     .{ .arch = .x86_64, .os = .freebsd, .abi = .none, .os_ver = .{ .major = 5, .minor = 1, .patch = 0 } },
     .{ .arch = .x86_64, .os = .linux, .abi = .gnu, .os_ver = .{ .major = 2, .minor = 6, .patch = 4 } },
     .{ .arch = .x86_64, .os = .linux, .abi = .gnux32, .os_ver = .{ .major = 3, .minor = 4, .patch = 0 }, .glibc_triple = "x86_64-linux-gnu-x32" },
@@ -133,38 +250,33 @@ pub fn canBuildLibC(target: *const std.Target) bool {
                     if (ver.min.order(libc_os_ver) == .lt) return false;
                 }
             }
-            if (libc.glibc_min) |glibc_min| {
+            if (target.isGnuLibC()) if (libc.libc_min) |glibc_min| {
                 if (target.os.versionRange().gnuLibCVersion().?.order(glibc_min) == .lt) return false;
-            }
+            };
+            if (target.isMuslLibC()) if (libc.libc_min) |musl_min| {
+                if (target.os.versionRange().muslLibCVersion().?.order(musl_min) == .lt) return false;
+            };
             return true;
         }
     }
     return false;
 }
 
-pub fn hurdTupleSimple(
+pub fn hurdTuple(
     allocator: Allocator,
     arch: std.Target.Cpu.Arch,
     abi: std.Target.Abi,
 ) ![]u8 {
-    return std.fmt.allocPrint(allocator, "{s}-{s}", .{ @tagName(arch), @tagName(abi) });
+    return allocator.print("{s}-{s}", .{ @tagName(arch), @tagName(abi) });
 }
 
-pub fn hurdTuple(allocator: Allocator, target: *const std.Target) ![]u8 {
-    return hurdTupleSimple(allocator, target.cpu.arch, target.abi);
-}
-
-pub fn linuxTripleSimple(
+pub fn linuxTriple(
     allocator: Allocator,
     arch: std.Target.Cpu.Arch,
     os_tag: std.Target.Os.Tag,
     abi: std.Target.Abi,
 ) ![]u8 {
-    return std.fmt.allocPrint(allocator, "{s}-{s}-{s}", .{ @tagName(arch), @tagName(os_tag), @tagName(abi) });
-}
-
-pub fn linuxTriple(allocator: Allocator, target: *const std.Target) ![]u8 {
-    return linuxTripleSimple(allocator, target.cpu.arch, target.os.tag, target.abi);
+    return allocator.print("{s}-{s}-{s}", .{ @tagName(arch), @tagName(os_tag), @tagName(abi) });
 }
 
 /// Returns the subdirectory triple to be used to find the correct glibc for the given `arch`, `os`,
@@ -186,8 +298,8 @@ pub fn glibcRuntimeTriple(
     }
 
     return switch (os) {
-        .hurd => hurdTupleSimple(allocator, arch, abi),
-        .linux => linuxTripleSimple(allocator, arch, os, abi),
+        .hurd => hurdTuple(allocator, arch, abi),
+        .linux => linuxTriple(allocator, arch, os, abi),
         else => unreachable,
     };
 }
@@ -203,16 +315,118 @@ pub fn muslRuntimeTriple(
 ) Allocator.Error![]const u8 {
     assert(abi.isMusl());
 
-    return linuxTripleSimple(allocator, arch, .linux, abi);
+    return linuxTriple(allocator, arch, .linux, abi);
+}
+
+/// Computes the Debian-style multiarch triple (or tuple) for `target` if one exists.
+pub fn multiarchTriple(allocator: Allocator, target: *const std.Target) !?[]u8 {
+    return switch (target.os.tag) {
+        .hurd => switch (target.abi) {
+            .gnu => switch (target.cpu.arch) {
+                .x86 => try allocator.dupe(u8, "i386-gnu"),
+                .x86_64 => try allocator.dupe(u8, "x86_64-gnu"),
+
+                else => null,
+            },
+
+            else => null,
+        },
+        .linux => b: {
+            const arch = switch (target.cpu.arch) {
+                .aarch64 => "aarch64",
+                .alpha => "alpha",
+                .arc => "arc",
+                .arm => "arm",
+                .hppa => "hppa",
+                .loongarch64 => "loongarch64",
+                .m68k => "m68k",
+                .mips, .mipsf32, .mipsf64 => "mips",
+                .mipsel, .mipsf32el, .mipsf64el => "mipsel",
+                .mipsr6 => "mipsisa32r6",
+                .mipsr6el => "mipsisa32r6el",
+                .mips64 => "mips64",
+                .mips64el => "mips64el",
+                .mips64r6 => "mipsisa64r6",
+                .mips64r6el => "mipsisa64r6el",
+                .or1k => "or1k",
+                .powerpc => "powerpc",
+                .powerpcle => "powerpcle",
+                .powerpc64 => "powerpc64",
+                .powerpc64le => "powerpc64le",
+                .riscv64 => "riscv64",
+                .s390x => "s390x",
+                .sparc => "sparc",
+                .sparc64 => "sparc64",
+                .sh => "sh4",
+                .sheb => "sh4eb",
+                .x86 => "i386",
+                .x86_64 => "x86_64",
+
+                else => break :b null,
+            };
+
+            const abi = switch (target.cpu.arch) {
+                .arm => switch (target.abi) {
+                    .gnu => "gnueabihf",
+                    .gnusf => "gnueabi",
+                    .musl => "musleabihf",
+
+                    else => break :b null,
+                },
+                .mips64, .mips64el, .mips64r6, .mips64r6el => switch (target.abi) {
+                    .gnu => "gnuabi64",
+                    .gnun32 => "gnuabin32",
+                    .musl => "musl",
+
+                    else => break :b null,
+                },
+                .x86_64 => switch (target.abi) {
+                    .gnu => "gnu",
+                    .gnux32 => "gnux32",
+                    .musl => "musl",
+
+                    else => break :b null,
+                },
+                else => switch (target.abi) {
+                    .gnu => "gnu",
+                    .musl => "musl",
+
+                    else => break :b null,
+                },
+            };
+
+            break :b try allocator.print("{s}-linux-{s}", .{ arch, abi });
+        },
+
+        else => null,
+    };
 }
 
 pub fn osArchName(target: *const std.Target) [:0]const u8 {
     return switch (target.os.tag) {
         .linux => switch (target.cpu.arch) {
             .arm, .armeb, .thumb, .thumbeb => "arm",
-            .aarch64, .aarch64_be => "aarch64",
+            .aarch64, .aarch64be => "aarch64",
             .loongarch32, .loongarch64 => "loongarch",
-            .mips, .mipsel, .mips64, .mips64el => "mips",
+            .mips,
+            .mipsel,
+            .mipsf32,
+            .mipsf32el,
+            .mipsf64,
+            .mipsf64el,
+            .mipsf64n8,
+            .mipsf64n8el,
+            .mipsn8,
+            .mipsn8el,
+            .mipsr6,
+            .mipsr6el,
+            .mips64,
+            .mips64el,
+            .mips64n8,
+            .mips64n8el,
+            .mips64r6,
+            .mips64r6el,
+            => "mips",
             .powerpc, .powerpcle, .powerpc64, .powerpc64le => "powerpc",
             .riscv32, .riscv64 => "riscv",
             .sparc, .sparc64 => "sparc",
@@ -224,50 +438,90 @@ pub fn osArchName(target: *const std.Target) [:0]const u8 {
 }
 
 pub fn muslArchName(arch: std.Target.Cpu.Arch, abi: std.Target.Abi) [:0]const u8 {
-    return switch (abi) {
-        .muslabin32 => "mipsn32",
-        .muslx32 => "x32",
-        else => switch (arch) {
-            .arm, .armeb, .thumb, .thumbeb => "arm",
-            .aarch64, .aarch64_be => "aarch64",
-            .hexagon => "hexagon",
-            .loongarch64 => "loongarch64",
-            .m68k => "m68k",
-            .mips, .mipsel => "mips",
-            .mips64el, .mips64 => "mips64",
-            .powerpc => "powerpc",
-            .powerpc64, .powerpc64le => "powerpc64",
-            .riscv32 => "riscv32",
-            .riscv64 => "riscv64",
-            .s390x => "s390x",
-            .x86 => "i386",
-            .x86_64 => "x86_64",
-            else => unreachable,
-        },
+    if (abi.isN32()) return "mipsn32";
+    if (abi.isX32()) return "x32";
+    return switch (arch) {
+        .arm, .armeb, .thumb, .thumbeb => "arm",
+        .aarch64, .aarch64be => "aarch64",
+        .hexagon => "hexagon",
+        .loongarch64 => "loongarch64",
+        .m68k => "m68k",
+        .mips,
+        .mipsel,
+        .mipsf32,
+        .mipsf32el,
+        .mipsf64,
+        .mipsf64el,
+        .mipsf64n8,
+        .mipsf64n8el,
+        .mipsn8,
+        .mipsn8el,
+        .mipsr6,
+        .mipsr6el,
+        => "mips",
+        .mips64,
+        .mips64el,
+        .mips64n8,
+        .mips64n8el,
+        .mips64r6,
+        .mips64r6el,
+        => "mips64",
+        .powerpc => "powerpc",
+        .powerpc64, .powerpc64le => "powerpc64",
+        .riscv32 => "riscv32",
+        .riscv64 => "riscv64",
+        .s390x => "s390x",
+        .x86 => "i386",
+        .x86_64 => "x86_64",
+        else => unreachable,
     };
 }
 
 pub fn muslArchNameHeaders(arch: std.Target.Cpu.Arch) [:0]const u8 {
     return switch (arch) {
         .x86 => "x86",
+        .mips64,
+        .mips64el,
+        .mips64n8,
+        .mips64n8el,
+        .mips64r6,
+        .mips64r6el,
+        => "mips64", // override "mipsn32" from `muslArchName`
+        .x86_64 => "x86_64", // override "x32" from `muslArchName`
         else => muslArchName(arch, .musl),
     };
 }
 
 pub fn muslAbiNameHeaders(abi: std.Target.Abi) [:0]const u8 {
-    return switch (abi) {
-        .muslabin32 => "muslabin32",
-        .muslx32 => "muslx32",
-        else => "musl",
-    };
+    if (abi.isN32()) return "musln32";
+    if (abi.isX32()) return "muslx32";
+    return "musl";
 }
 
 pub fn glibcArchNameHeaders(arch: std.Target.Cpu.Arch) [:0]const u8 {
     return switch (arch) {
-        .aarch64, .aarch64_be => "aarch64",
+        .aarch64, .aarch64be => "aarch64",
         .arm, .armeb => "arm",
         .loongarch64 => "loongarch",
-        .mips, .mipsel, .mips64, .mips64el => "mips",
+        .mips,
+        .mipsel,
+        .mipsf32,
+        .mipsf32el,
+        .mipsf64,
+        .mipsf64el,
+        .mipsf64n8,
+        .mipsf64n8el,
+        .mipsn8,
+        .mipsn8el,
+        .mipsr6,
+        .mipsr6el,
+        .mips64,
+        .mips64el,
+        .mips64n8,
+        .mips64n8el,
+        .mips64r6,
+        .mips64r6el,
+        => "mips",
         .powerpc64le => "powerpc",
         .riscv32, .riscv64 => "riscv",
         .sparc, .sparc64 => "sparc",
@@ -288,27 +542,39 @@ pub fn freebsdArchNameHeaders(arch: std.Target.Cpu.Arch) [:0]const u8 {
     };
 }
 
+pub fn freebsdAbiNameHeaders(abi: std.Target.Abi) [:0]const u8 {
+    _ = abi;
+    return "none";
+}
+
 pub fn netbsdArchNameHeaders(arch: std.Target.Cpu.Arch) [:0]const u8 {
     return switch (arch) {
         .armeb => "arm",
-        .aarch64_be => "aarch64",
-        .mipsel => "mips",
-        .mips64el => "mips64",
+        .aarch64be => "aarch64",
+        .mipsel,
+        .mipsf32,
+        .mipsf32el,
+        .mips64,
+        .mips64el,
+        => "mips",
         else => @tagName(arch),
     };
 }
 
 pub fn netbsdAbiNameHeaders(abi: std.Target.Abi) [:0]const u8 {
-    return switch (abi) {
-        .eabi, .eabihf => "eabi",
-        else => "none",
-    };
+    _ = abi;
+    return "none";
 }
 
 pub fn openbsdArchNameHeaders(arch: std.Target.Cpu.Arch) [:0]const u8 {
     return switch (arch) {
         else => @tagName(arch),
     };
+}
+
+pub fn openbsdAbiNameHeaders(abi: std.Target.Abi) [:0]const u8 {
+    _ = abi;
+    return "none";
 }
 
 pub fn isLibCLibName(target: *const std.Target, name: []const u8) bool {
@@ -374,7 +640,7 @@ pub fn isLibCLibName(target: *const std.Target, name: []const u8) bool {
         return false;
     }
 
-    if (target.abi.isGnu() or target.abi.isMusl()) {
+    if (target.abi.isGnu() or target.abi.isMusl() or target.abi.isOpenHarmony()) {
         if (eqlIgnoreCase(ignore_case, name, "m"))
             return true;
         if (eqlIgnoreCase(ignore_case, name, "rt"))
@@ -389,7 +655,7 @@ pub fn isLibCLibName(target: *const std.Target, name: []const u8) bool {
             return true;
     }
 
-    if (target.abi.isMusl()) {
+    if (target.abi.isMusl() or target.abi.isOpenHarmony()) {
         if (eqlIgnoreCase(ignore_case, name, "crypt"))
             return true;
         if (eqlIgnoreCase(ignore_case, name, "xnet"))
@@ -520,13 +786,13 @@ pub fn intAlignment(target: *const std.Target, bits: u16) u16 {
     };
 }
 
-pub fn compilerRtFloatAbi(target: *const std.Target, bits: u16) std.Target.Abi.Float {
-    if (target.cpu.has(.x86, .soft_float)) return .soft;
+pub fn compilerRtFloatAbi(target: *const std.Target, bits: u16) enum { soft, hard } {
+    if (target.cpu.arch.isX86() and target.abi.float() == .soft) return .soft;
     // Marks targets where clang does not even provide a usable C type.
     const no_c_type_available = .soft;
     switch (bits) {
         else => unreachable,
-        16 => if (target.cpu.arch.isMIPS() or target.cpu.arch.isPowerPC()) return no_c_type_available,
+        16 => if (target.cpu.arch.isMips() or target.cpu.arch.isPowerpc()) return no_c_type_available,
         32, 64 => {},
         80 => if (target.cTypeBitSize(.longdouble) != 80) return no_c_type_available,
         128 => {
@@ -548,13 +814,7 @@ fn supportedCompatArch(host: *const std.Target, arch: std.Target.Cpu.Arch) bool 
     // very recent kernel and for the kernel feature to be enabled. Additionally, contemporary
     // RISC-V hardware is just too slow to justify building the 32-bit binaries.
     return switch (host.os.tag) {
-        .illumos => switch (host.cpu.arch) {
-            .x86_64 => arch == .x86,
-            else => false,
-        },
         .linux => switch (host.cpu.arch) {
-            .mips64 => arch == .mips,
-            .mips64el => arch == .mipsel,
             .powerpc64 => arch == .powerpc,
             .sparc64 => arch == .sparc,
             .x86_64 => arch == .x86,
@@ -573,6 +833,13 @@ fn supportedCompatArch(host: *const std.Target, arch: std.Target.Cpu.Arch) bool 
     };
 }
 
+fn supportedCompatOs(host: *const std.Target, os: std.Target.Os.Tag) bool {
+    return switch (host.os.tag) {
+        .macos => os == .maccatalyst,
+        else => false,
+    };
+}
+
 /// Intended for test code to determine whether it makes sense to run a test for a particular target
 /// on the host. This is not an objective check; it is best-effort and also makes subjective
 /// judgements for some targets.
@@ -582,7 +849,7 @@ pub fn isNative(query: *const std.Target.Query, target: *const std.Target, host:
     if (target.cpu.arch != host.cpu.arch and !supportedCompatArch(host, target.cpu.arch))
         return false;
 
-    if (target.os.tag != host.os.tag)
+    if (target.os.tag != host.os.tag and !supportedCompatOs(host, target.os.tag))
         return false;
 
     // This check is really only necessary for the case where `host.cpu.arch.isAarch64()` and
@@ -598,8 +865,6 @@ pub fn isNative(query: *const std.Target.Query, target: *const std.Target, host:
     // Remove features that don't actually affect compatibility.
     const irrelevant: std.Target.Cpu.Feature.Set = switch (host.cpu.arch) {
         .x86_64 => std.Target.x86.featureSet(&.{
-            .@"16bit_mode",
-            .@"32bit_mode",
             .@"64bit",
             .false_deps_bls,
             .false_deps_compress,
@@ -654,15 +919,13 @@ pub fn isNative(query: *const std.Target.Query, target: *const std.Target, host:
             .slow_unaligned_mem_16,
             .slow_unaligned_mem_32,
         }),
-        .aarch64, .aarch64_be => std.Target.aarch64.featureSet(&.{
+        .aarch64, .aarch64be => std.Target.aarch64.featureSet(&.{
             .addr_lsl_slow_14,
             .align_cmp_csel_pairs,
             .alu_lsl_fast,
             .avoid_ldapur,
             .disable_fast_inc_vl,
-            .exynos_cheap_as_move,
             .fast_ld1_single,
-            .fixed_load_latency_4,
             .fuse_address,
             .fuse_addsub_2reg_const1,
             .fuse_adrp_add,
@@ -678,10 +941,6 @@ pub fn isNative(query: *const std.Target.Query, target: *const std.Target, host:
             .slow_misaligned_128store,
             .slow_paired_128,
             .slow_strqro_store,
-            .use_experimental_zeroing_pseudos,
-            .use_fixed_over_scalable_if_equal_cost,
-            .use_postra_scheduler,
-            .use_reciprocal_square_root,
             .use_wzr_to_vec_move,
         }),
         else => .empty,

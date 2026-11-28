@@ -19,6 +19,7 @@ const errors = std.crypto.errors;
 const math = std.math;
 const mem = std.mem;
 const sha3 = crypto.hash.sha3;
+const timing_safe = crypto.timing_safe;
 
 const ContextTooLongError = errors.ContextTooLongError;
 const EncodingError = errors.EncodingError;
@@ -443,14 +444,14 @@ fn PolyVec(comptime len: u8) type {
         }
 
         /// Unpack vector with coefficients in [-eta, eta]
-        fn unpackLeqEta(comptime eta: u8, buf: []const u8) Self {
+        fn unpackLeqEta(comptime eta: u8, buf: []const u8) EncodingError!Self {
             const poly_size = if (eta == 2) 96 else 128;
-            const unpack_fn = struct {
-                fn unpack(b: []const u8) Poly {
-                    return polyUnpackLeqEta(eta, b);
-                }
-            }.unpack;
-            return unpackWith(poly_size, unpack_fn, buf);
+            var result: Self = undefined;
+            inline for (0..len) |i| {
+                const offset = i * poly_size;
+                result.ps[i] = try polyUnpackLeqEta(eta, buf[offset..][0..poly_size]);
+            }
+            return result;
         }
 
         /// Pack vector of polynomials with coefficients < gamma1
@@ -698,7 +699,7 @@ fn modQ(x: u32) u32 {
 // Given x < 2q, reduce to [0, q)
 fn le2qModQ(x: u32) u32 {
     const r = x -% Q;
-    const mask = signMask(u32, r);
+    const mask: u32 = @bitCast(@as(i32, @bitCast(r)) >> 30);
     return r +% (mask & Q);
 }
 
@@ -798,7 +799,7 @@ fn power2Round(a: u32) struct { a0_plus_q: u32, a1: u32 } {
     // now a0 is -2^(D-1)-1, -2^(D-1), ..., -2, -1, 0, ..., 2^(D-1)-2
 
     // Next, add 2^D to those a0 that are negative (seen as i32)
-    a0 +%= @as(u32, @bitCast(@as(i32, @bitCast(a0)) >> 31)) & (1 << D);
+    a0 +%= @as(u32, @bitCast(@as(i32, @bitCast(a0)) >> 30)) & (1 << D);
     // now a0 is 2^(D-1)-1, 2^(D-1), ..., 2^D-2, 2^D-1, 0, ..., 2^(D-1)-2
 
     a0 -%= (1 << (D - 1)) - 1;
@@ -833,7 +834,7 @@ fn decompose(a: u32, comptime gamma2: u32) struct { a0_plus_q: u32, a1: u32 } {
         a1 = ((a1 * 11275) + (1 << 23)) >> 24;
 
         // For the corner-case a1 = (q-1)/alpha = 44, we have to set a1=0
-        a1 ^= @as(u32, @bitCast(@as(i32, @bitCast(43 -% a1)) >> 31)) & a1;
+        a1 ^= @as(u32, @bitCast(@as(i32, @bitCast(43 -% a1)) >> 30)) & a1;
     } else {
         @compileError("unsupported gamma2/alpha value");
     }
@@ -843,7 +844,7 @@ fn decompose(a: u32, comptime gamma2: u32) struct { a0_plus_q: u32, a1: u32 } {
     // In the corner-case, when we set a1=0, we will incorrectly
     // have a0 > (q-1)/2 and we'll need to subtract q. As we
     // return a0 + q, that comes down to adding q if a0 < (q-1)/2.
-    a0_plus_q +%= @as(u32, @bitCast(@as(i32, @bitCast(a0_plus_q -% (Q - 1) / 2)) >> 31)) & Q;
+    a0_plus_q +%= @as(u32, @bitCast(@as(i32, @bitCast(a0_plus_q -% (Q - 1) / 2)) >> 30)) & Q;
 
     return .{ .a0_plus_q = a0_plus_q, .a1 = a1 };
 }
@@ -996,7 +997,7 @@ fn polyPackLeqEta(p: Poly, comptime eta: u8, buf: []u8) void {
 
 /// Unpack polynomial with coefficients in [Q-eta, Q+eta] from bytes.
 /// Output coefficients will not be normalized, but in [q-η, q+η].
-fn polyUnpackLeqEta(comptime eta: u8, buf: []const u8) Poly {
+fn polyUnpackLeqEta(comptime eta: u8, buf: []const u8) EncodingError!Poly {
     comptime {
         if (eta != 2 and eta != 4) {
             @compileError("eta must be 2 or 4");
@@ -1010,22 +1011,31 @@ fn polyUnpackLeqEta(comptime eta: u8, buf: []const u8) Poly {
         var j: usize = 0;
         var i: usize = 0;
         while (i < buf.len) : (i += 3) {
-            p.cs[j] = Q + eta - (buf[i] & 7);
-            p.cs[j + 1] = Q + eta - ((buf[i] >> 3) & 7);
-            p.cs[j + 2] = Q + eta - ((buf[i] >> 6) | ((buf[i + 1] << 2) & 7));
-            p.cs[j + 3] = Q + eta - ((buf[i + 1] >> 1) & 7);
-            p.cs[j + 4] = Q + eta - ((buf[i + 1] >> 4) & 7);
-            p.cs[j + 5] = Q + eta - ((buf[i + 1] >> 7) | ((buf[i + 2] << 1) & 7));
-            p.cs[j + 6] = Q + eta - ((buf[i + 2] >> 2) & 7);
-            p.cs[j + 7] = Q + eta - ((buf[i + 2] >> 5) & 7);
+            const values = [_]u8{
+                buf[i] & 7,
+                (buf[i] >> 3) & 7,
+                (buf[i] >> 6) | ((buf[i + 1] << 2) & 7),
+                (buf[i + 1] >> 1) & 7,
+                (buf[i + 1] >> 4) & 7,
+                (buf[i + 1] >> 7) | ((buf[i + 2] << 1) & 7),
+                (buf[i + 2] >> 2) & 7,
+                (buf[i + 2] >> 5) & 7,
+            };
+            for (p.cs[j..][0..values.len], values) |*coefficient, value| {
+                if (value > 2 * eta) return error.InvalidEncoding;
+                coefficient.* = Q + eta - value;
+            }
             j += 8;
         }
     } else { // eta == 4
         // 4 bits per coefficient: unpack 2 coefficients from 1 byte
         var j: usize = 0;
         for (0..buf.len) |i| {
-            p.cs[j] = Q + eta - (buf[i] & 15);
-            p.cs[j + 1] = Q + eta - (buf[i] >> 4);
+            const values = [_]u8{ buf[i] & 15, buf[i] >> 4 };
+            for (p.cs[j..][0..values.len], values) |*coefficient, value| {
+                if (value > 2 * eta) return error.InvalidEncoding;
+                coefficient.* = Q + eta - value;
+            }
             j += 2;
         }
     }
@@ -1125,7 +1135,7 @@ fn polyUnpackT0(buf: []const u8) Poly {
 /// Transforms value from [0,γ₁] ∪ (Q-γ₁, Q) to [0, 2γ₁).
 fn centeredToPositive(val: u32, comptime gamma1: u32) u32 {
     var result = gamma1 -% val;
-    result +%= (signMask(u32, result) & Q);
+    result +%= @as(u32, @bitCast(@as(i32, @bitCast(result)) >> 30)) & Q;
     return result;
 }
 
@@ -1382,10 +1392,7 @@ fn sampleInBall(comptime tau: u16, seed: []const u8) Poly {
         p.cs[i] = p.cs[b];
 
         // Set position b to ±1 based on sign bit
-        p.cs[b] = 1;
-        const sign_bit: u1 = @truncate(signs);
-        const mask = bitMask(u32, sign_bit);
-        p.cs[b] ^= mask & (1 | (Q - 1));
+        p.cs[b] = timing_safe.select(u32, .fromBool(signs & 1 != 0), Q - 1, 1);
         signs >>= 1;
     }
 
@@ -1589,15 +1596,15 @@ fn MLDSAImpl(comptime p: Params) type {
                 offset += p.tr_size;
 
                 sk.s1 = if (p.eta == 2)
-                    PolyVecL.unpackLeqEta(2, bytes[offset..][0 .. p.l * polyLeqEtaPackedSize()])
+                    try PolyVecL.unpackLeqEta(2, bytes[offset..][0 .. p.l * polyLeqEtaPackedSize()])
                 else
-                    PolyVecL.unpackLeqEta(4, bytes[offset..][0 .. p.l * polyLeqEtaPackedSize()]);
+                    try PolyVecL.unpackLeqEta(4, bytes[offset..][0 .. p.l * polyLeqEtaPackedSize()]);
                 offset += p.l * polyLeqEtaPackedSize();
 
                 sk.s2 = if (p.eta == 2)
-                    PolyVecK.unpackLeqEta(2, bytes[offset..][0 .. p.k * polyLeqEtaPackedSize()])
+                    try PolyVecK.unpackLeqEta(2, bytes[offset..][0 .. p.k * polyLeqEtaPackedSize()])
                 else
-                    PolyVecK.unpackLeqEta(4, bytes[offset..][0 .. p.k * polyLeqEtaPackedSize()]);
+                    try PolyVecK.unpackLeqEta(4, bytes[offset..][0 .. p.k * polyLeqEtaPackedSize()]);
                 offset += p.k * polyLeqEtaPackedSize();
 
                 sk.t0 = PolyVecK.unpackT0(bytes[offset..][0 .. p.k * polyT0PackedSize()]);
@@ -2443,7 +2450,7 @@ test "polyPackLeqEta / polyUnpackLeqEta roundtrip for eta=2" {
     polyPackLeqEta(p, eta, &buf);
 
     // Unpack it
-    const p2 = polyUnpackLeqEta(eta, &buf);
+    const p2 = try polyUnpackLeqEta(eta, &buf);
 
     // Should be identical
     for (0..N) |i| {
@@ -2468,7 +2475,7 @@ test "polyPackLeqEta / polyUnpackLeqEta roundtrip for eta=4" {
     polyPackLeqEta(p, eta, &buf);
 
     // Unpack it
-    const p2 = polyUnpackLeqEta(eta, &buf);
+    const p2 = try polyUnpackLeqEta(eta, &buf);
 
     // Should be identical
     for (0..N) |i| {
@@ -2857,6 +2864,19 @@ test "Key generation basic - all variants" {
     }) |config| {
         const seed: [32]u8 = @splat(config.seed_byte);
         try testKeyGenerationBasic(config.variant, seed);
+    }
+}
+
+test "Reject reserved eta coefficients encodings" {
+    inline for (.{
+        .{ .variant = MLDSA44, .reserved = 7 },
+        .{ .variant = MLDSA65, .reserved = 15 },
+    }) |config| {
+        var encoded: [config.variant.SecretKey.encoded_length]u8 = @splat(0);
+        _ = try config.variant.SecretKey.fromBytes(encoded);
+        const s1_offset = 32 + 32 + config.variant.params.tr_size;
+        encoded[s1_offset] = config.reserved;
+        try testing.expectError(error.InvalidEncoding, config.variant.SecretKey.fromBytes(encoded));
     }
 }
 
@@ -3459,33 +3479,6 @@ fn modularPow(comptime T: type, comptime a: T, s: T, comptime p: T) T {
     return ret;
 }
 
-/// Creates an all-ones or all-zeros mask from a single bit value.
-/// Returns all 1s (0xFF...FF) if bit == 1, all 0s if bit == 0.
-fn bitMask(comptime T: type, bit: T) T {
-    const type_info = @typeInfo(T);
-    if (type_info != .int or type_info.int.signedness != .unsigned) {
-        @compileError("bitMask requires an unsigned integer type");
-    }
-    return -%bit;
-}
-
-/// Creates a mask from the sign bit of a signed integer.
-/// Returns all 1s (0xFF...FF) if x < 0, all 0s if x >= 0.
-fn signMask(comptime T: type, x: T) @Int(.unsigned, @typeInfo(T).int.bits) {
-    const type_info = @typeInfo(T);
-    if (type_info != .int) {
-        @compileError("signMask requires an integer type");
-    }
-
-    const bits = type_info.int.bits;
-    const SignedT = @Int(.signed, bits);
-
-    // Convert to signed if needed, arithmetic right shift to propagate sign bit
-    const x_signed: SignedT = if (type_info.int.signedness == .signed) x else @bitCast(x);
-    const shifted = x_signed >> (bits - 1);
-    return @bitCast(shifted);
-}
-
 /// Montgomery reduction: for input x, returns y where y ≡ x*R^(-1) (mod q).
 /// This is a generic implementation parameterized by the modulus q, its inverse qInv,
 /// the Montgomery constant R, and the result bound.
@@ -3584,22 +3577,4 @@ fn sampleUniformRejection(
     }
 
     return ret;
-}
-
-test "bitMask and signMask helpers" {
-    try testing.expectEqual(@as(u32, 0x00000000), bitMask(u32, 0));
-    try testing.expectEqual(@as(u32, 0xFFFFFFFF), bitMask(u32, 1));
-    try testing.expectEqual(@as(u8, 0x00), bitMask(u8, 0));
-    try testing.expectEqual(@as(u8, 0xFF), bitMask(u8, 1));
-    try testing.expectEqual(@as(u64, 0x0000000000000000), bitMask(u64, 0));
-    try testing.expectEqual(@as(u64, 0xFFFFFFFFFFFFFFFF), bitMask(u64, 1));
-
-    try testing.expectEqual(@as(u32, 0xFFFFFFFF), signMask(i32, -1));
-    try testing.expectEqual(@as(u32, 0xFFFFFFFF), signMask(i32, -100));
-    try testing.expectEqual(@as(u32, 0x00000000), signMask(i32, 0));
-    try testing.expectEqual(@as(u32, 0x00000000), signMask(i32, 1));
-    try testing.expectEqual(@as(u32, 0x00000000), signMask(i32, 100));
-
-    try testing.expectEqual(@as(u32, 0xFFFFFFFF), signMask(u32, 0x80000000)); // MSB set
-    try testing.expectEqual(@as(u32, 0x00000000), signMask(u32, 0x7FFFFFFF)); // MSB clear
 }

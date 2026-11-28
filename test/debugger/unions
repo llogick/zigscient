@@ -1,12 +1,4 @@
-#todo {
-passes, but prints errors
-#}
-#skip x86_64-linux-none-whole-selfhosted-new-nopic
-#skip x86_64-linux-none-whole-selfhosted-new-pic
-#skip x86_64-linux-none-incremental-selfhosted-new-nopic
-#skip x86_64-linux-none-incremental-selfhosted-new-pic
-
-#exe {
+#zig build-exe {
 --name unions
 -Mroot=unions.zig
 #}
@@ -43,6 +35,7 @@ pub fn main() void {
 #}
 #update
 #check lldb {
+#...
 (lldb) breakpoint set --file unions.zig --source-pattern-regexp '_ = unions;'
 Breakpoint 1: where = unions`unions.testUnions + #... at unions.zig:25:1, address = 0x#...
 (lldb) process launch
@@ -54,9 +47,9 @@ Process #... stopped
 (type) $0 = struct {
   (type) Untagged = union {}
   (type) SafetyTagged = union(enum) {
-    (@typeInfo(unions.Unions.SafetyTagged).@"union".tag_type.?) void = .void
-    (@typeInfo(unions.Unions.SafetyTagged).@"union".tag_type.?) en = .en
-    (@typeInfo(unions.Unions.SafetyTagged).@"union".tag_type.?) eu = .eu
+    (@typeInfo(root.unions.Unions.SafetyTagged).@"union".tag_type.?) void = .void
+    (@typeInfo(root.unions.Unions.SafetyTagged).@"union".tag_type.?) en = .en
+    (@typeInfo(root.unions.Unions.SafetyTagged).@"union".tag_type.?) eu = .eu
   }
   (type) Enum = enum {
     (root.unions.Unions.Enum) first = .first
@@ -64,9 +57,9 @@ Process #... stopped
     (root.unions.Unions.Enum) third = .third
   }
   (type) Tagged = union(enum) {
-    (@typeInfo(unions.Unions.Tagged).@"union".tag_type.?) void = .void
-    (@typeInfo(unions.Unions.Tagged).@"union".tag_type.?) en = .en
-    (@typeInfo(unions.Unions.Tagged).@"union".tag_type.?) eu = .eu
+    (@typeInfo(root.unions.Unions.Tagged).@"union".tag_type.?) void = .void
+    (@typeInfo(root.unions.Unions.Tagged).@"union".tag_type.?) en = .en
+    (@typeInfo(root.unions.Unions.Tagged).@"union".tag_type.?) eu = .eu
   }
 }
 (lldb) frame variable --show-all-children --show-types -- unions
@@ -87,4 +80,5 @@ Process #... stopped
 }
 (lldb) breakpoint delete --force 1
 1 breakpoints deleted; 0 breakpoint locations disabled.
+#...
 #}

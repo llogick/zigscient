@@ -133,7 +133,8 @@ fn translate(
     var keep_macro_literals = true;
     var default_init = true;
     var strict_flex_arrays: Translator.StrictFlexArraysLevel = .@"2";
-    var target_query: std.Target.Query = .{};
+    var target_arch_os_abi: ?[]const u8 = null;
+    var target_mcpu: ?[]const u8 = null;
     var link_libc = false;
     var link_libcpp = false;
     var link_libunwind = false;
@@ -190,11 +191,10 @@ fn translate(
             }
             strict_flex_arrays = @fromBackingInt(@intCast(rest[0] - '0'));
         } else if (mem.cutPrefix(u8, arg, "--target=")) |rest| {
-            target_query = std.zig.parseTargetQueryOrReportFatalError(arena, .{
-                .arch_os_abi = rest,
-            });
+            target_arch_os_abi = rest;
             try aro_args.append(arena, arg);
         } else if (mem.cutPrefix(u8, arg, "-mcpu=")) |rest| {
+            target_mcpu = rest;
             try aro_args.ensureUnusedCapacity(arena, 2);
             aro_args.appendAssumeCapacity("-mcpu");
             aro_args.appendAssumeCapacity(rest);
@@ -259,12 +259,16 @@ fn translate(
         },
     }
 
-    const target = std.zig.resolveTargetQueryOrFatal(io, target_query);
+    const target_query = std.zig.parseTargetQueryOrReportFatalError(arena, .{
+        .arch_os_abi = target_arch_os_abi orelse "native",
+        .cpu_features = target_mcpu,
+    });
+    const target = std.zig.resolveTargetQueryOrFatal(io, arena, target_query);
 
     if (link_libc) {
         if (target.isGnuLibC()) {
             const target_version = target.os.versionRange().gnuLibCVersion().?;
-            const glibc_minor_define = try std.fmt.allocPrint(arena, "-D__GLIBC_MINOR__={d}", .{
+            const glibc_minor_define = try arena.print("-D__GLIBC_MINOR__={d}", .{
                 target_version.minor,
             });
             try aro_args.append(arena, glibc_minor_define);
@@ -274,7 +278,7 @@ fn translate(
             const minver: u16 = @truncate(@backingInt(target.os.versionRange().windows.min) >> 16);
             try aro_args.append(
                 arena,
-                try std.fmt.allocPrint(arena, "-D_WIN32_WINNT=0x{x:0>4}", .{minver}),
+                try arena.print("-D_WIN32_WINNT=0x{x:0>4}", .{minver}),
             );
 
             // MinGW-w64's inline functions in headers (e.g. `fabs`), which are emitted with `linkonce_odr`
@@ -286,7 +290,7 @@ fn translate(
         } else if (target.isFreeBSDLibC()) {
             // https://docs.freebsd.org/en/books/porters-handbook/versions
             const min_ver = target.os.version_range.semver.min;
-            try aro_args.append(arena, try std.fmt.allocPrint(arena, "-D__FreeBSD_version={d}", .{
+            try aro_args.append(arena, try arena.print("-D__FreeBSD_version={d}", .{
                 // We don't currently respect the minor and patch components. This wouldn't be particularly
                 // helpful because our abilists file only tracks major FreeBSD releases, so the link-time stub
                 // symbols would be inconsistent with header declarations.
@@ -294,7 +298,7 @@ fn translate(
             }));
         } else if (target.isNetBSDLibC()) {
             const min_ver = target.os.version_range.semver.min;
-            try aro_args.append(arena, try std.fmt.allocPrint(arena, "-D__NetBSD_Version__={d}", .{
+            try aro_args.append(arena, try arena.print("-D__NetBSD_Version__={d}", .{
                 // We don't currently respect the patch component. This wouldn't be particularly helpful because
                 // our abilists file only tracks major and minor NetBSD releases, so the link-time stub symbols
                 // would be inconsistent with header declarations.
@@ -305,13 +309,13 @@ fn translate(
             // The macro in sys/param.h doesn't have the leading underscores, but we don't want to pollute the
             // global namespace in all compilation units. So we use leading underscores and modify sys/param.h
             // to just alias this one.
-            try aro_args.append(arena, try std.fmt.allocPrint(arena, "-D___OpenBSD={d}", .{
+            try aro_args.append(arena, try arena.print("-D___OpenBSD={d}", .{
                 // Brilliantly, OpenBSD defines this macro to the year and month of the release, so we need to
                 // maintain a manual mapping here whenever we update the headers.
                 202510,
             }));
             // We can't avoid pollution for this one...
-            try aro_args.append(arena, try std.fmt.allocPrint(arena, "-DOpenBSD{d}_{d}", .{
+            try aro_args.append(arena, try arena.print("-DOpenBSD{d}_{d}", .{
                 min_ver.major,
                 min_ver.minor,
             }));
@@ -398,7 +402,7 @@ fn translate(
             .argv = &.{ pkg_config_exe, "--list-all" },
             .environ_map = environ_map,
         })) |result| {
-            if (result.term.success()) {
+            if (result.term.eql(.success)) {
                 opt_pc = try PkgConfig.init(arena, result.stdout, null);
             } else if (any_force_pkg_conf) {
                 fatal("{s} {f}", .{ pkg_config_exe, result.term });
@@ -626,7 +630,7 @@ fn runPkgConfig(
         if (force) fatal("failed running {s}: {t}", .{ pkg_config_exe, err });
         return;
     };
-    if (!result.term.success()) {
+    if (!result.term.eql(.success)) {
         if (result.stderr.len != 0) std.log.err("{s}: {s}", .{ pkg_config_exe, result.stderr });
         if (force) fatal("{s} {f}", .{ pkg_config_exe, result.term });
         return;

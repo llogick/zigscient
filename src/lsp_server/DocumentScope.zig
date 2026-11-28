@@ -271,11 +271,11 @@ pub const Scope = struct {
         }
     };
 
-    pub const Data = packed union {
+    pub const Data = bitpack union {
         ast_node: Ast.Node.Index,
     };
 
-    pub const SmallLoc = packed struct {
+    pub const SmallLoc = bitpack struct {
         start: u32,
         end: u32,
     };
@@ -300,7 +300,7 @@ pub const Scope = struct {
         },
     };
 
-    data: packed struct(u64) {
+    data: bitpack struct(u64) {
         tag: Tag,
         is_child_scopes_small: bool,
         is_child_decls_small: bool,
@@ -696,7 +696,7 @@ fn walkNode(
         .mul_sat,
         .add,
         .sub,
-        .array_cat,
+        .cat,
         .add_wrap,
         .sub_wrap,
         .add_sat,
