@@ -1003,15 +1003,17 @@ fn changeDocumentHandler(server: *Server, _: std.mem.Allocator, notification: ty
 
     const handle = server.document_store.getHandle(notification.textDocument.uri) orelse return;
 
-    try handle.applyContentChanges(
+    handle.applyContentChanges(
         notification.contentChanges,
         server.offset_encoding,
         &server.diagnostics_collection,
-    );
+    ) catch |err| return failFastOnDesync(server, notification.textDocument.uri, err);
 
     handle.handleRootIdComment(&server.document_store, false) catch |err| switch (err) {
         error.Canceled => return error.Canceled,
-        error.OutOfMemory => return error.InternalError,
+        // The text was already updated above, so a failure here also leaves the
+        // handle inconsistent (`version` and `change_pending` are not updated).
+        error.OutOfMemory => return failFastOnDesync(server, notification.textDocument.uri, err),
     };
 
     handle.version = notification.textDocument.version;
@@ -1019,6 +1021,23 @@ fn changeDocumentHandler(server: *Server, _: std.mem.Allocator, notification: ty
     handle.setChangePending(false);
 
     server.generateDiagnostics(handle);
+}
+
+/// `textDocument/didChange` is the only source of truth for buffer contents,
+/// and LSP has no way to ask the client to resend a buffer. A change that fails
+/// halfway (e.g. `OutOfMemory` in `ZigDoc.applyContentChanges`, which mutates
+/// the text before it can fail) leaves the handle partially updated, so every
+/// later incremental edit would be applied to a base the client has already
+/// moved past. There is no in-process recovery: exit and let the client restart
+/// the server and re-send `textDocument/didOpen`.
+fn failFastOnDesync(server: *Server, uri: []const u8, err: anyerror) noreturn {
+    log.err("failed to apply 'textDocument/didChange' for '{s}': {}; document is out of sync with the client, exiting", .{ uri, err });
+    server.showMessage(
+        .Error,
+        "Zigscient lost sync with the editor buffer and must restart. If the language server does not restart automatically, reload the window.",
+        .{},
+    );
+    std.process.exit(1);
 }
 
 fn saveDocumentHandler(server: *Server, arena: std.mem.Allocator, notification: types.TextDocument.DidSaveParams) Error!void {
