@@ -4,6 +4,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const lsp_server = @import("lsp-server");
 const URI = @import("uri.zig");
+const request_ids = @import("request_ids.zig");
 const analysis = @import("analysis.zig");
 const offsets = @import("offsets.zig");
 const log = std.log.scoped(.ls_store);
@@ -46,15 +47,15 @@ lsp_capabilities: struct {
 } = .{},
 progress_notifications: [@typeInfo(ProgressNotificationIndex).@"enum".field_names.len]ProgressNotification = .{
     .{
-        .id = "s2c-wdp-config",
+        .id = request_ids.progress_prefix ++ "config",
         .title = "Retrieving Configuration",
     },
     .{
-        .id = "s2c-wdp-tailor",
+        .id = request_ids.progress_prefix ++ "tailor",
         .title = "Preparing Build",
     },
     .{
-        .id = "s2c-wdp-compilations",
+        .id = request_ids.progress_prefix ++ "compilations",
         .title = "Updating Compilation",
     },
 },
@@ -523,7 +524,7 @@ fn invalidateBuildFileWorker(self: *DocumentStore, build_file: *BldDoc) std.Io.C
                 self.allocator,
                 transport,
                 lsp.TypedJsonRPCRequest(?void){
-                    .id = .{ .string = "semantic_tokens_refresh" },
+                    .id = .{ .string = request_ids.semantic_tokens_refresh },
                     .method = "workspace/semanticTokens/refresh",
                     .params = @as(?void, null),
                 },
@@ -538,7 +539,7 @@ fn invalidateBuildFileWorker(self: *DocumentStore, build_file: *BldDoc) std.Io.C
                 self.allocator,
                 transport,
                 lsp.TypedJsonRPCRequest(?void){
-                    .id = .{ .string = "inlay_hints_refresh" },
+                    .id = .{ .string = request_ids.inlay_hints_refresh },
                     .method = "workspace/inlayHint/refresh",
                     .params = @as(?void, null),
                 },

@@ -24,6 +24,7 @@ const uri_util = lsp_server.uri_util;
 const InternPool = lsp_server.analyser.InternPool;
 const DiagnosticsCollection = lsp_server.DiagnosticsCollection;
 const build_runner_shared = @import("build_runner/shared.zig");
+const request_ids = @import("request_ids.zig");
 
 const signature_help = lsp_server.signature_help;
 const references = lsp_server.references;
@@ -183,7 +184,7 @@ fn sendToClientRequest(server: *Server, id: lsp.JsonRPCMessage.ID, method: []con
 }
 
 fn sendToClientNotification(server: *Server, method: []const u8, params: anytype) error{ Canceled, OutOfMemory }![]u8 {
-    const tracy_zone = tracy.traceNamed(@src(), "sendToClientRequest(" ++ @typeName(@TypeOf(params)) ++ ")");
+    const tracy_zone = tracy.traceNamed(@src(), "sendToClientNotification(" ++ @typeName(@TypeOf(params)) ++ ")");
     defer tracy_zone.end();
 
     // TODO validate method is a notification
@@ -250,6 +251,7 @@ pub fn showMessage(
                 .type = message_type,
                 .message = message,
             });
+            // Ownership moved into `pending_show_messages`; clear so the defer above does not free it.
             message = "";
             return;
         },
@@ -365,13 +367,21 @@ pub fn generateDiagnostics(server: *Server, handle: *DocumentStore.Handle) void 
                 compiler.Compilation.Zcu.PerThread.Id.recursive_tid = .main;
                 comp.update(.none) catch |err| switch (err) {
                     error.Canceled => return error.Canceled,
-                    error.OutOfMemory => @panic("OOM"),
+                    error.OutOfMemory => {
+                        log.err("generateDiagnostics: out of memory updating compilation", .{});
+                        if (token) |t| param_server.document_store.notifyProgressEnd(t, .failure);
+                        break :proj_diags;
+                    },
                     else => break :proj_diags,
                 };
 
                 build.has_completed_once = true;
 
-                var error_bundle = comp.getAllErrorsAlloc() catch @panic("OOM");
+                var error_bundle = comp.getAllErrorsAlloc() catch {
+                    log.err("generateDiagnostics: out of memory collecting errors", .{});
+                    if (token) |t| param_server.document_store.notifyProgressEnd(t, .failure);
+                    break :proj_diags;
+                };
                 defer error_bundle.deinit(param_server.document_store.allocator);
 
                 param_server.diagnostics_collection.clearDiagnosticsTagForHandle(.parse, param_handle.uri);
@@ -384,17 +394,29 @@ pub fn generateDiagnostics(server: *Server, handle: *DocumentStore.Handle) void 
                     build.state.?.diag_rev_id,
                     project_root_path,
                     error_bundle,
-                ) catch @panic("OOM");
+                ) catch {
+                    log.err("generateDiagnostics: out of memory pushing error bundle", .{});
+                    if (token) |t| param_server.document_store.notifyProgressEnd(t, .failure);
+                    break :proj_diags;
+                };
                 param_server.diagnostics_collection.collectNotVisibleErrMessages(
                     &param_server.document_store,
                     build.state.?.diag_tag,
                     build.state.?.diag_rev_id,
                     project_root_path,
                     error_bundle,
-                ) catch @panic("OOM");
+                ) catch {
+                    log.err("generateDiagnostics: out of memory collecting not-visible error messages", .{});
+                    if (token) |t| param_server.document_store.notifyProgressEnd(t, .failure);
+                    break :proj_diags;
+                };
                 diagnostics_gen.generateOptionalDiagnostics(param_server, param_handle) catch |err| switch (err) {
                     error.Canceled => return error.Canceled,
-                    error.OutOfMemory => @panic("OOM"),
+                    error.OutOfMemory => {
+                        log.err("generateDiagnostics: out of memory generating optional diagnostics", .{});
+                        if (token) |t| param_server.document_store.notifyProgressEnd(t, .failure);
+                        return;
+                    },
                 };
                 if (token) |t| param_server.document_store.notifyProgressEnd(t, .success);
                 return;
@@ -402,7 +424,10 @@ pub fn generateDiagnostics(server: *Server, handle: *DocumentStore.Handle) void 
 
             diagnostics_gen.generateDiagnostics(param_server, param_handle) catch |err| switch (err) {
                 error.Canceled => return error.Canceled,
-                error.OutOfMemory => @panic("OOM"),
+                error.OutOfMemory => {
+                    log.err("generateDiagnostics: out of memory generating diagnostics", .{});
+                    return;
+                },
             };
         }
     }.do;
@@ -705,7 +730,7 @@ fn exitHandler(server: *Server, _: std.mem.Allocator, _: void) Error!void {
 }
 
 fn registerCapability(server: *Server, method: []const u8, registersOptions: ?types.LSPAny) Error!void {
-    const id = try std.fmt.allocPrint(server.allocator, "register-{s}", .{method});
+    const id = try std.fmt.allocPrint(server.allocator, request_ids.register_format, .{method});
     defer server.allocator.free(id);
 
     log.debug("Dynamically registering method '{s}'", .{method});
@@ -734,7 +759,7 @@ fn requestConfiguration(server: *Server) Error!void {
     };
 
     const json_message = try server.sendToClientRequest(
-        .{ .string = "i_haz_configuration" },
+        .{ .string = request_ids.configuration },
         "workspace/configuration",
         types.workspace.configuration.Params{
             .items = &configuration_items,
@@ -824,7 +849,7 @@ fn addWorkspace(
     server: *Server,
     uri: types.URI,
 ) error{ OutOfMemory, Canceled }!void {
-    server.workspaces.ensureUnusedCapacity(server.allocator, 1) catch @panic("OOM");
+    try server.workspaces.ensureUnusedCapacity(server.allocator, 1);
     server.workspaces.appendAssumeCapacity(try Workspace.init(
         server,
         uri,
@@ -1015,7 +1040,7 @@ fn saveDocumentHandler(server: *Server, arena: std.mem.Allocator, notification: 
         try workspace_edit.changes.?.map.putNoClobber(arena, uri, try text_edits.toOwnedSlice(arena));
 
         const json_message = try server.sendToClientRequest(
-            .{ .string = "apply_edit" },
+            .{ .string = request_ids.apply_edit },
             "workspace/applyEdit",
             types.workspace.apply_workspace_edit.Params{
                 .label = "autofix",
@@ -1422,7 +1447,7 @@ fn isBlockingMessage(msg: Message) bool {
             .other => return false,
         },
         .response => |response| return (response.id != null and response.id.? == .string and
-            std.mem.eql(u8, response.id.?.string, "i_haz_configuration")),
+            std.mem.eql(u8, response.id.?.string, request_ids.configuration)),
     }
 }
 
@@ -1585,7 +1610,7 @@ pub fn sendNotificationSync(server: *Server, arena: std.mem.Allocator, comptime 
     tracy_zone.setName(method);
 
     const Params = std.meta.Tag(SupportedNotifications);
-    if (!@hasField(Params, method)) return null;
+    if (!@hasField(Params, method)) return;
 
     return switch (@field(Params, method)) {
         .initialized => try server.initializedHandler(arena, params),
@@ -1733,25 +1758,22 @@ fn handleResponse(server: *Server, response: lsp.JsonRPCMessage.Response) Error!
         .result => |result| result,
         .@"error" => |err| {
             log.err("Error response for '{s}': {}, {s}", .{ id, err.code, err.message });
-            if (std.mem.eql(u8, id, "i_haz_configuration")) {
+            if (std.mem.eql(u8, id, request_ids.configuration)) {
                 try settings_handler.resolveConfiguration(server);
             }
             return;
         },
     };
 
-    if (std.mem.eql(u8, id, "semantic_tokens_refresh")) {
-        //
-    } else if (std.mem.eql(u8, id, "inlay_hints_refresh")) {
-        //
-    } else if (std.mem.startsWith(u8, id, "s2c-wdp-")) {
-        //
-    } else if (std.mem.startsWith(u8, id, "register")) {
-        //
-    } else if (std.mem.eql(u8, id, "apply_edit")) {
-        //
-    } else if (std.mem.eql(u8, id, "i_haz_configuration")) {
+    if (std.mem.eql(u8, id, request_ids.configuration)) {
         try server.handleConfiguration(result orelse .null);
+    } else if (std.mem.eql(u8, id, request_ids.semantic_tokens_refresh) or
+        std.mem.eql(u8, id, request_ids.inlay_hints_refresh) or
+        std.mem.eql(u8, id, request_ids.apply_edit) or
+        std.mem.startsWith(u8, id, request_ids.progress_prefix) or
+        std.mem.startsWith(u8, id, request_ids.register_prefix))
+    {
+        // Responses we deliberately ignore; the request itself already did its job.
     } else {
         log.warn("received response from client with string id '{s}' that has no handler!", .{id});
     }

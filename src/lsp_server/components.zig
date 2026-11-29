@@ -20,6 +20,7 @@ pub const analyser = @import("analyser/analyser.zig");
 pub const settings_handler = @import("settings_handler.zig");
 pub const diff = @import("diff.zig");
 pub const offsets = @import("offsets.zig");
+pub const request_ids = @import("request_ids.zig");
 pub const snippets = @import("snippets.zig");
 pub const testing = @import("testing.zig");
 pub const uri_util = @import("uri.zig");
