@@ -51,49 +51,7 @@ pub fn main(init: std.process.Init.Minimal) anyerror!u8 {
             return 0;
         }
         if (mem.eql(u8, args[1], "zig")) {
-            if (args.len <= 2) {
-                if (build_options.dev != .full) {
-                    log.info(
-                        \\
-                        \\This is a limited build, '{t}', of the Zig compiler,
-                        \\only `zig build-* -fno-emit-bin` commands available.
-                    , .{build_options.dev});
-                } else {
-                    log.info("{s}", .{compiler.usage});
-                }
-                fatal("expected command argument", .{});
-            }
-
-            var compiler_io_impl: compiler.IoImpl = switch (build_options.io_mode) {
-                .threaded => .init(bscs.root_gpa, .{
-                    .stack_size = compiler.thread_stack_size,
-
-                    .argv0 = .init(init.args),
-                    .environ = init.environ,
-                }),
-                .evented => try .init(bscs.root_gpa, .{
-                    .argv0 = .init(init.args),
-                    .environ = init.environ,
-
-                    .backing_allocator_needs_mutex = false,
-                }),
-            };
-            defer compiler_io_impl.deinit();
-            compiler.globals.io_impl_ptr = &compiler_io_impl;
-            const compiler_io = compiler_io_impl.io();
-
-            if (compiler.tracy.enable_allocation) {
-                var tracy_allocator: compiler.tracy.Allocator = .{ .parent_allocator = bscs.gpa };
-                try compiler.mainArgs(tracy_allocator.interface(), bscs.arena, compiler_io, args, &environ_map);
-                return 0;
-            }
-
-            if (native_os == .wasi) {
-                compiler.preopens = try .init(bscs.arena);
-            }
-
-            try compiler.mainArgs(bscs.gpa, bscs.arena, compiler_io, args, &environ_map);
-            return 0;
+            return try runCompiler(bscs, init, args, &environ_map);
         }
     }
 
@@ -155,6 +113,59 @@ pub fn main(init: std.process.Init.Minimal) anyerror!u8 {
     };
 }
 
+/// Runs the Zig compiler with the given arguments.
+/// Kept separate from `main` so the LSP server startup path stays focused.
+fn runCompiler(
+    bscs: *Basics,
+    init: std.process.Init.Minimal,
+    args: []const [:0]const u8,
+    environ_map: *std.process.Environ.Map,
+) anyerror!u8 {
+    if (args.len <= 2) {
+        if (build_options.dev != .full) {
+            log.info(
+                \\
+                \\This is a limited build, '{t}', of the Zig compiler,
+                \\only `zig build-* -fno-emit-bin` commands available.
+            , .{build_options.dev});
+        } else {
+            log.info("{s}", .{compiler.usage});
+        }
+        fatal("expected command argument", .{});
+    }
+
+    var compiler_io_impl: compiler.IoImpl = switch (build_options.io_mode) {
+        .threaded => .init(bscs.root_gpa, .{
+            .stack_size = compiler.thread_stack_size,
+
+            .argv0 = .init(init.args),
+            .environ = init.environ,
+        }),
+        .evented => try .init(bscs.root_gpa, .{
+            .argv0 = .init(init.args),
+            .environ = init.environ,
+
+            .backing_allocator_needs_mutex = false,
+        }),
+    };
+    defer compiler_io_impl.deinit();
+    compiler.globals.io_impl_ptr = &compiler_io_impl;
+    const compiler_io = compiler_io_impl.io();
+
+    if (compiler.tracy.enable_allocation) {
+        var tracy_allocator: compiler.tracy.Allocator = .{ .parent_allocator = bscs.gpa };
+        try compiler.mainArgs(tracy_allocator.interface(), bscs.arena, compiler_io, args, environ_map);
+        return 0;
+    }
+
+    if (native_os == .wasi) {
+        compiler.preopens = try .init(bscs.arena);
+    }
+
+    try compiler.mainArgs(bscs.gpa, bscs.arena, compiler_io, args, environ_map);
+    return 0;
+}
+
 const Basics = struct {
     gpa_name: []const u8,
     root_gpa: Allocator,
@@ -167,6 +178,11 @@ const Basics = struct {
     io: std.Io,
 
     pub fn init(min_init: process.Init.Minimal) anyerror!*@This() {
+        // Allocator selection based on build mode and platform:
+        // - safe allocator in debug/safe modes for memory-leak detection
+        // - WASM allocator on WASI
+        // - libc allocator when linking libc
+        // - SMP allocator otherwise, for best performance
         const root_gpa, //
         const gpa_name =
             if (safe_allocator.do_use) .{
