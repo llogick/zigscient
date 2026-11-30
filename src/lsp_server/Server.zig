@@ -19,18 +19,17 @@ const DocumentStore = lsp_server.DocumentStore;
 const Analyser = @import("analysis.zig");
 const offsets = lsp_server.offsets;
 const tracy = @import("tracy");
-const uri_util = lsp_server.uri_util;
 const InternPool = lsp_server.analyser.InternPool;
 const DiagnosticsCollection = lsp_server.DiagnosticsCollection;
-const build_runner_shared = @import("build_runner/shared.zig");
 const request_ids = @import("request_ids.zig");
 const handlers = @import("handlers.zig");
+const documents = @import("documents.zig");
+const lifecycle = @import("lifecycle.zig");
 const jsonrpc = @import("transport.zig");
 
 const code_actions = lsp_server.code_actions;
 const diagnostics_gen = lsp_server.diagnostics;
 
-const BuildOnSaveSupport = build_runner_shared.BuildOnSaveSupport;
 pub const Workspace = @import("Workspace.zig");
 
 const compiler = @import("compiler");
@@ -136,7 +135,7 @@ pub fn autofixWorkaround(server: *Server) enum {
 }
 
 /// caller owns returned memory.
-fn autofix(server: *Server, arena: std.mem.Allocator, handle: *DocumentStore.Handle) error{ Canceled, OutOfMemory }!std.ArrayList(types.TextEdit) {
+pub fn autofix(server: *Server, arena: std.mem.Allocator, handle: *DocumentStore.Handle) error{ Canceled, OutOfMemory }!std.ArrayList(types.TextEdit) {
     if (handle.tree.errors.len != 0) return .empty;
     if (handle.tree.mode == .zon) return .empty;
 
@@ -269,349 +268,6 @@ pub fn generateDiagnostics(server: *Server, handle: *DocumentStore.Handle) void 
     server.wait_group.async(server.io, do, .{ server, handle });
 }
 
-fn initializeHandler(server: *Server, arena: std.mem.Allocator, request: types.InitializeParams) Error!types.InitializeResult {
-    const old_cancel_protect = server.io.swapCancelProtection(.blocked);
-    defer _ = server.io.swapCancelProtection(old_cancel_protect);
-
-    const parsed = try capabilities.parse(server.allocator, request, server.offset_encoding);
-    server.client_capabilities = parsed.client;
-    server.offset_encoding = parsed.offset_encoding;
-    server.diagnostics_collection.offset_encoding = parsed.offset_encoding;
-    if (parsed.work_done_progress) |work_done_progress| {
-        server.document_store.lsp_capabilities.supports_work_done_progress = work_done_progress;
-    }
-    server.document_store.lsp_capabilities.supports_semantic_tokens_refresh = parsed.semantic_tokens_refresh;
-    server.document_store.lsp_capabilities.supports_inlay_hints_refresh = parsed.inlay_hints_refresh;
-
-    if (request.workspaceFolders) |workspace_folders| {
-        for (workspace_folders) |folder| {
-            try server.addWorkspace(folder.uri);
-        }
-    }
-
-    server.status = .initializing;
-
-    {
-        for (server.pending_show_messages.items) |params| {
-            if (jsonrpc.sendToClientNotification(server, "window/showMessage", params)) |json_message| {
-                server.allocator.free(json_message);
-            } else |err| {
-                log.warn("failed to show message: {}", .{err});
-            }
-        }
-        for (server.pending_show_messages.items) |params| server.allocator.free(params.message);
-        server.pending_show_messages.clearAndFree(server.allocator);
-    }
-
-    if (request.initializationOptions) |initialization_options| {
-        if (std.json.parseFromValueLeaky(settings_handler.UnresolvedConfig, arena, initialization_options, .{
-            .ignore_unknown_fields = true,
-        })) |*new_cfg| {
-            try server.config_manager.setConfiguration(.lsp_initialization, new_cfg);
-            if (server.client_capabilities.supports_configuration) {
-                // Do not resolve configuration until we received `workspace/configuration`.
-            } else {
-                try settings_handler.resolveConfiguration(server);
-            }
-        } else |err| {
-            log.err("failed to read initialization_options: {}", .{err});
-        }
-    }
-
-    return capabilities.initializeResult(server.offset_encoding, parsed.support_full_semantic_tokens);
-}
-
-fn initializedHandler(server: *Server, arena: std.mem.Allocator, notification: types.InitializedParams) Error!void {
-    _ = notification;
-
-    if (server.status != .initializing) {
-        log.warn("received a initialized notification but the server has not send a initialize request!", .{});
-    }
-
-    server.status = .initialized;
-
-    if (server.client_capabilities.supports_configuration and
-        server.client_capabilities.supports_workspace_did_change_configuration_dynamic_registration)
-    {
-        try server.registerCapability("workspace/didChangeConfiguration", null);
-    }
-
-    if (server.client_capabilities.supports_workspace_did_change_watched_files) {
-        // `{ "watchers": [ { "globPattern": "**/*.{zig,zon}" } ] }`
-        var watcher: std.json.ObjectMap = .empty;
-        try watcher.putNoClobber(arena, "globPattern", .{ .string = "**/*.{zig,zon}" });
-        var watchers_arr: std.json.Array = try .initCapacity(arena, 1);
-        watchers_arr.appendAssumeCapacity(.{ .object = watcher });
-        var fs_watcher_obj: std.json.ObjectMap = .empty;
-        try fs_watcher_obj.putNoClobber(arena, "watchers", .{ .array = watchers_arr });
-        const json_val: std.json.Value = .{ .object = fs_watcher_obj };
-
-        try server.registerCapability("workspace/didChangeWatchedFiles", json_val);
-    }
-
-    if (server.client_capabilities.supports_configuration) {
-        // We defer calling `server.resolveConfiguration()` until after workspace configuration has been received.
-        try server.requestConfiguration();
-    } else {
-        // The client does not support the `workspace/configuration` (pull model) request
-        // and it is unknown whether the client will use the
-        // `workspace/didChangeConfiguration` (push model) notification instead.
-        // In case they don't, we resolve configuration early and re-resolve if push model is used.
-        try settings_handler.resolveConfiguration(server);
-    }
-}
-
-fn shutdownHandler(server: *Server, _: std.mem.Allocator, _: void) Error!?void {
-    defer server.status = .shutdown;
-    if (server.status != .initialized) return error.InvalidRequest; // received a shutdown request but the server is not initialized!
-}
-
-fn exitHandler(server: *Server, _: std.mem.Allocator, _: void) Error!void {
-    server.status = switch (server.status) {
-        .initialized => .exiting_failure,
-        .shutdown => .exiting_success,
-        else => unreachable,
-    };
-}
-
-fn registerCapability(server: *Server, method: []const u8, registersOptions: ?types.LSPAny) Error!void {
-    const id = try std.fmt.allocPrint(server.allocator, request_ids.register_format, .{method});
-    defer server.allocator.free(id);
-
-    log.debug("Dynamically registering method '{s}'", .{method});
-
-    const json_message = try jsonrpc.sendToClientRequest(
-        server,
-        .{ .string = id },
-        "client/registerCapability",
-        types.Registration.Params{ .registrations = &.{
-            .{
-                .id = id,
-                .method = method,
-                .registerOptions = registersOptions,
-            },
-        } },
-    );
-    server.allocator.free(json_message);
-}
-
-/// Request configuration options with the `workspace/configuration` request.
-fn requestConfiguration(server: *Server) Error!void {
-    const configuration_items: [1]types.workspace.configuration.Item = .{
-        .{
-            .section = "zls",
-            .scopeUri = if (server.workspaces.items.len == 1) server.workspaces.items[0].uri else null,
-        },
-    };
-
-    const json_message = try jsonrpc.sendToClientRequest(
-        server,
-        .{ .string = request_ids.configuration },
-        "workspace/configuration",
-        types.workspace.configuration.Params{
-            .items = &configuration_items,
-        },
-    );
-    server.allocator.free(json_message);
-}
-
-/// Handle the response of the `workspace/configuration` request.
-fn handleConfiguration(server: *Server, json: std.json.Value) error{ Canceled, OutOfMemory }!void {
-    const tracy_zone = tracy.trace(@src());
-    defer tracy_zone.end();
-
-    const result: std.json.Value = switch (json) {
-        .array => |arr| blk: {
-            if (arr.items.len != 1) {
-                log.err("Response to 'workspace/configuration' expects an array of size 1 but received {d}", .{arr.items.len});
-                break :blk null;
-            }
-            break :blk switch (arr.items[0]) {
-                .object => arr.items[0],
-                .null => null,
-                else => {
-                    log.err("Response to 'workspace/configuration' expects an array of objects but got an array of {t}.", .{json});
-                    break :blk null;
-                },
-            };
-        },
-        else => blk: {
-            log.err("Response to 'workspace/configuration' expects an array but received {t}", .{json});
-            break :blk null;
-        },
-    } orelse {
-        try settings_handler.resolveConfiguration(server);
-        return;
-    };
-
-    var arena_allocator: std.heap.ArenaAllocator = .init(server.allocator);
-    defer arena_allocator.deinit();
-    const arena = arena_allocator.allocator();
-
-    var new_config = std.json.parseFromValueLeaky(
-        settings_handler.UnresolvedConfig,
-        arena,
-        result,
-        .{ .ignore_unknown_fields = true },
-    ) catch |err| {
-        log.err("Failed to parse response from 'workspace/configuration': {}", .{err});
-        try settings_handler.resolveConfiguration(server);
-        return;
-    };
-
-    const maybe_root_dir: ?[]const u8 = dir: {
-        if (server.workspaces.items.len != 1) break :dir null;
-        break :dir uri_util.toFsPath(arena, server.workspaces.items[0].uri) catch |err| {
-            log.err("failed to parse root uri for workspace {s}: {}", .{
-                server.workspaces.items[0].uri, err,
-            });
-            break :dir null;
-        };
-    };
-
-    inline for (settings_handler.file_system_config_options) |file_config| {
-        const field: *?[]const u8 = &@field(new_config, file_config.name);
-        if (field.*) |maybe_relative| resolve: {
-            if (maybe_relative.len == 0) break :resolve;
-            if (std.fs.path.isAbsolute(maybe_relative)) break :resolve;
-
-            const root_dir = maybe_root_dir orelse {
-                log.err("relative path only supported for {s} with exactly one workspace", .{file_config.name});
-                break;
-            };
-
-            const absolute = try std.fs.path.resolve(arena, &.{
-                root_dir, maybe_relative,
-            });
-
-            field.* = absolute;
-        }
-    }
-
-    try server.config_manager.setConfiguration(.lsp_configuration, &new_config);
-    try settings_handler.resolveConfiguration(server);
-}
-
-fn addWorkspace(
-    server: *Server,
-    uri: types.URI,
-) error{ OutOfMemory, Canceled }!void {
-    try server.workspaces.ensureUnusedCapacity(server.allocator, 1);
-    server.workspaces.appendAssumeCapacity(try Workspace.init(
-        server,
-        uri,
-    ));
-
-    log.info("Added Workspace: {q}", .{uri});
-
-    // if (BuildOnSaveSupport.isSupportedComptime() and
-    //     // Don't initialize build on save until initialization finished.
-    //     // If the client supports the `workspace/configuration` request, wait
-    //     // until we have received workspace configuration from the server.
-    //     (server.status == .initialized and !server.client_capabilities.supports_configuration))
-    // {
-    //     try server.workspaces.items[server.workspaces.items.len - 1].refreshBuildOnSave(.{
-    //         .server = server,
-    //         .restart = false,
-    //     });
-    // }
-}
-
-fn removeWorkspace(server: *Server, uri: types.URI) void {
-    for (server.workspaces.items, 0..) |workspace, i| {
-        if (std.mem.eql(u8, workspace.uri, uri)) {
-            var removed_workspace = server.workspaces.swapRemove(i);
-            removed_workspace.deinit(server.allocator);
-            log.info("Removed Workspace: {q}", .{uri});
-            break;
-        }
-    } else {
-        log.warn("Failed to remove Workspace: {q}: Not Found", .{uri});
-    }
-}
-
-fn didChangeWatchedFilesHandler(server: *Server, arena: std.mem.Allocator, notification: types.workspace.did_change_watched_files.Params) Error!void {
-    var num_files_updated: usize = 0;
-    for (notification.changes) |change| {
-        const file_path = uri_util.toFsPath(arena, change.uri) catch |err| switch (err) {
-            error.UnsupportedScheme => continue,
-            else => {
-                log.err("failed to parse URI '{s}': {}", .{ change.uri, err });
-                continue;
-            },
-        };
-        const file_extension = std.fs.path.extension(file_path);
-        if (!std.mem.eql(u8, file_extension, ".zig") and !std.mem.eql(u8, file_extension, ".zon")) continue;
-
-        switch (change.type) {
-            .Created, .Changed, .Deleted => |kind| {
-                if (try server.document_store.refreshDocumentFromFileSystem(change.uri, kind == .Deleted)) {
-                    num_files_updated += 1;
-                    log.debug("FileWatch: {t} : '{s}' .", .{ kind, change.uri });
-                }
-            },
-            else => {},
-        }
-    }
-    if (num_files_updated != 0) {
-        log.debug("FileWatch: Updated {d} document(s).", .{num_files_updated});
-    }
-}
-
-fn didChangeWorkspaceFoldersHandler(server: *Server, arena: std.mem.Allocator, notification: types.workspace.folders.DidChangeParams) Error!void {
-    _ = arena;
-
-    const old_cancel_protect = server.io.swapCancelProtection(.blocked);
-    defer _ = server.io.swapCancelProtection(old_cancel_protect);
-
-    for (notification.event.added) |folder| {
-        try server.addWorkspace(folder.uri);
-    }
-
-    for (notification.event.removed) |folder| {
-        server.removeWorkspace(folder.uri);
-    }
-}
-
-fn didChangeConfigurationHandler(server: *Server, arena: std.mem.Allocator, notification: types.workspace.configuration.did_change.Params) Error!void {
-    const settings = switch (notification.settings) {
-        .null => {
-            if (server.client_capabilities.supports_configuration and
-                server.client_capabilities.supports_workspace_did_change_configuration_dynamic_registration)
-            {
-                // The client has informed us that the configuration options have
-                // changed. The will request them with `workspace/configuration`.
-                try server.requestConfiguration();
-            }
-            return;
-        },
-        .object => |object| blk: {
-            if (server.client_capabilities.supports_configuration and
-                server.client_capabilities.supports_workspace_did_change_configuration_dynamic_registration)
-            {
-                log.debug("Ignoring 'workspace/didChangeConfiguration' notification in favor of 'workspace/configuration'", .{});
-                try server.requestConfiguration();
-                return;
-            }
-            break :blk object.get("zls") orelse notification.settings;
-        },
-        else => notification.settings, // We will definitely fail to parse this
-    };
-
-    const new_config = std.json.parseFromValueLeaky(
-        settings_handler.UnresolvedConfig,
-        arena,
-        settings,
-        .{ .ignore_unknown_fields = true },
-    ) catch |err| {
-        log.err("failed to parse 'workspace/didChangeConfiguration' response: {}", .{err});
-        return error.ParseError;
-    };
-
-    try server.config_manager.setConfiguration(.lsp_configuration, &new_config);
-    try settings_handler.resolveConfiguration(server);
-}
-
 pub fn createDocumentStoreConfig(config_manager: *const settings_handler.Manager) DocumentStore.Settings {
     return .{
         .self_file_path = config_manager.self_file_path,
@@ -626,143 +282,6 @@ pub fn createDocumentStoreConfig(config_manager: *const settings_handler.Manager
         .disable_compilations = config_manager.config.disable_compilations,
         .disable_aira = config_manager.config.disable_aira,
     };
-}
-
-fn openDocumentHandler(server: *Server, _: std.mem.Allocator, notification: types.TextDocument.DidOpenParams) Error!void {
-    if (notification.textDocument.text.len > std.zig.max_src_size) {
-        log.err("open document '{s}' failed: text size ({d}) is above maximum length ({d})", .{
-            notification.textDocument.uri,
-            notification.textDocument.text.len,
-            std.zig.max_src_size,
-        });
-        // Deliberately not fatal: this is deterministic, so restarting would
-        // replay the same `didOpen` and fail again, crash-looping the server.
-        return error.InternalError;
-    }
-
-    server.document_store.openLspSyncedDocument(notification.textDocument.uri, notification.textDocument.text) catch |err| switch (err) {
-        error.Canceled => return error.Canceled,
-        // The document is left untracked, so every later `didChange` would be
-        // silently dropped; only a restart can resync it.
-        error.OutOfMemory => return failFastOnDesync(server, "textDocument/didOpen", notification.textDocument.uri, err),
-    };
-    server.generateDiagnostics(server.document_store.getHandle(notification.textDocument.uri).?);
-}
-
-fn changeDocumentHandler(server: *Server, _: std.mem.Allocator, notification: types.TextDocument.DidChangeParams) Error!void {
-    if (notification.contentChanges.len == 0) return;
-
-    const old_cancel_protect = server.io.swapCancelProtection(.blocked);
-    defer _ = server.io.swapCancelProtection(old_cancel_protect);
-
-    const handle = server.document_store.getHandle(notification.textDocument.uri) orelse return;
-
-    handle.applyContentChanges(
-        notification.contentChanges,
-        server.offset_encoding,
-        &server.diagnostics_collection,
-    ) catch |err| return failFastOnDesync(server, "textDocument/didChange", notification.textDocument.uri, err);
-
-    handle.handleRootIdComment(&server.document_store, false) catch |err| switch (err) {
-        error.Canceled => return error.Canceled,
-        // The text was already updated above, so a failure here also leaves the
-        // handle inconsistent (`version` and `change_pending` are not updated).
-        error.OutOfMemory => return failFastOnDesync(server, "textDocument/didChange", notification.textDocument.uri, err),
-    };
-
-    handle.version = notification.textDocument.version;
-    handle.mtime = .now(server.io, .real);
-    handle.setChangePending(false);
-
-    server.generateDiagnostics(handle);
-}
-
-/// The document store is the server's only source of truth for buffer
-/// contents, and LSP has no way to ask the client to resend a buffer. Failing
-/// to open a handle leaves it untracked (later `didChange`s are silently
-/// dropped); failing to update one leaves it partially updated (later edits are
-/// applied to a base the client has already moved past). There is no in-process
-/// recovery: exit and let the client restart the server and replay
-/// `textDocument/didOpen` for its open buffers.
-fn failFastOnDesync(server: *Server, method: []const u8, uri: []const u8, err: anyerror) noreturn {
-    log.err("failed to apply '{s}' for '{s}': {}; document is out of sync with the client, exiting", .{ method, uri, err });
-    jsonrpc.showMessage(
-        server,
-        .Error,
-        "Zigscient lost sync with the editor buffer and must restart. If the language server does not restart automatically, reload the window.",
-        .{},
-    );
-    std.process.exit(1);
-}
-
-fn saveDocumentHandler(server: *Server, arena: std.mem.Allocator, notification: types.TextDocument.DidSaveParams) Error!void {
-    const uri = notification.textDocument.uri;
-
-    if (DocumentStore.supports_build_system) {
-        if (DocumentStore.isBuildFile(uri)) {
-            server.document_store.invalidateBuildFile(uri);
-        } else if (DocumentStore.isBuildZonFile(uri)) {
-            if (server.document_store.getBuildFile(uri[0 .. uri.len - 4])) |bf| server.document_store.invalidateBuildFile(bf.flat_uri);
-        }
-    }
-
-    if (server.autofixWorkaround() == .on_save) {
-        const handle = server.document_store.getHandle(uri) orelse return;
-        var text_edits = try server.autofix(arena, handle);
-
-        var workspace_edit: types.WorkspaceEdit = .{ .changes = .{} };
-        try workspace_edit.changes.?.map.putNoClobber(arena, uri, try text_edits.toOwnedSlice(arena));
-
-        const json_message = try jsonrpc.sendToClientRequest(
-            server,
-            .{ .string = request_ids.apply_edit },
-            "workspace/applyEdit",
-            types.workspace.apply_workspace_edit.Params{
-                .label = "autofix",
-                .edit = workspace_edit,
-            },
-        );
-        server.allocator.free(json_message);
-    }
-
-    if (BuildOnSaveSupport.isSupportedComptime()) {
-        for (server.workspaces.items) |*workspace| {
-            workspace.sendManualWatchUpdate();
-        }
-    }
-}
-
-fn closeDocumentHandler(server: *Server, _: std.mem.Allocator, notification: types.TextDocument.DidCloseParams) error{Canceled}!void {
-    // server.document_store.closeLspSyncedDocument(notification.textDocument.uri);
-
-    const handle = server.document_store.getHandle(notification.textDocument.uri) orelse return;
-    _ = handle.setLspSynced(false);
-
-    if (server.client_capabilities.supports_publish_diagnostics) {
-        server.diagnostics_collection.clearSingleDocumentDiagnostics(notification.textDocument.uri);
-        server.diagnostics_collection.publishDiagnostics() catch |err| switch (err) {
-            error.Canceled => return error.Canceled,
-            else => log.err("failed to publish diagnostics: {}", .{err}),
-        };
-    }
-}
-
-fn willSaveWaitUntilHandler(server: *Server, arena: std.mem.Allocator, request: types.TextDocument.WillSaveParams) Error!?[]types.TextEdit {
-    if (server.autofixWorkaround() != .will_save_wait_until) return null;
-
-    switch (request.reason) {
-        .Manual => {},
-        .AfterDelay,
-        .FocusOut,
-        => return null,
-        _ => return null,
-    }
-
-    const handle = server.document_store.getHandle(request.textDocument.uri) orelse return null;
-
-    var text_edits = try server.autofix(arena, handle);
-
-    return try text_edits.toOwnedSlice(arena);
 }
 
 const SupportedRequests = union(enum) {
@@ -979,9 +498,9 @@ pub fn sendRequestSync(server: *Server, arena: std.mem.Allocator, comptime metho
     if (!@hasField(Params, method)) return null;
 
     return switch (@field(Params, method)) {
-        .initialize => try server.initializeHandler(arena, params),
-        .shutdown => try server.shutdownHandler(arena, params),
-        .@"textDocument/willSaveWaitUntil" => try server.willSaveWaitUntilHandler(arena, params),
+        .initialize => try lifecycle.initializeHandler(server, arena, params),
+        .shutdown => try lifecycle.shutdownHandler(server, arena, params),
+        .@"textDocument/willSaveWaitUntil" => try documents.willSaveWaitUntilHandler(server, arena, params),
         .@"textDocument/semanticTokens/full" => try handlers.semanticTokensFullHandler(server, arena, params),
         .@"textDocument/semanticTokens/range" => try handlers.semanticTokensRangeHandler(server, arena, params),
         .@"textDocument/inlayHint" => try handlers.inlayHintHandler(server, arena, params),
@@ -1015,15 +534,15 @@ pub fn sendNotificationSync(server: *Server, arena: std.mem.Allocator, comptime 
     if (!@hasField(Params, method)) return;
 
     return switch (@field(Params, method)) {
-        .initialized => try server.initializedHandler(arena, params),
-        .exit => try server.exitHandler(arena, params),
-        .@"textDocument/didOpen" => try server.openDocumentHandler(arena, params),
-        .@"textDocument/didChange" => try server.changeDocumentHandler(arena, params),
-        .@"textDocument/didSave" => try server.saveDocumentHandler(arena, params),
-        .@"textDocument/didClose" => try server.closeDocumentHandler(arena, params),
-        .@"workspace/didChangeWatchedFiles" => try server.didChangeWatchedFilesHandler(arena, params),
-        .@"workspace/didChangeWorkspaceFolders" => try server.didChangeWorkspaceFoldersHandler(arena, params),
-        .@"workspace/didChangeConfiguration" => try server.didChangeConfigurationHandler(arena, params),
+        .initialized => try lifecycle.initializedHandler(server, arena, params),
+        .exit => try lifecycle.exitHandler(server, arena, params),
+        .@"textDocument/didOpen" => try documents.openDocumentHandler(server, arena, params),
+        .@"textDocument/didChange" => try documents.changeDocumentHandler(server, arena, params),
+        .@"textDocument/didSave" => try documents.saveDocumentHandler(server, arena, params),
+        .@"textDocument/didClose" => try documents.closeDocumentHandler(server, arena, params),
+        .@"workspace/didChangeWatchedFiles" => try lifecycle.didChangeWatchedFilesHandler(server, arena, params),
+        .@"workspace/didChangeWorkspaceFolders" => try lifecycle.didChangeWorkspaceFoldersHandler(server, arena, params),
+        .@"workspace/didChangeConfiguration" => try lifecycle.didChangeConfigurationHandler(server, arena, params),
         .other => {},
     };
 }
@@ -1168,7 +687,7 @@ fn handleResponse(server: *Server, response: lsp.JsonRPCMessage.Response) Error!
     };
 
     if (std.mem.eql(u8, id, request_ids.configuration)) {
-        try server.handleConfiguration(result orelse .null);
+        try lifecycle.handleConfiguration(server, result orelse .null);
     } else if (std.mem.eql(u8, id, request_ids.semantic_tokens_refresh) or
         std.mem.eql(u8, id, request_ids.inlay_hints_refresh) or
         std.mem.eql(u8, id, request_ids.apply_edit) or
