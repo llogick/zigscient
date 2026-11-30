@@ -128,7 +128,7 @@ pub const Manager = struct {
                 .failure => |payload| {
                     const message = try payload.toMessage(settman.allocator) orelse break :blk;
                     defer settman.allocator.free(message);
-                    server.showMessage(.Error, "Failed to load configuration options:\n{s}", .{message});
+                    jsonrpc.showMessage(server, .Error, "Failed to load configuration options:\n{s}", .{message});
                 },
                 .not_found => {},
             }
@@ -141,7 +141,7 @@ pub const Manager = struct {
             }
 
             const cache_dir_path = try known_folders.getPath(settman.io, settman.allocator, settman.environ_map, .cache) orelse {
-                server.showMessage(.Error, "Failed to resolve global cache directory", .{});
+                jsonrpc.showMessage(server, .Error, "Failed to resolve global cache directory", .{});
                 break :blk;
             };
             defer settman.allocator.free(cache_dir_path);
@@ -765,6 +765,7 @@ pub fn loadFromSystem(io: std.Io, allocator: std.mem.Allocator, environ_map: *co
     return .not_found;
 }
 const Server = @import("Server.zig");
+const jsonrpc = @import("transport.zig");
 const DocumentStore = @import("DocumentStore.zig");
 const build_options = @import("build_options");
 const build_runner_shared = @import("build_runner/shared.zig");
@@ -775,7 +776,7 @@ pub fn resolveConfiguration(server: *Server) error{ Canceled, OutOfMemory }!void
     defer result.deinit(server.allocator);
 
     for (result.messages) |msg| {
-        server.showMessage(.Error, "{s}", .{msg});
+        jsonrpc.showMessage(server, .Error, "{s}", .{msg});
     }
 
     inline for (comptime std.meta.fieldNames(Settings)) |field_name| {
@@ -855,9 +856,9 @@ pub fn resolveConfiguration(server: *Server) error{ Canceled, OutOfMemory }!void
 
         // TODO there should a way to suppress this message
         if (server.config_manager.zig_info == null) {
-            server.showMessage(.Warning, "zig executable could not be found", .{});
+            jsonrpc.showMessage(server, .Warning, "zig executable could not be found", .{});
         } else if (server.config_manager.zig_lib_dir == null) {
-            server.showMessage(.Warning, "zig standard library directory could not be resolved", .{});
+            jsonrpc.showMessage(server, .Warning, "zig standard library directory could not be resolved", .{});
         }
     }
 
@@ -867,7 +868,8 @@ pub fn resolveConfiguration(server: *Server) error{ Canceled, OutOfMemory }!void
         switch (server.config_manager.bss_check) {
             .pending, .success => break :check,
             .failure_self_exe_path_null => {
-                server.showMessage(
+                jsonrpc.showMessage(
+                    server,
                     .Warning,
                     "Zigscient: Build System: Could not determine path to self; Build System support unavailable.",
                     .{},
@@ -876,7 +878,8 @@ pub fn resolveConfiguration(server: *Server) error{ Canceled, OutOfMemory }!void
             .failure_unsupported_zig_version => {
                 const zig_version = server.config_manager.zig_info.?.version;
 
-                server.showMessage(
+                jsonrpc.showMessage(
+                    server,
                     .Warning,
                     "Zigscient: Build System: Unsupported Zig version: `{f}` . Minimum supported Zig version {q} .",
                     .{ zig_version, build_options.minimum_runtime_zig_version_string },

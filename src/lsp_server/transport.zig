@@ -1,0 +1,132 @@
+//! Writing JSON-RPC messages to the client, plus `window/showMessage`.
+
+const std = @import("std");
+
+const lsp_server = @import("lsp-server");
+const lsp = lsp_server.lsp;
+const types = lsp.types;
+const Server = @import("Server.zig");
+const tracy = @import("tracy");
+
+const log = std.log.scoped(.ls_server);
+
+pub fn sendToClientResponse(server: *Server, id: lsp.JsonRPCMessage.ID, result: anytype) error{ Canceled, OutOfMemory }![]u8 {
+    const tracy_zone = tracy.traceNamed(@src(), "sendToClientResponse(" ++ @typeName(@TypeOf(result)) ++ ")");
+    defer tracy_zone.end();
+
+    // TODO validate result type is a possible response
+    // TODO validate response is from a client to server request
+    // TODO validate result type
+
+    const response: lsp.TypedJsonRPCResponse(@TypeOf(result)) = .{
+        .id = id,
+        .result_or_error = .{ .result = result },
+    };
+    return try sendToClientInternal(server.io, server.allocator, server.transport, response);
+}
+
+pub fn sendToClientRequest(server: *Server, id: lsp.JsonRPCMessage.ID, method: []const u8, params: anytype) error{ Canceled, OutOfMemory }![]u8 {
+    const tracy_zone = tracy.traceNamed(@src(), "sendToClientRequest(" ++ @typeName(@TypeOf(params)) ++ ")");
+    defer tracy_zone.end();
+
+    // TODO validate method is a request
+    // TODO validate method is server to client
+    // TODO validate params type
+
+    const request: lsp.TypedJsonRPCRequest(@TypeOf(params)) = .{
+        .id = id,
+        .method = method,
+        .params = params,
+    };
+    return try sendToClientInternal(server.io, server.allocator, server.transport, request);
+}
+
+pub fn sendToClientNotification(server: *Server, method: []const u8, params: anytype) error{ Canceled, OutOfMemory }![]u8 {
+    const tracy_zone = tracy.traceNamed(@src(), "sendToClientNotification(" ++ @typeName(@TypeOf(params)) ++ ")");
+    defer tracy_zone.end();
+
+    // TODO validate method is a notification
+    // TODO validate method is server to client
+    // TODO validate params type
+
+    const notification: lsp.TypedJsonRPCNotification(@TypeOf(params)) = .{
+        .method = method,
+        .params = params,
+    };
+    return try sendToClientInternal(server.io, server.allocator, server.transport, notification);
+}
+
+pub fn sendToClientResponseError(server: *Server, id: lsp.JsonRPCMessage.ID, err: lsp.JsonRPCMessage.Response.Error) error{ Canceled, OutOfMemory }![]u8 {
+    const tracy_zone = tracy.trace(@src());
+    defer tracy_zone.end();
+
+    const response: lsp.JsonRPCMessage = .{
+        .response = .{ .id = id, .result_or_error = .{ .@"error" = err } },
+    };
+
+    return try sendToClientInternal(server.io, server.allocator, server.transport, response);
+}
+
+fn sendToClientInternal(io: std.Io, allocator: std.mem.Allocator, transport: ?*lsp.Transport, message: anytype) error{ Canceled, OutOfMemory }![]u8 {
+    const message_stringified = try std.json.Stringify.valueAlloc(allocator, message, .{
+        .emit_null_optional_fields = false,
+    });
+    errdefer allocator.free(message_stringified);
+
+    if (transport) |t| {
+        const tracy_zone = tracy.traceNamed(@src(), "Transport.writeJsonMessage");
+        defer tracy_zone.end();
+
+        t.writeJsonMessage(io, message_stringified) catch |err| switch (err) {
+            error.Canceled => return error.Canceled,
+            else => log.err("failed to write message: {}", .{err}),
+        };
+    }
+
+    return message_stringified;
+}
+
+/// Send a `window/showMessage` notification to the client that will display a message in the user interface.
+pub fn showMessage(
+    server: *Server,
+    message_type: types.window.MessageType,
+    comptime fmt: []const u8,
+    args: anytype,
+) void {
+    var message = std.fmt.allocPrint(server.allocator, fmt, args) catch return;
+    defer server.allocator.free(message);
+    switch (message_type) {
+        .Error => log.err("{s}", .{message}),
+        .Warning => log.warn("{s}", .{message}),
+        .Info => log.info("{s}", .{message}),
+        .Log, .Debug => log.debug("{s}", .{message}),
+        _ => log.debug("{s}", .{message}),
+    }
+    switch (server.status) {
+        .uninitialized => {
+            server.pending_show_messages.ensureUnusedCapacity(server.allocator, 1) catch return;
+            server.pending_show_messages.appendAssumeCapacity(.{
+                .type = message_type,
+                .message = message,
+            });
+            // Ownership moved into `pending_show_messages`; clear so the defer above does not free it.
+            message = "";
+            return;
+        },
+        .initializing,
+        .initialized,
+        => {},
+        .shutdown,
+        .exiting_success,
+        .exiting_failure,
+        => return,
+    }
+    if (sendToClientNotification(server, "window/showMessage", types.window.ShowMessageParams{
+        .type = message_type,
+        .message = message,
+    })) |json_message| {
+        server.allocator.free(json_message);
+    } else |err| {
+        log.warn("failed to show message: {}", .{err});
+    }
+}

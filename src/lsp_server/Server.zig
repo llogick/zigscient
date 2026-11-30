@@ -7,36 +7,27 @@ const Server = @This();
 
 const std = @import("std");
 const zig_builtin = @import("builtin");
-const build_options = @import("build_options");
 
 const lsp_server = @import("lsp-server");
 
 const lsp = lsp_server.lsp;
 const types = lsp.types;
+const capabilities = lsp_server.capabilities;
 const Settings = lsp_server.Settings;
 const settings_handler = lsp_server.settings_handler;
 const DocumentStore = lsp_server.DocumentStore;
 const Analyser = @import("analysis.zig");
 const offsets = lsp_server.offsets;
 const tracy = @import("tracy");
-const diff = lsp_server.diff;
 const uri_util = lsp_server.uri_util;
 const InternPool = lsp_server.analyser.InternPool;
 const DiagnosticsCollection = lsp_server.DiagnosticsCollection;
 const build_runner_shared = @import("build_runner/shared.zig");
 const request_ids = @import("request_ids.zig");
+const handlers = @import("handlers.zig");
+const jsonrpc = @import("transport.zig");
 
-const signature_help = lsp_server.signature_help;
-const references = lsp_server.references;
-const semantic_tokens = lsp_server.semantic_tokens;
-const inlay_hints = lsp_server.inlay_hints;
 const code_actions = lsp_server.code_actions;
-const folding_range = lsp_server.folding_range;
-const document_symbol = lsp_server.document_symbol;
-const completions = lsp_server.completions;
-const goto = lsp_server.goto;
-const hover_handler = lsp_server.hover;
-const selection_range = lsp_server.selection_range;
 const diagnostics_gen = lsp_server.diagnostics;
 
 const BuildOnSaveSupport = build_runner_shared.BuildOnSaveSupport;
@@ -60,46 +51,11 @@ wait_group: std.Io.Group = .init,
 ip: InternPool = undefined,
 /// Stores messages that should be displayed with `window/showMessage` once the server has been initialized.
 pending_show_messages: std.ArrayList(types.window.ShowMessageParams) = .empty,
-client_capabilities: ClientCapabilities = .{},
+client_capabilities: capabilities.ClientCapabilities = .{},
 diagnostics_collection: DiagnosticsCollection,
 workspaces: std.ArrayList(Workspace) = .empty,
 
 // Code was based off of https://github.com/andersfr/zig-lsp/blob/master/server.zig
-
-const ClientCapabilities = struct {
-    supports_snippets: bool = false,
-    supports_apply_edits: bool = false,
-    supports_will_save_wait_until: bool = false,
-    supports_publish_diagnostics: bool = false,
-    supports_code_action_fixall: bool = false,
-    supports_semantic_tokens_overlapping: bool = false,
-    hover_supports_md: bool = false,
-    signature_help_supports_md: bool = false,
-    completion_doc_supports_md: bool = false,
-    supports_completion_insert_replace_support: bool = false,
-    /// deprecated can be marked through the `CompletionItem.deprecated` field
-    supports_completion_deprecated_old: bool = false,
-    /// deprecated can be marked through the `CompletionItem.tags` field
-    supports_completion_deprecated_tag: bool = false,
-    label_details_support: bool = false,
-    /// The client supports `workspace/configuration` requests.
-    supports_configuration: bool = false,
-    /// The client supports dynamically registering for the `workspace/didChangeConfiguration` notification.
-    supports_workspace_did_change_configuration_dynamic_registration: bool = false,
-    /// The client supports dynamically registering for the `workspace/didChangeWatchedFiles` notification.
-    supports_workspace_did_change_watched_files: bool = false,
-    supports_textDocument_definition_linkSupport: bool = false,
-    /// The detail entries for big structs such as std.zig.CrossTarget were
-    /// bricking the preview window in Sublime Text.
-    /// https://github.com/zigtools/zls/pull/261
-    max_detail_length: u32 = 1024 * 1024,
-    client_name: ?[]const u8 = null,
-
-    fn deinit(self: *ClientCapabilities, allocator: std.mem.Allocator) void {
-        if (self.client_name) |name| allocator.free(name);
-        self.* = undefined;
-    }
-};
 
 pub const Error = error{
     ParseError,
@@ -151,127 +107,6 @@ pub const Status = enum {
     /// the server is received a `exit` notification but has not been shutdown
     exiting_failure,
 };
-
-fn sendToClientResponse(server: *Server, id: lsp.JsonRPCMessage.ID, result: anytype) error{ Canceled, OutOfMemory }![]u8 {
-    const tracy_zone = tracy.traceNamed(@src(), "sendToClientResponse(" ++ @typeName(@TypeOf(result)) ++ ")");
-    defer tracy_zone.end();
-
-    // TODO validate result type is a possible response
-    // TODO validate response is from a client to server request
-    // TODO validate result type
-
-    const response: lsp.TypedJsonRPCResponse(@TypeOf(result)) = .{
-        .id = id,
-        .result_or_error = .{ .result = result },
-    };
-    return try sendToClientInternal(server.io, server.allocator, server.transport, response);
-}
-
-fn sendToClientRequest(server: *Server, id: lsp.JsonRPCMessage.ID, method: []const u8, params: anytype) error{ Canceled, OutOfMemory }![]u8 {
-    const tracy_zone = tracy.traceNamed(@src(), "sendToClientRequest(" ++ @typeName(@TypeOf(params)) ++ ")");
-    defer tracy_zone.end();
-
-    // TODO validate method is a request
-    // TODO validate method is server to client
-    // TODO validate params type
-
-    const request: lsp.TypedJsonRPCRequest(@TypeOf(params)) = .{
-        .id = id,
-        .method = method,
-        .params = params,
-    };
-    return try sendToClientInternal(server.io, server.allocator, server.transport, request);
-}
-
-fn sendToClientNotification(server: *Server, method: []const u8, params: anytype) error{ Canceled, OutOfMemory }![]u8 {
-    const tracy_zone = tracy.traceNamed(@src(), "sendToClientNotification(" ++ @typeName(@TypeOf(params)) ++ ")");
-    defer tracy_zone.end();
-
-    // TODO validate method is a notification
-    // TODO validate method is server to client
-    // TODO validate params type
-
-    const notification: lsp.TypedJsonRPCNotification(@TypeOf(params)) = .{
-        .method = method,
-        .params = params,
-    };
-    return try sendToClientInternal(server.io, server.allocator, server.transport, notification);
-}
-
-fn sendToClientResponseError(server: *Server, id: lsp.JsonRPCMessage.ID, err: lsp.JsonRPCMessage.Response.Error) error{ Canceled, OutOfMemory }![]u8 {
-    const tracy_zone = tracy.trace(@src());
-    defer tracy_zone.end();
-
-    const response: lsp.JsonRPCMessage = .{
-        .response = .{ .id = id, .result_or_error = .{ .@"error" = err } },
-    };
-
-    return try sendToClientInternal(server.io, server.allocator, server.transport, response);
-}
-
-fn sendToClientInternal(io: std.Io, allocator: std.mem.Allocator, transport: ?*lsp.Transport, message: anytype) error{ Canceled, OutOfMemory }![]u8 {
-    const message_stringified = try std.json.Stringify.valueAlloc(allocator, message, .{
-        .emit_null_optional_fields = false,
-    });
-    errdefer allocator.free(message_stringified);
-
-    if (transport) |t| {
-        const tracy_zone = tracy.traceNamed(@src(), "Transport.writeJsonMessage");
-        defer tracy_zone.end();
-
-        t.writeJsonMessage(io, message_stringified) catch |err| switch (err) {
-            error.Canceled => return error.Canceled,
-            else => log.err("failed to write message: {}", .{err}),
-        };
-    }
-
-    return message_stringified;
-}
-
-/// Send a `window/showMessage` notification to the client that will display a message in the user interface.
-pub fn showMessage(
-    server: *Server,
-    message_type: types.window.MessageType,
-    comptime fmt: []const u8,
-    args: anytype,
-) void {
-    var message = std.fmt.allocPrint(server.allocator, fmt, args) catch return;
-    defer server.allocator.free(message);
-    switch (message_type) {
-        .Error => log.err("{s}", .{message}),
-        .Warning => log.warn("{s}", .{message}),
-        .Info => log.info("{s}", .{message}),
-        .Log, .Debug => log.debug("{s}", .{message}),
-        _ => log.debug("{s}", .{message}),
-    }
-    switch (server.status) {
-        .uninitialized => {
-            server.pending_show_messages.ensureUnusedCapacity(server.allocator, 1) catch return;
-            server.pending_show_messages.appendAssumeCapacity(.{
-                .type = message_type,
-                .message = message,
-            });
-            // Ownership moved into `pending_show_messages`; clear so the defer above does not free it.
-            message = "";
-            return;
-        },
-        .initializing,
-        .initialized,
-        => {},
-        .shutdown,
-        .exiting_success,
-        .exiting_failure,
-        => return,
-    }
-    if (server.sendToClientNotification("window/showMessage", types.window.ShowMessageParams{
-        .type = message_type,
-        .message = message,
-    })) |json_message| {
-        server.allocator.free(json_message);
-    } else |err| {
-        log.warn("failed to show message: {}", .{err});
-    }
-}
 
 pub fn initAnalyser(server: *Server, arena: std.mem.Allocator, handle: ?*DocumentStore.Handle) Analyser {
     return .init(
@@ -438,141 +273,15 @@ fn initializeHandler(server: *Server, arena: std.mem.Allocator, request: types.I
     const old_cancel_protect = server.io.swapCancelProtection(.blocked);
     defer _ = server.io.swapCancelProtection(old_cancel_protect);
 
-    var support_full_semantic_tokens = true;
-
-    if (request.clientInfo) |clientInfo| {
-        log.info("Client init: Name: {s} ({s})", .{ clientInfo.name, clientInfo.version orelse "unknown version" });
-        server.client_capabilities.client_name = try server.allocator.dupe(u8, clientInfo.name);
-
-        if (std.mem.startsWith(u8, clientInfo.name, "Visual Studio Code") or
-            std.mem.startsWith(u8, clientInfo.name, "VSCodium") or
-            std.mem.startsWith(u8, clientInfo.name, "Code - OSS"))
-        {
-            // VS Code doesn't really utilize `textDocument/semanticTokens/range`.
-            // This will cause some visual artifacts when scrolling through the
-            // document quickly but will considerably improve performance
-            // especially on large files.
-            support_full_semantic_tokens = false;
-        } else if (std.mem.eql(u8, clientInfo.name, "Sublime Text LSP")) {
-            server.client_capabilities.max_detail_length = 256;
-        } else if (std.mem.startsWith(u8, clientInfo.name, "emacs")) {
-            // Assumes that `emacs` means `emacs-lsp/lsp-mode`. Eglot uses `Eglot`.
-        }
+    const parsed = try capabilities.parse(server.allocator, request, server.offset_encoding);
+    server.client_capabilities = parsed.client;
+    server.offset_encoding = parsed.offset_encoding;
+    server.diagnostics_collection.offset_encoding = parsed.offset_encoding;
+    if (parsed.work_done_progress) |work_done_progress| {
+        server.document_store.lsp_capabilities.supports_work_done_progress = work_done_progress;
     }
-
-    if (request.capabilities.general) |general| {
-        if (general.positionEncodings) |position_encodings| {
-            log.debug("Client init: Proposed `PositionEncodingKinds`: {any}", .{position_encodings});
-            server.offset_encoding = outer: for (position_encodings) |encoding| {
-                switch (encoding) {
-                    .@"utf-8" => break :outer .@"utf-8",
-                    .@"utf-16" => break :outer .@"utf-16",
-                    .@"utf-32" => break :outer .@"utf-32",
-                    .custom_value => {},
-                }
-            } else server.offset_encoding;
-        }
-    }
-    server.diagnostics_collection.offset_encoding = server.offset_encoding;
-    log.debug("Client init: Selected `PositionEncodingKind`:  '{t}'", .{server.offset_encoding});
-
-    if (request.capabilities.textDocument) |textDocument| {
-        server.client_capabilities.supports_publish_diagnostics = textDocument.publishDiagnostics != null;
-        if (textDocument.hover) |hover| {
-            if (hover.contentFormat) |content_format| {
-                for (content_format) |format| {
-                    if (format == .plaintext) {
-                        break;
-                    }
-                    if (format == .markdown) {
-                        server.client_capabilities.hover_supports_md = true;
-                        break;
-                    }
-                }
-            }
-        }
-        if (textDocument.completion) |completion| {
-            if (completion.completionItem) |completionItem| {
-                server.client_capabilities.label_details_support = completionItem.labelDetailsSupport orelse false;
-                server.client_capabilities.supports_snippets = completionItem.snippetSupport orelse false;
-                server.client_capabilities.supports_completion_deprecated_old = completionItem.deprecatedSupport orelse false;
-                server.client_capabilities.supports_completion_insert_replace_support = completionItem.insertReplaceSupport orelse false;
-                if (completionItem.tagSupport) |tagSupport| {
-                    for (tagSupport.valueSet) |tag| {
-                        switch (tag) {
-                            .Deprecated => {
-                                server.client_capabilities.supports_completion_deprecated_tag = true;
-                                break;
-                            },
-                            _ => {},
-                        }
-                    }
-                }
-                if (completionItem.documentationFormat) |documentation_format| {
-                    for (documentation_format) |format| {
-                        if (format == .plaintext) {
-                            break;
-                        }
-                        if (format == .markdown) {
-                            server.client_capabilities.completion_doc_supports_md = true;
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-        if (textDocument.synchronization) |synchronization| {
-            server.client_capabilities.supports_will_save_wait_until = synchronization.willSaveWaitUntil orelse false;
-        }
-        if (textDocument.definition) |definition| {
-            server.client_capabilities.supports_textDocument_definition_linkSupport = definition.linkSupport orelse false;
-        }
-        if (textDocument.signatureHelp) |signature_help_capabilities| {
-            if (signature_help_capabilities.signatureInformation) |signature_information| {
-                if (signature_information.documentationFormat) |content_format| {
-                    for (content_format) |format| {
-                        if (format == .plaintext) {
-                            break;
-                        }
-                        if (format == .markdown) {
-                            server.client_capabilities.signature_help_supports_md = true;
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-        if (textDocument.semanticTokens) |semanticTokens| {
-            server.client_capabilities.supports_semantic_tokens_overlapping = semanticTokens.overlappingTokenSupport orelse false;
-        }
-    }
-
-    if (request.capabilities.window) |window| {
-        if (window.workDoneProgress) |wdp| {
-            server.document_store.lsp_capabilities.supports_work_done_progress = wdp;
-        }
-    }
-
-    if (request.capabilities.workspace) |workspace| {
-        server.client_capabilities.supports_apply_edits = workspace.applyEdit orelse false;
-        server.client_capabilities.supports_configuration = workspace.configuration orelse false;
-        if (workspace.didChangeConfiguration) |did_change| {
-            if (did_change.dynamicRegistration orelse false) {
-                server.client_capabilities.supports_workspace_did_change_configuration_dynamic_registration = true;
-            }
-        }
-        if (workspace.didChangeWatchedFiles) |did_change| {
-            if (did_change.dynamicRegistration orelse false) {
-                server.client_capabilities.supports_workspace_did_change_watched_files = true;
-            }
-        }
-        if (workspace.semanticTokens) |workspace_semantic_tokens| {
-            server.document_store.lsp_capabilities.supports_semantic_tokens_refresh = workspace_semantic_tokens.refreshSupport orelse false;
-        }
-        if (workspace.inlayHint) |inlay_hint| {
-            server.document_store.lsp_capabilities.supports_inlay_hints_refresh = inlay_hint.refreshSupport orelse false;
-        }
-    }
+    server.document_store.lsp_capabilities.supports_semantic_tokens_refresh = parsed.semantic_tokens_refresh;
+    server.document_store.lsp_capabilities.supports_inlay_hints_refresh = parsed.inlay_hints_refresh;
 
     if (request.workspaceFolders) |workspace_folders| {
         for (workspace_folders) |folder| {
@@ -584,7 +293,7 @@ fn initializeHandler(server: *Server, arena: std.mem.Allocator, request: types.I
 
     {
         for (server.pending_show_messages.items) |params| {
-            if (server.sendToClientNotification("window/showMessage", params)) |json_message| {
+            if (jsonrpc.sendToClientNotification(server, "window/showMessage", params)) |json_message| {
                 server.allocator.free(json_message);
             } else |err| {
                 log.warn("failed to show message: {}", .{err});
@@ -609,71 +318,7 @@ fn initializeHandler(server: *Server, arena: std.mem.Allocator, request: types.I
         }
     }
 
-    return .{
-        .serverInfo = .{
-            .name = "zigscient",
-            .version = build_options.version_string,
-        },
-        .capabilities = .{
-            .positionEncoding = switch (server.offset_encoding) {
-                .@"utf-8" => .@"utf-8",
-                .@"utf-16" => .@"utf-16",
-                .@"utf-32" => .@"utf-32",
-            },
-            .signatureHelpProvider = .{
-                .triggerCharacters = &.{"("},
-                .retriggerCharacters = &.{","},
-            },
-            .textDocumentSync = .{
-                .text_document_sync_options = .{
-                    .openClose = true,
-                    .change = .Incremental,
-                    .save = .{ .bool = true },
-                    .willSaveWaitUntil = true,
-                },
-            },
-            .renameProvider = .{
-                .rename_options = .{ .prepareProvider = true },
-            },
-            .completionProvider = .{
-                .resolveProvider = false,
-                .triggerCharacters = &.{ ".", ":", "@", "]", "\"", "/" },
-                .completionItem = .{ .labelDetailsSupport = true },
-            },
-            .documentHighlightProvider = .{ .bool = true },
-            .hoverProvider = .{ .bool = true },
-            .codeActionProvider = .{ .code_action_options = .{ .codeActionKinds = code_actions.supported_code_actions } },
-            .declarationProvider = .{ .bool = true },
-            .definitionProvider = .{ .bool = true },
-            .typeDefinitionProvider = .{ .bool = true },
-            .implementationProvider = .{ .bool = false },
-            .referencesProvider = .{ .bool = true },
-            .documentSymbolProvider = .{ .bool = true },
-            .colorProvider = .{ .bool = false },
-            .documentFormattingProvider = .{ .bool = true },
-            .documentRangeFormattingProvider = .{ .bool = false },
-            .foldingRangeProvider = .{ .bool = true },
-            .selectionRangeProvider = .{ .bool = true },
-            .workspaceSymbolProvider = .{ .bool = false },
-            .workspace = .{
-                .workspaceFolders = .{
-                    .supported = true,
-                    .changeNotifications = .{ .bool = true },
-                },
-            },
-            .semanticTokensProvider = .{
-                .semantic_tokens_options = .{
-                    .full = .{ .bool = support_full_semantic_tokens },
-                    .range = .{ .bool = true },
-                    .legend = .{
-                        .tokenTypes = std.meta.fieldNames(semantic_tokens.TokenType),
-                        .tokenModifiers = std.meta.fieldNames(semantic_tokens.TokenModifiers),
-                    },
-                },
-            },
-            .inlayHintProvider = .{ .bool = true },
-        },
-    };
+    return capabilities.initializeResult(server.offset_encoding, parsed.support_full_semantic_tokens);
 }
 
 fn initializedHandler(server: *Server, arena: std.mem.Allocator, notification: types.InitializedParams) Error!void {
@@ -735,7 +380,8 @@ fn registerCapability(server: *Server, method: []const u8, registersOptions: ?ty
 
     log.debug("Dynamically registering method '{s}'", .{method});
 
-    const json_message = try server.sendToClientRequest(
+    const json_message = try jsonrpc.sendToClientRequest(
+        server,
         .{ .string = id },
         "client/registerCapability",
         types.Registration.Params{ .registrations = &.{
@@ -758,7 +404,8 @@ fn requestConfiguration(server: *Server) Error!void {
         },
     };
 
-    const json_message = try server.sendToClientRequest(
+    const json_message = try jsonrpc.sendToClientRequest(
+        server,
         .{ .string = request_ids.configuration },
         "workspace/configuration",
         types.workspace.configuration.Params{
@@ -1039,7 +686,8 @@ fn changeDocumentHandler(server: *Server, _: std.mem.Allocator, notification: ty
 /// `textDocument/didOpen` for its open buffers.
 fn failFastOnDesync(server: *Server, method: []const u8, uri: []const u8, err: anyerror) noreturn {
     log.err("failed to apply '{s}' for '{s}': {}; document is out of sync with the client, exiting", .{ method, uri, err });
-    server.showMessage(
+    jsonrpc.showMessage(
+        server,
         .Error,
         "Zigscient lost sync with the editor buffer and must restart. If the language server does not restart automatically, reload the window.",
         .{},
@@ -1065,7 +713,8 @@ fn saveDocumentHandler(server: *Server, arena: std.mem.Allocator, notification: 
         var workspace_edit: types.WorkspaceEdit = .{ .changes = .{} };
         try workspace_edit.changes.?.map.putNoClobber(arena, uri, try text_edits.toOwnedSlice(arena));
 
-        const json_message = try server.sendToClientRequest(
+        const json_message = try jsonrpc.sendToClientRequest(
+            server,
             .{ .string = request_ids.apply_edit },
             "workspace/applyEdit",
             types.workspace.apply_workspace_edit.Params{
@@ -1114,279 +763,6 @@ fn willSaveWaitUntilHandler(server: *Server, arena: std.mem.Allocator, request: 
     var text_edits = try server.autofix(arena, handle);
 
     return try text_edits.toOwnedSlice(arena);
-}
-
-fn semanticTokensFullHandler(server: *Server, arena: std.mem.Allocator, request: types.semantic_tokens.Params) Error!?types.semantic_tokens.Result {
-    if (server.config_manager.config.semantic_tokens == .none) return null;
-
-    const handle = server.document_store.getHandle(request.textDocument.uri) orelse return null;
-
-    // Workaround: The Ast on .zon files is unusable when an error occured on the root expr
-    if (handle.tree.mode == .zon and handle.tree.errors.len > 0) return null;
-
-    var analyser = server.initAnalyser(arena, handle);
-    defer analyser.deinit();
-    // semantic tokens can be quite expensive to compute on large files
-    // and disabling callsite references can help with bringing the cost down.
-    analyser.collect_callsite_references = false;
-
-    return try semantic_tokens.writeSemanticTokens(
-        arena,
-        &analyser,
-        handle,
-        null,
-        server.offset_encoding,
-        server.config_manager.config.semantic_tokens == .partial,
-        server.client_capabilities.supports_semantic_tokens_overlapping,
-    );
-}
-
-fn semanticTokensRangeHandler(server: *Server, arena: std.mem.Allocator, request: types.semantic_tokens.Params.Range) Error!?types.semantic_tokens.Result {
-    if (server.config_manager.config.semantic_tokens == .none) return null;
-
-    const handle = server.document_store.getHandle(request.textDocument.uri) orelse return null;
-
-    // Workaround: The Ast on .zon files is unusable when an error occured on the root expr
-    if (handle.tree.mode == .zon and handle.tree.errors.len > 0) return null;
-
-    const loc = offsets.rangeToLoc(handle.tree.source, request.range, server.offset_encoding);
-
-    var analyser = server.initAnalyser(arena, handle);
-    defer analyser.deinit();
-    // semantic tokens can be quite expensive to compute on large files
-    // and disabling callsite references can help with bringing the cost down.
-    analyser.collect_callsite_references = false;
-
-    return try semantic_tokens.writeSemanticTokens(
-        arena,
-        &analyser,
-        handle,
-        loc,
-        server.offset_encoding,
-        server.config_manager.config.semantic_tokens == .partial,
-        server.client_capabilities.supports_semantic_tokens_overlapping,
-    );
-}
-
-fn completionHandler(server: *Server, arena: std.mem.Allocator, request: types.completion.Params) Error!lsp.ResultType("textDocument/completion") {
-    const handle = server.document_store.getHandle(request.textDocument.uri) orelse return null;
-    if (handle.tree.mode == .zon) return null;
-
-    const source_index = offsets.positionToIndex(handle.tree.source, request.position, server.offset_encoding);
-
-    var analyser = server.initAnalyser(arena, handle);
-    defer analyser.deinit();
-
-    return .{
-        .completion_list = try completions.completionAtIndex(server, &analyser, arena, handle, source_index) orelse return null,
-    };
-}
-
-fn signatureHelpHandler(server: *Server, arena: std.mem.Allocator, request: types.SignatureHelp.Params) Error!?types.SignatureHelp {
-    const handle = server.document_store.getHandle(request.textDocument.uri) orelse return null;
-    if (handle.tree.mode == .zon) return null;
-
-    const source_index = offsets.positionToIndex(handle.tree.source, request.position, server.offset_encoding);
-
-    const markup_kind: types.MarkupKind = if (server.client_capabilities.signature_help_supports_md) .markdown else .plaintext;
-
-    var analyser = server.initAnalyser(arena, handle);
-    defer analyser.deinit();
-
-    const signature_info = (try signature_help.getSignatureInfo(
-        &analyser,
-        arena,
-        handle,
-        source_index,
-        markup_kind,
-    )) orelse return null;
-
-    var signatures = try arena.alloc(types.SignatureHelp.Signature, 1);
-    signatures[0] = signature_info;
-
-    return .{
-        .signatures = signatures,
-        .activeSignature = 0,
-        .activeParameter = signature_info.activeParameter,
-    };
-}
-
-fn gotoDefinitionHandler(
-    server: *Server,
-    arena: std.mem.Allocator,
-    request: types.Definition.Params,
-) Error!?types.Definition.Result {
-    return goto.gotoHandler(server, arena, .definition, request);
-}
-
-fn gotoTypeDefinitionHandler(server: *Server, arena: std.mem.Allocator, request: types.type_definition.Params) Error!?types.Definition.Result {
-    return try goto.gotoHandler(server, arena, .type_definition, .{
-        .textDocument = request.textDocument,
-        .position = request.position,
-        .workDoneToken = request.workDoneToken,
-        .partialResultToken = request.partialResultToken,
-    });
-}
-
-fn gotoImplementationHandler(server: *Server, arena: std.mem.Allocator, request: types.implementation.Params) Error!?types.Definition.Result {
-    return try goto.gotoHandler(server, arena, .definition, .{
-        .textDocument = request.textDocument,
-        .position = request.position,
-        .workDoneToken = request.workDoneToken,
-        .partialResultToken = request.partialResultToken,
-    });
-}
-
-fn gotoDeclarationHandler(server: *Server, arena: std.mem.Allocator, request: types.declaration.Params) Error!?types.Definition.Result {
-    return try goto.gotoHandler(server, arena, .declaration, .{
-        .textDocument = request.textDocument,
-        .position = request.position,
-        .workDoneToken = request.workDoneToken,
-        .partialResultToken = request.partialResultToken,
-    });
-}
-
-fn hoverHandler(server: *Server, arena: std.mem.Allocator, request: types.Hover.Params) Error!?types.Hover {
-    const handle = server.document_store.getHandle(request.textDocument.uri) orelse return null;
-    if (handle.tree.mode == .zon) return null;
-    const source_index = offsets.positionToIndex(handle.tree.source, request.position, server.offset_encoding);
-
-    const markup_kind: types.MarkupKind = if (server.client_capabilities.hover_supports_md) .markdown else .plaintext;
-
-    var analyser = server.initAnalyser(arena, handle);
-    defer analyser.deinit();
-
-    return hover_handler.hover(
-        &server.document_store,
-        &analyser,
-        arena,
-        handle,
-        source_index,
-        markup_kind,
-        server.offset_encoding,
-    );
-}
-
-fn documentSymbolsHandler(server: *Server, arena: std.mem.Allocator, request: types.DocumentSymbol.Params) Error!lsp.ResultType("textDocument/documentSymbol") {
-    const handle = server.document_store.getHandle(request.textDocument.uri) orelse return null;
-    if (handle.tree.mode == .zon) return null;
-    return .{
-        .document_symbols = try document_symbol.getDocumentSymbols(arena, &handle.tree, server.offset_encoding),
-    };
-}
-
-fn formattingHandler(server: *Server, arena: std.mem.Allocator, request: types.document_formatting.Params) Error!?[]types.TextEdit {
-    const handle = server.document_store.getHandle(request.textDocument.uri) orelse return null;
-    if (handle.tree.errors.len != 0) return null;
-
-    const formatted = try handle.tree.renderAlloc(arena);
-
-    if (std.mem.eql(u8, handle.tree.source, formatted)) return null;
-
-    const text_edits = try diff.edits(server.io, arena, handle.tree.source, formatted, server.offset_encoding);
-    return text_edits.items;
-}
-
-fn renameHandler(server: *Server, arena: std.mem.Allocator, request: types.rename.Params) Error!?types.WorkspaceEdit {
-    const response = try references.referencesHandler(server, arena, .{ .rename = request });
-    return if (response) |rep| rep.rename else null;
-}
-
-fn prepareRenameHandler(server: *Server, request: types.prepare_rename.Params) Error!?types.prepare_rename.Result {
-    const handle = server.document_store.getHandle(request.textDocument.uri) orelse return null;
-
-    const source_index = offsets.positionToIndex(handle.tree.source, request.position, server.offset_encoding);
-    const name_loc = offsets.identifierLocFromIndex(&handle.tree, source_index) orelse return null;
-    const name = offsets.locToSlice(handle.tree.source, name_loc);
-    return .{
-        .prepare_rename_placeholder = .{
-            .range = offsets.locToRange(handle.tree.source, name_loc, server.offset_encoding),
-            .placeholder = name,
-        },
-    };
-}
-
-fn referencesHandler(server: *Server, arena: std.mem.Allocator, request: types.reference.Params) Error!?[]types.Location {
-    const response = try references.referencesHandler(server, arena, .{ .references = request });
-    return if (response) |rep| rep.references else null;
-}
-
-fn documentHighlightHandler(server: *Server, arena: std.mem.Allocator, request: types.DocumentHighlight.Params) Error!?[]types.DocumentHighlight {
-    const response = try references.referencesHandler(server, arena, .{ .highlight = request });
-    return if (response) |rep| rep.highlight else null;
-}
-
-fn inlayHintHandler(server: *Server, arena: std.mem.Allocator, request: types.InlayHint.Params) Error!?[]types.InlayHint {
-    const handle = server.document_store.getHandle(request.textDocument.uri) orelse return null;
-    if (handle.tree.mode == .zon) return null;
-
-    // The Language Server Specification does not provide a client capabilities that allows the client to specify the MarkupKind of inlay hints.
-    const hover_kind: types.MarkupKind = if (server.client_capabilities.hover_supports_md) .markdown else .plaintext;
-    const loc = offsets.rangeToLoc(handle.tree.source, request.range, server.offset_encoding);
-
-    var analyser = server.initAnalyser(arena, handle);
-    defer analyser.deinit();
-
-    return try inlay_hints.writeRangeInlayHint(
-        arena,
-        &server.config_manager.config,
-        &analyser,
-        handle,
-        loc,
-        hover_kind,
-        server.offset_encoding,
-    );
-}
-
-fn codeActionHandler(server: *Server, arena: std.mem.Allocator, request: types.CodeAction.Params) Error!lsp.ResultType("textDocument/codeAction") {
-    const handle = server.document_store.getHandle(request.textDocument.uri) orelse return null;
-
-    // as of right now, only ast-check errors may get a code action
-    if (handle.tree.errors.len != 0) return null;
-    if (handle.tree.mode == .zon) return null;
-
-    var error_bundle = try diagnostics_gen.getAstCheckDiagnostics(server, handle);
-    defer error_bundle.deinit(server.allocator);
-
-    var analyser = server.initAnalyser(arena, handle);
-    defer analyser.deinit();
-
-    const only_kinds = if (request.context.only) |kinds| blk: {
-        var set: std.EnumSet(std.meta.Tag(types.CodeAction.Kind)) = .empty;
-        for (kinds) |kind| {
-            set.setPresent(kind, true);
-        }
-        break :blk set;
-    } else null;
-
-    var builder: code_actions.Builder = .{
-        .arena = arena,
-        .analyser = &analyser,
-        .handle = handle,
-        .offset_encoding = server.offset_encoding,
-        .only_kinds = only_kinds,
-    };
-
-    try builder.generateCodeAction(error_bundle);
-    try builder.generateCodeActionsInRange(request.range);
-
-    const result = try arena.alloc(types.CodeAction.Result, builder.actions.items.len);
-    for (builder.actions.items, result) |action, *out| {
-        out.* = .{ .code_action = action };
-    }
-
-    return result;
-}
-
-fn foldingRangeHandler(server: *Server, arena: std.mem.Allocator, request: types.FoldingRange.Params) Error!?[]types.FoldingRange {
-    const handle = server.document_store.getHandle(request.textDocument.uri) orelse return null;
-
-    return try folding_range.generateFoldingRanges(arena, &handle.tree, server.offset_encoding);
-}
-
-fn selectionRangeHandler(server: *Server, arena: std.mem.Allocator, request: types.SelectionRange.Params) Error!?[]types.SelectionRange {
-    const handle = server.document_store.getHandle(request.textDocument.uri) orelse return null;
-    return try selection_range.generateSelectionRanges(arena, handle, request.positions, server.offset_encoding);
 }
 
 const SupportedRequests = union(enum) {
@@ -1606,25 +982,25 @@ pub fn sendRequestSync(server: *Server, arena: std.mem.Allocator, comptime metho
         .initialize => try server.initializeHandler(arena, params),
         .shutdown => try server.shutdownHandler(arena, params),
         .@"textDocument/willSaveWaitUntil" => try server.willSaveWaitUntilHandler(arena, params),
-        .@"textDocument/semanticTokens/full" => try server.semanticTokensFullHandler(arena, params),
-        .@"textDocument/semanticTokens/range" => try server.semanticTokensRangeHandler(arena, params),
-        .@"textDocument/inlayHint" => try server.inlayHintHandler(arena, params),
-        .@"textDocument/completion" => try server.completionHandler(arena, params),
-        .@"textDocument/signatureHelp" => try server.signatureHelpHandler(arena, params),
-        .@"textDocument/definition" => try server.gotoDefinitionHandler(arena, params),
-        .@"textDocument/typeDefinition" => try server.gotoTypeDefinitionHandler(arena, params),
-        .@"textDocument/implementation" => try server.gotoImplementationHandler(arena, params),
-        .@"textDocument/declaration" => try server.gotoDeclarationHandler(arena, params),
-        .@"textDocument/hover" => try server.hoverHandler(arena, params),
-        .@"textDocument/documentSymbol" => try server.documentSymbolsHandler(arena, params),
-        .@"textDocument/formatting" => try server.formattingHandler(arena, params),
-        .@"textDocument/rename" => try server.renameHandler(arena, params),
-        .@"textDocument/prepareRename" => server.prepareRenameHandler(params),
-        .@"textDocument/references" => try server.referencesHandler(arena, params),
-        .@"textDocument/documentHighlight" => try server.documentHighlightHandler(arena, params),
-        .@"textDocument/codeAction" => try server.codeActionHandler(arena, params),
-        .@"textDocument/foldingRange" => try server.foldingRangeHandler(arena, params),
-        .@"textDocument/selectionRange" => try server.selectionRangeHandler(arena, params),
+        .@"textDocument/semanticTokens/full" => try handlers.semanticTokensFullHandler(server, arena, params),
+        .@"textDocument/semanticTokens/range" => try handlers.semanticTokensRangeHandler(server, arena, params),
+        .@"textDocument/inlayHint" => try handlers.inlayHintHandler(server, arena, params),
+        .@"textDocument/completion" => try handlers.completionHandler(server, arena, params),
+        .@"textDocument/signatureHelp" => try handlers.signatureHelpHandler(server, arena, params),
+        .@"textDocument/definition" => try handlers.gotoDefinitionHandler(server, arena, params),
+        .@"textDocument/typeDefinition" => try handlers.gotoTypeDefinitionHandler(server, arena, params),
+        .@"textDocument/implementation" => try handlers.gotoImplementationHandler(server, arena, params),
+        .@"textDocument/declaration" => try handlers.gotoDeclarationHandler(server, arena, params),
+        .@"textDocument/hover" => try handlers.hoverHandler(server, arena, params),
+        .@"textDocument/documentSymbol" => try handlers.documentSymbolsHandler(server, arena, params),
+        .@"textDocument/formatting" => try handlers.formattingHandler(server, arena, params),
+        .@"textDocument/rename" => try handlers.renameHandler(server, arena, params),
+        .@"textDocument/prepareRename" => handlers.prepareRenameHandler(server, params),
+        .@"textDocument/references" => try handlers.referencesHandler(server, arena, params),
+        .@"textDocument/documentHighlight" => try handlers.documentHighlightHandler(server, arena, params),
+        .@"textDocument/codeAction" => try handlers.codeActionHandler(server, arena, params),
+        .@"textDocument/foldingRange" => try handlers.foldingRangeHandler(server, arena, params),
+        .@"textDocument/selectionRange" => try handlers.selectionRangeHandler(server, arena, params),
         .other => return null,
     };
 }
@@ -1660,10 +1036,10 @@ fn processMessage(server: *Server, arena: std.mem.Allocator, message: Message) E
 
     switch (message) {
         .request => |request| switch (request.params) {
-            .other => return try server.sendToClientResponse(request.id, @as(?void, null)),
+            .other => return try jsonrpc.sendToClientResponse(server, request.id, @as(?void, null)),
             inline else => |params, method| {
                 const result = try server.sendRequestSync(arena, @tagName(method), params);
-                return try server.sendToClientResponse(request.id, result);
+                return try jsonrpc.sendToClientResponse(server, request.id, result);
             },
         },
         .notification => |notification| switch (notification.params) {
@@ -1690,7 +1066,7 @@ fn processMessageReportError(server: *Server, arena_state: std.heap.ArenaAllocat
 
         switch (message) {
             .request => |request| {
-                const json_message = server.sendToClientResponseError(request.id, .{
+                const json_message = jsonrpc.sendToClientResponseError(server, request.id, .{
                     .code = @fromBackingInt(@intCast(switch (err) {
                         error.Canceled => unreachable, // checked above
                         error.OutOfMemory => @backingInt(types.ErrorCodes.InternalError),
