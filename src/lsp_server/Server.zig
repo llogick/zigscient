@@ -988,10 +988,17 @@ fn openDocumentHandler(server: *Server, _: std.mem.Allocator, notification: type
             notification.textDocument.text.len,
             std.zig.max_src_size,
         });
+        // Deliberately not fatal: this is deterministic, so restarting would
+        // replay the same `didOpen` and fail again, crash-looping the server.
         return error.InternalError;
     }
 
-    try server.document_store.openLspSyncedDocument(notification.textDocument.uri, notification.textDocument.text);
+    server.document_store.openLspSyncedDocument(notification.textDocument.uri, notification.textDocument.text) catch |err| switch (err) {
+        error.Canceled => return error.Canceled,
+        // The document is left untracked, so every later `didChange` would be
+        // silently dropped; only a restart can resync it.
+        error.OutOfMemory => return failFastOnDesync(server, "textDocument/didOpen", notification.textDocument.uri, err),
+    };
     server.generateDiagnostics(server.document_store.getHandle(notification.textDocument.uri).?);
 }
 
@@ -1007,13 +1014,13 @@ fn changeDocumentHandler(server: *Server, _: std.mem.Allocator, notification: ty
         notification.contentChanges,
         server.offset_encoding,
         &server.diagnostics_collection,
-    ) catch |err| return failFastOnDesync(server, notification.textDocument.uri, err);
+    ) catch |err| return failFastOnDesync(server, "textDocument/didChange", notification.textDocument.uri, err);
 
     handle.handleRootIdComment(&server.document_store, false) catch |err| switch (err) {
         error.Canceled => return error.Canceled,
         // The text was already updated above, so a failure here also leaves the
         // handle inconsistent (`version` and `change_pending` are not updated).
-        error.OutOfMemory => return failFastOnDesync(server, notification.textDocument.uri, err),
+        error.OutOfMemory => return failFastOnDesync(server, "textDocument/didChange", notification.textDocument.uri, err),
     };
 
     handle.version = notification.textDocument.version;
@@ -1023,15 +1030,15 @@ fn changeDocumentHandler(server: *Server, _: std.mem.Allocator, notification: ty
     server.generateDiagnostics(handle);
 }
 
-/// `textDocument/didChange` is the only source of truth for buffer contents,
-/// and LSP has no way to ask the client to resend a buffer. A change that fails
-/// halfway (e.g. `OutOfMemory` in `ZigDoc.applyContentChanges`, which mutates
-/// the text before it can fail) leaves the handle partially updated, so every
-/// later incremental edit would be applied to a base the client has already
-/// moved past. There is no in-process recovery: exit and let the client restart
-/// the server and re-send `textDocument/didOpen`.
-fn failFastOnDesync(server: *Server, uri: []const u8, err: anyerror) noreturn {
-    log.err("failed to apply 'textDocument/didChange' for '{s}': {}; document is out of sync with the client, exiting", .{ uri, err });
+/// The document store is the server's only source of truth for buffer
+/// contents, and LSP has no way to ask the client to resend a buffer. Failing
+/// to open a handle leaves it untracked (later `didChange`s are silently
+/// dropped); failing to update one leaves it partially updated (later edits are
+/// applied to a base the client has already moved past). There is no in-process
+/// recovery: exit and let the client restart the server and replay
+/// `textDocument/didOpen` for its open buffers.
+fn failFastOnDesync(server: *Server, method: []const u8, uri: []const u8, err: anyerror) noreturn {
+    log.err("failed to apply '{s}' for '{s}': {}; document is out of sync with the client, exiting", .{ method, uri, err });
     server.showMessage(
         .Error,
         "Zigscient lost sync with the editor buffer and must restart. If the language server does not restart automatically, reload the window.",
