@@ -3,12 +3,12 @@
 
 const std = @import("std");
 
-const lsp_server = @import("lsp-server");
-const lsp = lsp_server.lsp;
+const ls_kit = @import("ls-kit");
+const lsp = ls_kit.lsp;
 const types = lsp.types;
-const offsets = lsp_server.offsets;
-const code_actions = lsp_server.code_actions;
-const semantic_tokens = lsp_server.semantic_tokens;
+const offsets = ls_kit.offsets;
+const code_actions = ls_kit.code_actions;
+const semantic_tokens = ls_kit.semantic_tokens;
 const build_options = @import("build_options");
 
 const log = std.log.scoped(.ls_server);

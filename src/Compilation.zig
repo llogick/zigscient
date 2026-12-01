@@ -278,7 +278,7 @@ emit_llvm_bc: ?[]const u8,
 /// Cwd-relative if `cache_use == .none`. Otherwise, relative to our subdirectory in the cache.
 emit_docs: ?[]const u8,
 
-lsp_comp_build: ?*@import("lsp-server").BldDoc.Build = null,
+lsp_comp_build: ?*@import("ls-kit").BldDoc.Build = null,
 
 const QueuedJobs = struct {
     compiler_rt_lib: bool,
@@ -1605,7 +1605,7 @@ pub const CreateOptions = struct {
 
     environ_map: *const std.process.Environ.Map,
 
-    lsp_document_store: ?*@import("lsp-server").DocumentStore = null,
+    lsp_document_store: ?*@import("ls-kit").DocumentStore = null,
 
     pub const Entry = link.File.OpenOptions.Entry;
 

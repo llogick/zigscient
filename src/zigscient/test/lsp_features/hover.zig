@@ -1,10 +1,10 @@
 const std = @import("std");
-const lsp_server = @import("lsp-server");
+const ls_kit = @import("ls-kit");
 
 const Context = @import("../context.zig").Context;
 
-const types = lsp_server.lsp.types;
-const offsets = lsp_server.offsets;
+const types = ls_kit.lsp.types;
+const offsets = ls_kit.offsets;
 
 const allocator: std.mem.Allocator = std.testing.allocator;
 
@@ -1443,7 +1443,7 @@ fn testHoverWithOptions(
 
     analyser.max_conditional_combos = options.max_conditional_combos;
 
-    const response = try lsp_server.hover.hover(
+    const response = try ls_kit.hover.hover(
         &ctx.server.document_store,
         &analyser,
         arena,
@@ -1460,7 +1460,7 @@ fn testHoverWithOptions(
     const markup_context = response.contents.markup_content;
 
     try std.testing.expectEqual(options.markup_kind, markup_context.kind);
-    try lsp_server.testing.expectEqualStrings(expected, markup_context.value);
+    try ls_kit.testing.expectEqualStrings(expected, markup_context.value);
     if (options.highlight) |expected_higlight| {
         const actual_highlight = offsets.rangeToSlice(text, response.range.?, ctx.server.offset_encoding);
         try std.testing.expectEqualStrings(expected_higlight, actual_highlight);

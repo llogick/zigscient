@@ -20,7 +20,7 @@ pub fn addCases(
             .target = target,
             .optimize = optimize,
             .imports = &.{
-                .{ .name = "lsp-server", .module = b.modules.get("lsp-server").? },
+                .{ .name = "ls-kit", .module = b.modules.get("ls-kit").? },
             },
         }),
     });

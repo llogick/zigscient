@@ -1,9 +1,9 @@
 const std = @import("std");
-const lsp_server = @import("lsp-server");
+const ls_kit = @import("ls-kit");
 
 const Context = @import("../context.zig").Context;
 
-const types = lsp_server.lsp.types;
+const types = ls_kit.lsp.types;
 
 const allocator: std.mem.Allocator = std.testing.allocator;
 

@@ -2,7 +2,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
-const lsp_server = @import("lsp-server");
+const ls_kit = @import("ls-kit");
 const URI = @import("uri.zig");
 const request_ids = @import("request_ids.zig");
 const analysis = @import("analysis.zig");
@@ -87,7 +87,7 @@ pub const Settings = struct {
     zig_exe_path: ?[]const u8,
     zig_lib_dir: ?std.Build.Cache.Directory,
     builtin_path: ?[]const u8,
-    bss_check: lsp_server.settings_handler.Manager.BssCheckState,
+    bss_check: ls_kit.settings_handler.Manager.BssCheckState,
     environ_map: *std.process.Environ.Map,
     global_cache_dir: ?std.Build.Cache.Directory,
     wasi_preopens: switch (builtin.os.tag) {
@@ -689,7 +689,7 @@ fn loadBuildConfiguration(
             .{ build_file.flat_uri, cwd, joined, get_cfg_path_run_result.stderr },
         );
 
-        const error_bundle = try lsp_server.diagnostics.getErrorBundleFromStderr(
+        const error_bundle = try ls_kit.diagnostics.getErrorBundleFromStderr(
             arena,
             get_cfg_path_run_result.stderr,
             false,

@@ -1,7 +1,7 @@
 const std = @import("std");
-const lsp_server = @import("lsp-server");
+const ls_kit = @import("ls-kit");
 
-const offsets = lsp_server.offsets;
+const offsets = ls_kit.offsets;
 
 /// returns an array of all placeholder locations
 pub fn collectPlaceholderLocs(allocator: std.mem.Allocator, source: []const u8) ![]offsets.Loc {

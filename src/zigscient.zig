@@ -7,7 +7,7 @@ const native_os = builtin.os.tag;
 const build_options = @import("build_options");
 const compiler = @import("compiler");
 
-const ls_kit = @import("lsp-server");
+const ls_kit = @import("ls-kit");
 const cli = ls_kit.cli;
 const lsp = ls_kit.lsp;
 const Logger = ls_kit.Logger;

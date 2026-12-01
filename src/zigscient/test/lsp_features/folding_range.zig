@@ -1,9 +1,9 @@
 const std = @import("std");
-const lsp_server = @import("lsp-server");
+const ls_kit = @import("ls-kit");
 
 const Context = @import("../context.zig").Context;
 
-const types = lsp_server.lsp.types;
+const types = ls_kit.lsp.types;
 
 test "empty" {
     try testFoldingRange("", &.{});
@@ -499,5 +499,5 @@ fn testFoldingRange(source: []const u8, expect: []const types.FoldingRange) !voi
         return error.InvalidResponse;
     };
 
-    try lsp_server.testing.expectEqual(expect, response);
+    try ls_kit.testing.expectEqual(expect, response);
 }

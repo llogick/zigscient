@@ -3,16 +3,16 @@
 
 const std = @import("std");
 
-const lsp_server = @import("lsp-server");
-const types = lsp_server.lsp.types;
+const ls_kit = @import("ls-kit");
+const types = ls_kit.lsp.types;
 const Server = @import("Server.zig");
 const Error = Server.Error;
 const Workspace = @import("Workspace.zig");
 const capabilities = @import("capabilities.zig");
-const settings_handler = lsp_server.settings_handler;
+const settings_handler = ls_kit.settings_handler;
 const request_ids = @import("request_ids.zig");
 const transport = @import("transport.zig");
-const uri_util = lsp_server.uri_util;
+const uri_util = ls_kit.uri_util;
 const tracy = @import("tracy");
 const BuildOnSaveSupport = @import("build_runner/shared.zig").BuildOnSaveSupport;
 

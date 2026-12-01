@@ -115,13 +115,13 @@ pub fn refreshBuildOnSave(workspace: *Workspace, args: struct {
 const Workspace = @This();
 
 const std = @import("std");
-const lsp_server = @import("lsp-server");
-const Server = lsp_server.Server;
-const DocumentStore = lsp_server.DocumentStore;
-const lsp = lsp_server.lsp;
+const ls_kit = @import("ls-kit");
+const Server = ls_kit.Server;
+const DocumentStore = ls_kit.DocumentStore;
+const lsp = ls_kit.lsp;
 const types = lsp.types;
-const diagnostics_gen = lsp_server.diagnostics;
-const uri_util = lsp_server.uri_util;
+const diagnostics_gen = ls_kit.diagnostics;
+const uri_util = ls_kit.uri_util;
 
 const build_runner_shared = @import("build_runner/shared.zig");
 const BuildOnSave = diagnostics_gen.BuildOnSave;

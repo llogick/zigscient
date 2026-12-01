@@ -1,13 +1,13 @@
 const builtin = @import("builtin");
 const std = @import("std");
-const lsp_server = @import("lsp-server");
+const ls_kit = @import("ls-kit");
 
 const Logger = @This();
 
 level: std.log.Level = if (builtin.mode == .debug) .debug else .info,
 
 /// Log messages with the LSP 'window/logMessage' message.
-lsp_transport: ?*lsp_server.lsp.Transport = null,
+lsp_transport: ?*ls_kit.lsp.Transport = null,
 /// Log messages to stderr.
 dump_to_stderr: bool = true,
 
@@ -26,16 +26,16 @@ pub fn log(
     defer _ = io.swapCancelProtection(prev);
 
     var buffer: [4096]u8 = undefined;
-    comptime std.debug.assert(buffer.len >= lsp_server.lsp.minimum_logging_buffer_size);
+    comptime std.debug.assert(buffer.len >= ls_kit.lsp.minimum_logging_buffer_size);
 
     if (self.lsp_transport) |transport| {
-        const lsp_message_type: lsp_server.lsp.types.window.MessageType = switch (level) {
+        const lsp_message_type: ls_kit.lsp.types.window.MessageType = switch (level) {
             .err => .Error,
             .warn => .Warning,
             .info => .Info,
             .debug => .Debug,
         };
-        const json_message = lsp_server.lsp.bufPrintLogMessage(&buffer, lsp_message_type, format, args);
+        const json_message = ls_kit.lsp.bufPrintLogMessage(&buffer, lsp_message_type, format, args);
         transport.writeJsonMessage(io, json_message) catch |err| switch (err) {
             error.Canceled => unreachable,
             else => {},

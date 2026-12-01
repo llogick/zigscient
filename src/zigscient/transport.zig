@@ -2,8 +2,8 @@
 
 const std = @import("std");
 
-const lsp_server = @import("lsp-server");
-const lsp = lsp_server.lsp;
+const ls_kit = @import("ls-kit");
+const lsp = ls_kit.lsp;
 const types = lsp.types;
 const Server = @import("Server.zig");
 const tracy = @import("tracy");

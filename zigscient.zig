@@ -72,12 +72,12 @@ pub fn configure(
         .version_data = version_data_module,
     });
 
-    exe.root_module.addImport("lsp-server", ls_kit_module);
+    exe.root_module.addImport("ls-kit", ls_kit_module);
     exe.root_module.addImport("tracy", ls_kit_module.import_table.get("tracy").?);
 
     const compiler_mod = exe.root_module.import_table.get("compiler").?;
     ls_kit_module.addImport("compiler", compiler_mod);
-    compiler_mod.addImport("lsp-server", ls_kit_module);
+    compiler_mod.addImport("ls-kit", ls_kit_module);
 
     const tests = b.addTest(.{
         .root_module = b.createModule(.{
@@ -87,7 +87,7 @@ pub fn configure(
             .single_threaded = single_threaded,
             .pic = pie,
             .imports = &.{
-                .{ .name = "lsp-server", .module = ls_kit_module },
+                .{ .name = "ls-kit", .module = ls_kit_module },
                 .{ .name = "test_options", .module = test_options },
             },
         }),
@@ -119,7 +119,7 @@ pub fn configure(
     // }
 
     blk: { // zig build test, zig build test-build-runner, zig build test-analysis
-        const test_step = b.step("test", "Run all the lsp-server tests");
+        const test_step = b.step("test", "Run all the LSP Server tests");
         const test_build_runner_step = b.step("test-build-runner", "Run all the build runner tests");
         const test_analysis_step = b.step("test-analysis", "Run all the analysis tests");
 
@@ -355,13 +355,13 @@ fn createLsKitModule(
             .{ .name = "Maker", .module = maker_module },
         },
     });
-    ls_kit_module.addImport("lsp-server", ls_kit_module);
+    ls_kit_module.addImport("ls-kit", ls_kit_module);
 
     if (options.target.result.os.tag == .windows) {
         ls_kit_module.linkSystemLibrary("advapi32", .{});
     }
 
-    b.modules.put(b.graph.arena, "lsp-server", ls_kit_module) catch @panic("OOM");
+    b.modules.put(b.graph.arena, "ls-kit", ls_kit_module) catch @panic("OOM");
 
     return ls_kit_module;
 }

@@ -211,7 +211,7 @@ pub fn runTailor(build_file: *BldDoc, ds: *DocumentStore) !void {
         try arena.print("--global-cache={s}", .{ds.config.global_cache_dir.?.path.?}),
         try arena.print("--seed=0x{x}", .{@import("compiler").randInt(io, u32)}),
         "--zigscient",
-        try arena.print("{s}{}", .{ lsp_server.Maker.step_index_arg_prefix, step_index }),
+        try arena.print("{s}{}", .{ ls_kit.Maker.step_index_arg_prefix, step_index }),
     });
 
     var token = ds.notifyProgressStart(.tlr_progress, build_file.flat_uri);
@@ -263,9 +263,9 @@ pub fn runTailor(build_file: *BldDoc, ds: *DocumentStore) !void {
         .allocate = .alloc_always,
     };
     const json = std.json.parseFromSlice(
-        lsp_server.Maker.CompileStepsInfo,
+        ls_kit.Maker.CompileStepsInfo,
         arena,
-        tailor_run_result.stdout[if (std.mem.findLast(u8, tailor_run_result.stdout, lsp_server.Maker.custom_json_data_prefix ++ "{")) |cjdi| cjdi + lsp_server.Maker.custom_json_data_prefix.len else 0..],
+        tailor_run_result.stdout[if (std.mem.findLast(u8, tailor_run_result.stdout, ls_kit.Maker.custom_json_data_prefix ++ "{")) |cjdi| cjdi + ls_kit.Maker.custom_json_data_prefix.len else 0..],
         parse_options,
     ) catch {
         log.err("Unexpected IntegratedMaker output:\n{s}", .{tailor_run_result.stdout});
@@ -462,7 +462,7 @@ pub fn deinit(self: *BldDoc, allocator: std.mem.Allocator) void {
 const BldDoc = @This();
 
 const build_options = @import("build_options");
-const lsp_server = @import("lsp-server");
+const ls_kit = @import("ls-kit");
 const std = @import("std");
 const uri_util = @import("uri.zig");
 const BuildOptions = @import("BuildOptions.zig");

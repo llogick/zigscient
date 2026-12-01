@@ -5,26 +5,26 @@
 
 const std = @import("std");
 
-const lsp_server = @import("lsp-server");
-const lsp = lsp_server.lsp;
+const ls_kit = @import("ls-kit");
+const lsp = ls_kit.lsp;
 const types = lsp.types;
 const Server = @import("Server.zig");
 const Error = Server.Error;
 
-const offsets = lsp_server.offsets;
-const semantic_tokens = lsp_server.semantic_tokens;
-const completions = lsp_server.completions;
-const signature_help = lsp_server.signature_help;
-const goto = lsp_server.goto;
-const hover_handler = lsp_server.hover;
-const document_symbol = lsp_server.document_symbol;
-const diff = lsp_server.diff;
-const references = lsp_server.references;
-const inlay_hints = lsp_server.inlay_hints;
-const diagnostics_gen = lsp_server.diagnostics;
-const code_actions = lsp_server.code_actions;
-const folding_range = lsp_server.folding_range;
-const selection_range = lsp_server.selection_range;
+const offsets = ls_kit.offsets;
+const semantic_tokens = ls_kit.semantic_tokens;
+const completions = ls_kit.completions;
+const signature_help = ls_kit.signature_help;
+const goto = ls_kit.goto;
+const hover_handler = ls_kit.hover;
+const document_symbol = ls_kit.document_symbol;
+const diff = ls_kit.diff;
+const references = ls_kit.references;
+const inlay_hints = ls_kit.inlay_hints;
+const diagnostics_gen = ls_kit.diagnostics;
+const code_actions = ls_kit.code_actions;
+const folding_range = ls_kit.folding_range;
+const selection_range = ls_kit.selection_range;
 
 pub fn semanticTokensFullHandler(server: *Server, arena: std.mem.Allocator, request: types.semantic_tokens.Params) Error!?types.semantic_tokens.Result {
     if (server.config_manager.config.semantic_tokens == .none) return null;

@@ -10,7 +10,7 @@ const Type = Compilation.Type;
 const Zcu = Compilation.Zcu;
 const Air = Compilation.Air;
 
-const lsp = @import("lsp-server").lsp;
+const lsp = @import("ls-kit").lsp;
 
 const Asta = @import("analysis.zig");
 const ZigDoc = @import("ZigDoc.zig");

@@ -1,5 +1,5 @@
 const builtin = @import("builtin");
-const ls_kit = @import("lsp-server");
+const ls_kit = @import("ls-kit");
 const known_folders = @import("known-folders");
 
 const std = @import("std");

@@ -1,11 +1,11 @@
 const std = @import("std");
-const lsp_server = @import("lsp-server");
+const ls_kit = @import("ls-kit");
 
 const Context = @import("../context.zig").Context;
 const helper = @import("../helper.zig");
 
-const types = lsp_server.lsp.types;
-const offsets = lsp_server.offsets;
+const types = ls_kit.lsp.types;
+const offsets = ls_kit.offsets;
 
 const allocator: std.mem.Allocator = std.testing.allocator;
 
@@ -1034,9 +1034,9 @@ fn testDiagnostic(
         try text_edits.appendSlice(allocator, changes.get(uri).?);
     }
 
-    const actual = try lsp_server.diff.applyTextEdits(allocator, source, text_edits.items, ctx.server.offset_encoding);
+    const actual = try ls_kit.diff.applyTextEdits(allocator, source, text_edits.items, ctx.server.offset_encoding);
     defer allocator.free(actual);
     try ctx.server.document_store.refreshLspSyncedDocument(uri, try allocator.dupeSentinel(u8, actual, 0));
 
-    try lsp_server.testing.expectEqualStrings(after, handle.tree.source);
+    try ls_kit.testing.expectEqualStrings(after, handle.tree.source);
 }

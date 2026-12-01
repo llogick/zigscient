@@ -9,7 +9,7 @@
 
 const builtin = @import("builtin");
 const std = @import("std");
-const ls_kit = @import("lsp-server");
+const ls_kit = @import("ls-kit");
 const DocumentStore = @import("DocumentStore.zig");
 const Ast = std.zig.Ast;
 const offsets = @import("offsets.zig");

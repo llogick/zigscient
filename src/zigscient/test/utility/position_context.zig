@@ -1,11 +1,11 @@
 const std = @import("std");
-const lsp_server = @import("lsp-server");
+const ls_kit = @import("ls-kit");
 
 const helper = @import("../helper.zig");
 const ErrorBuilder = @import("../ErrorBuilder.zig");
 
-const Analyser = lsp_server.Analyser;
-const offsets = lsp_server.offsets;
+const Analyser = ls_kit.Analyser;
+const offsets = ls_kit.offsets;
 
 const allocator = std.testing.allocator;
 

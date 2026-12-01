@@ -8,27 +8,27 @@ const Server = @This();
 const std = @import("std");
 const zig_builtin = @import("builtin");
 
-const lsp_server = @import("lsp-server");
+const ls_kit = @import("ls-kit");
 
-const lsp = lsp_server.lsp;
+const lsp = ls_kit.lsp;
 const types = lsp.types;
-const capabilities = lsp_server.capabilities;
-const Settings = lsp_server.Settings;
-const settings_handler = lsp_server.settings_handler;
-const DocumentStore = lsp_server.DocumentStore;
+const capabilities = ls_kit.capabilities;
+const Settings = ls_kit.Settings;
+const settings_handler = ls_kit.settings_handler;
+const DocumentStore = ls_kit.DocumentStore;
 const Analyser = @import("analysis.zig");
-const offsets = lsp_server.offsets;
+const offsets = ls_kit.offsets;
 const tracy = @import("tracy");
-const InternPool = lsp_server.analyser.InternPool;
-const DiagnosticsCollection = lsp_server.DiagnosticsCollection;
+const InternPool = ls_kit.analyser.InternPool;
+const DiagnosticsCollection = ls_kit.DiagnosticsCollection;
 const request_ids = @import("request_ids.zig");
 const handlers = @import("handlers.zig");
 const documents = @import("documents.zig");
 const lifecycle = @import("lifecycle.zig");
 const jsonrpc = @import("transport.zig");
 
-const code_actions = lsp_server.code_actions;
-const diagnostics_gen = lsp_server.diagnostics;
+const code_actions = ls_kit.code_actions;
+const diagnostics_gen = ls_kit.diagnostics;
 
 pub const Workspace = @import("Workspace.zig");
 

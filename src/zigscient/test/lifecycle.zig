@@ -1,6 +1,6 @@
 const std = @import("std");
 const builtin = @import("builtin");
-const lsp_server = @import("lsp-server");
+const ls_kit = @import("ls-kit");
 const test_options = @import("test_options");
 
 const io = std.testing.io;
@@ -8,7 +8,7 @@ const allocator = std.testing.allocator;
 
 test "LSP Server lifecycle" {
     var environ_map: std.process.Environ.Map = .init(std.testing.failing_allocator);
-    var config_manager: lsp_server.settings_handler.Manager = try .init(io, allocator, &environ_map, null);
+    var config_manager: ls_kit.settings_handler.Manager = try .init(io, allocator, &environ_map, null);
     defer config_manager.deinit();
 
     var arena_allocator: std.heap.ArenaAllocator = .init(allocator);
@@ -26,7 +26,7 @@ test "LSP Server lifecycle" {
         });
     }
 
-    var server: *lsp_server.Server = try .create(.{
+    var server: *ls_kit.Server = try .create(.{
         .io = io,
         .allocator = allocator,
         .transport = null,
@@ -34,13 +34,13 @@ test "LSP Server lifecycle" {
     });
     defer server.destroy();
 
-    try std.testing.expectEqual(lsp_server.Server.Status.uninitialized, server.status);
+    try std.testing.expectEqual(ls_kit.Server.Status.uninitialized, server.status);
     _ = try server.sendRequestSync(arena, "initialize", .{ .capabilities = .{} });
-    try std.testing.expectEqual(lsp_server.Server.Status.initializing, server.status);
+    try std.testing.expectEqual(ls_kit.Server.Status.initializing, server.status);
     try server.sendNotificationSync(arena, "initialized", .{});
-    try std.testing.expectEqual(lsp_server.Server.Status.initialized, server.status);
+    try std.testing.expectEqual(ls_kit.Server.Status.initialized, server.status);
     _ = try server.sendRequestSync(arena, "shutdown", {});
-    try std.testing.expectEqual(lsp_server.Server.Status.shutdown, server.status);
+    try std.testing.expectEqual(ls_kit.Server.Status.shutdown, server.status);
     try server.sendNotificationSync(arena, "exit", {});
-    try std.testing.expectEqual(lsp_server.Server.Status.exiting_success, server.status);
+    try std.testing.expectEqual(ls_kit.Server.Status.exiting_success, server.status);
 }

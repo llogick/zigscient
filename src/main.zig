@@ -929,7 +929,7 @@ const CliModule = struct {
 };
 
 pub const CompilationState = struct {
-    diag_tag: lsp_server.DiagnosticsCollection.Tag = undefined,
+    diag_tag: ls_kit.DiagnosticsCollection.Tag = undefined,
     diag_rev_id: u32 = 0,
     project_root_path: ?[]const u8 = null,
     provided_name: ?[]const u8 = null,
@@ -1141,7 +1141,7 @@ pub const CompilationState = struct {
     }
 };
 
-const lsp_server = @import("lsp-server");
+const ls_kit = @import("ls-kit");
 
 pub fn buildOutputType(
     gpa: Allocator,
@@ -1151,8 +1151,8 @@ pub fn buildOutputType(
     arg_mode: ArgMode,
     environ_map: *process.Environ.Map,
     cs: *CompilationState,
-    ds: ?*lsp_server.DocumentStore,
-    lsp_compilation_build: ?*lsp_server.BldDoc.Build,
+    ds: ?*ls_kit.DocumentStore,
+    lsp_compilation_build: ?*ls_kit.BldDoc.Build,
 ) !void {
     cs.provided_name = null;
     cs.root_src_file = null;
@@ -5309,7 +5309,7 @@ pub fn translateC(
     prog_node: std.Progress.Node,
     thread_limit: usize,
     capture: ?*[]u8,
-    lsp_doc_store: ?*lsp_server.DocumentStore,
+    lsp_doc_store: ?*ls_kit.DocumentStore,
 ) !void {
     try jitCmdInner(gpa, arena, io, argv, environ_map, prog_node, thread_limit, lsp_doc_store, .{
         .cmd_name = "translate-c",
@@ -5369,7 +5369,7 @@ fn jitCmdInner(
     environ_map: *const process.Environ.Map,
     root_prog_node: std.Progress.Node,
     thread_limit: usize,
-    lsp_doc_store: ?*lsp_server.DocumentStore,
+    lsp_doc_store: ?*ls_kit.DocumentStore,
     options: JitCmdOptions,
 ) !void {
     if (!std.process.can_spawn) {

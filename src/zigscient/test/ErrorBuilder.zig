@@ -1,9 +1,9 @@
 const std = @import("std");
 const builtin = @import("builtin");
 
-const lsp_server = @import("lsp-server");
+const ls_kit = @import("ls-kit");
 
-const offsets = lsp_server.offsets;
+const offsets = ls_kit.offsets;
 
 const ErrorBuilder = @This();
 
