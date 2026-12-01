@@ -9,6 +9,7 @@
 
 const builtin = @import("builtin");
 const std = @import("std");
+const ls_kit = @import("lsp-server");
 const DocumentStore = @import("DocumentStore.zig");
 const Ast = std.zig.Ast;
 const offsets = @import("offsets.zig");
@@ -17,7 +18,7 @@ const log = std.log.scoped(.ls_analysis);
 const ast = @import("ast.zig");
 const tracy = @import("tracy");
 const InternPool = @import("analyser/InternPool.zig");
-const references = @import("features/references.zig");
+const references = ls_kit.references;
 const Aira = @import("Aira.zig");
 const compiler = @import("compiler");
 

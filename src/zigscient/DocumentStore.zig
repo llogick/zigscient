@@ -689,7 +689,7 @@ fn loadBuildConfiguration(
             .{ build_file.flat_uri, cwd, joined, get_cfg_path_run_result.stderr },
         );
 
-        const error_bundle = try @import("features/diagnostics.zig").getErrorBundleFromStderr(
+        const error_bundle = try lsp_server.diagnostics.getErrorBundleFromStderr(
             arena,
             get_cfg_path_run_result.stderr,
             false,

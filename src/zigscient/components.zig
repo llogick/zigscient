@@ -30,18 +30,18 @@ pub const snippets = @import("snippets.zig");
 pub const testing = @import("testing.zig");
 pub const uri_util = @import("uri.zig");
 
-pub const code_actions = @import("features/code_actions.zig");
-pub const completions = @import("features/completions.zig");
-pub const diagnostics = @import("features/diagnostics.zig");
-pub const document_symbol = @import("features/document_symbol.zig");
-pub const folding_range = @import("features/folding_range.zig");
-pub const goto = @import("features/goto.zig");
-pub const hover = @import("features/hover.zig");
-pub const inlay_hints = @import("features/inlay_hints.zig");
-pub const references = @import("features/references.zig");
-pub const selection_range = @import("features/selection_range.zig");
-pub const semantic_tokens = @import("features/semantic_tokens.zig");
-pub const signature_help = @import("features/signature_help.zig");
+pub const code_actions = @import("handlers/code_actions.zig");
+pub const completions = @import("handlers/completions.zig");
+pub const diagnostics = @import("handlers/diagnostics.zig");
+pub const document_symbol = @import("handlers/document_symbol.zig");
+pub const folding_range = @import("handlers/folding_range.zig");
+pub const goto = @import("handlers/goto.zig");
+pub const hover = @import("handlers/hover.zig");
+pub const inlay_hints = @import("handlers/inlay_hints.zig");
+pub const references = @import("handlers/references.zig");
+pub const selection_range = @import("handlers/selection_range.zig");
+pub const semantic_tokens = @import("handlers/semantic_tokens.zig");
+pub const signature_help = @import("handlers/signature_help.zig");
 
 pub const lsp = @import("lsp");
 
