@@ -277,6 +277,14 @@ pub fn sq_ready(self: *IoUring) u32 {
     return self.sq.sqe_tail -% @atomicLoad(u32, self.sq.head, .acquire);
 }
 
+/// Returns how much space is left in the SQ ring.
+/// That is, how many times you may call get_sqe() before encountering an error.SubmissionQueueFull.
+/// Matches the implementation of io_uring_sq_space_left.
+pub fn sq_space_left(self: *IoUring) u32 {
+    const sq_capacity: u32 = @intCast(self.sq.sqes.len);
+    return sq_capacity - self.sq_ready();
+}
+
 /// Returns the number of CQEs in the completion queue, i.e. its length.
 /// These are CQEs that the application is yet to consume.
 /// Matches the implementation of io_uring_cq_ready in liburing.
