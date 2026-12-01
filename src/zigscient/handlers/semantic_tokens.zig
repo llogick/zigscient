@@ -5,7 +5,7 @@ const Ast = std.zig.Ast;
 
 const offsets = @import("../offsets.zig");
 const DocumentStore = @import("../DocumentStore.zig");
-const Analyser = @import("../analysis.zig");
+const Asta = @import("../Asta.zig");
 const ast = @import("../ast.zig");
 const types = @import("lsp").types;
 
@@ -81,7 +81,7 @@ pub const TokenModifiers = bitpack struct(u16) {
 
 const Builder = struct {
     arena: std.mem.Allocator,
-    analyser: *Analyser,
+    asta: *Asta,
     handle: *DocumentStore.Handle,
     previous_source_index: usize = 0,
     source_index: usize = 0,
@@ -241,7 +241,7 @@ fn fieldTokenType(
 
 fn colorIdentifierBasedOnType(
     builder: *Builder,
-    type_node: Analyser.Type,
+    type_node: Asta.Type,
     target_tok: Ast.TokenIndex,
     is_parameter: bool,
     tok_mod: TokenModifiers,
@@ -271,7 +271,7 @@ fn colorIdentifierBasedOnType(
             new_tok_mod.generic = true;
         }
 
-        const has_self_param = try builder.analyser.hasSelfParam(type_node);
+        const has_self_param = try builder.asta.hasSelfParam(type_node);
 
         try writeTokenMod(builder, target_tok, if (has_self_param) .method else .function, new_tok_mod);
     } else {
@@ -283,7 +283,7 @@ fn colorIdentifierBasedOnType(
     }
 }
 
-fn writeNodeTokens(builder: *Builder, node: Ast.Node.Index) Analyser.Error!void {
+fn writeNodeTokens(builder: *Builder, node: Ast.Node.Index) Asta.Error!void {
     const handle = builder.handle;
     const tree = &handle.tree;
 
@@ -324,7 +324,7 @@ fn writeNodeTokens(builder: *Builder, node: Ast.Node.Index) Analyser.Error!void 
         .simple_var_decl,
         .aligned_var_decl,
         => {
-            const resolved_type = try builder.analyser.resolveTypeOfNode(.of(node, handle));
+            const resolved_type = try builder.asta.resolveTypeOfNode(.of(node, handle));
             try writeVarDecl(builder, node, resolved_type);
         },
         .container_decl,
@@ -398,14 +398,14 @@ fn writeNodeTokens(builder: *Builder, node: Ast.Node.Index) Analyser.Error!void 
 
             var is_generic = false;
             var func_name_tok_type: TokenType = .function;
-            if (try builder.analyser.resolveTypeOfNode(.of(node, handle))) |func_ty| {
+            if (try builder.asta.resolveTypeOfNode(.of(node, handle))) |func_ty| {
                 is_generic = func_ty.isGenericFunc();
                 if (func_ty.isTypeFunc()) {
                     func_name_tok_type = .type;
                 } else {
-                    const container_ty = try builder.analyser.innermostContainer(handle, tree.tokenStart(fn_proto.ast.fn_token));
+                    const container_ty = try builder.asta.innermostContainer(handle, tree.tokenStart(fn_proto.ast.fn_token));
                     if (container_ty.data.container.scope_handle.scope != .root and
-                        builder.analyser.firstParamIs(func_ty, container_ty))
+                        builder.asta.firstParamIs(func_ty, container_ty))
                     {
                         func_name_tok_type = .method;
                     }
@@ -424,7 +424,7 @@ fn writeNodeTokens(builder: *Builder, node: Ast.Node.Index) Analyser.Error!void 
                 try writeToken(builder, param_decl.comptime_noalias, .keyword);
 
                 const token_type: TokenType = if (param_decl.type_expr) |type_expr|
-                    if (Analyser.isMetaType(tree, type_expr))
+                    if (Asta.isMetaType(tree, type_expr))
                         .typeParameter
                     else
                         .parameter
@@ -608,7 +608,7 @@ fn writeNodeTokens(builder: *Builder, node: Ast.Node.Index) Analyser.Error!void 
             if (struct_init.ast.type_expr.unwrap()) |type_expr| {
                 try writeNodeTokens(builder, type_expr);
 
-                if (try builder.analyser.resolveTypeOfNode(.of(type_expr, handle))) |struct_type| {
+                if (try builder.asta.resolveTypeOfNode(.of(type_expr, handle))) |struct_type| {
                     switch (struct_type.data) {
                         .container => |info| {
                             const scope_handle = info.scope_handle;
@@ -853,7 +853,7 @@ fn writeNodeTokens(builder: *Builder, node: Ast.Node.Index) Analyser.Error!void 
         .assign_destructure => {
             const data = tree.assignDestructure(node);
 
-            const resolved_type = try builder.analyser.resolveTypeOfNode(.of(data.ast.value_expr, handle));
+            const resolved_type = try builder.asta.resolveTypeOfNode(.of(data.ast.value_expr, handle));
 
             for (data.ast.variables, 0..) |lhs_node, index| {
                 switch (tree.nodeTag(lhs_node)) {
@@ -862,7 +862,7 @@ fn writeNodeTokens(builder: *Builder, node: Ast.Node.Index) Analyser.Error!void 
                     .aligned_var_decl,
                     .simple_var_decl,
                     => {
-                        const field_type = if (resolved_type) |ty| try builder.analyser.resolveBracketAccessType(ty, .{ .single = index }) else null;
+                        const field_type = if (resolved_type) |ty| try builder.asta.resolveBracketAccessType(ty, .{ .single = index }) else null;
                         try writeVarDecl(builder, lhs_node, field_type);
                     },
                     .identifier => {
@@ -955,7 +955,7 @@ fn writeNodeTokens(builder: *Builder, node: Ast.Node.Index) Analyser.Error!void 
     }
 }
 
-fn writeContainerField(builder: *Builder, node: Ast.Node.Index, container_decl: Ast.Node.Index) Analyser.Error!void {
+fn writeContainerField(builder: *Builder, node: Ast.Node.Index, container_decl: Ast.Node.Index) Asta.Error!void {
     const tree = &builder.handle.tree;
 
     var container_field = tree.fullContainerField(node).?;
@@ -987,7 +987,7 @@ fn writeContainerField(builder: *Builder, node: Ast.Node.Index, container_decl: 
     }
 }
 
-fn writeVarDecl(builder: *Builder, var_decl_node: Ast.Node.Index, resolved_type: ?Analyser.Type) Analyser.Error!void {
+fn writeVarDecl(builder: *Builder, var_decl_node: Ast.Node.Index, resolved_type: ?Asta.Type) Asta.Error!void {
     const tree = &builder.handle.tree;
 
     const var_decl = tree.fullVarDecl(var_decl_node).?;
@@ -998,7 +998,7 @@ fn writeVarDecl(builder: *Builder, var_decl_node: Ast.Node.Index, resolved_type:
     try writeToken(builder, var_decl.comptime_token, .keyword);
     try writeToken(builder, var_decl.ast.mut_token, .keyword);
 
-    const decl: Analyser.DeclWithHandle = .{
+    const decl: Asta.DeclWithHandle = .{
         .decl = .{ .ast_node = var_decl_node },
         .handle = builder.handle,
     };
@@ -1052,7 +1052,7 @@ fn writeVarDecl(builder: *Builder, var_decl_node: Ast.Node.Index, resolved_type:
     }
 }
 
-fn writeIdentifier(builder: *Builder, name_token: Ast.TokenIndex) Analyser.Error!void {
+fn writeIdentifier(builder: *Builder, name_token: Ast.TokenIndex) Asta.Error!void {
     const handle = builder.handle;
     const tree = &handle.tree;
 
@@ -1061,20 +1061,20 @@ fn writeIdentifier(builder: *Builder, name_token: Ast.TokenIndex) Analyser.Error
 
     if (!is_escaped_identifier) {
         if (std.mem.eql(u8, name, "_")) return;
-        if (try builder.analyser.resolvePrimitive(name)) |primitive| {
-            const is_type = builder.analyser.ip.typeOf(primitive) == .type_type;
+        if (try builder.asta.resolvePrimitive(name)) |primitive| {
+            const is_type = builder.asta.ip.typeOf(primitive) == .type_type;
             return try writeToken(builder, name_token, if (is_type) .type else .keywordLiteral);
         }
     }
 
-    if (try builder.analyser.lookupSymbolGlobal(
+    if (try builder.asta.lookupSymbolGlobal(
         handle,
         name,
         tree.tokenStart(name_token),
     )) |child| {
         const is_param = child.decl == .function_parameter;
         const mutable = !child.isConst();
-        if (try child.resolveType(builder.analyser)) |decl_type| {
+        if (try child.resolveType(builder.asta)) |decl_type| {
             return try colorIdentifierBasedOnType(
                 builder,
                 decl_type,
@@ -1101,7 +1101,7 @@ fn writeIdentifier(builder: *Builder, name_token: Ast.TokenIndex) Analyser.Error
     }
 }
 
-fn writeFieldAccess(builder: *Builder, node: Ast.Node.Index) Analyser.Error!void {
+fn writeFieldAccess(builder: *Builder, node: Ast.Node.Index) Asta.Error!void {
     const handle = builder.handle;
     const tree = &builder.handle.tree;
     const lhs_node, const field_name_token = tree.nodeData(node).node_and_token;
@@ -1110,18 +1110,18 @@ fn writeFieldAccess(builder: *Builder, node: Ast.Node.Index) Analyser.Error!void
 
     try writeNodeTokens(builder, lhs_node);
 
-    const lhs = try builder.analyser.resolveTypeOfNode(.of(lhs_node, handle)) orelse {
+    const lhs = try builder.asta.resolveTypeOfNode(.of(lhs_node, handle)) orelse {
         try writeToken(builder, field_name_token, .variable);
         return;
     };
 
-    const lhs_type = try builder.analyser.resolveDerefType(lhs) orelse lhs;
-    if (lhs_type.isErrorSetType(builder.analyser)) {
+    const lhs_type = try builder.asta.resolveDerefType(lhs) orelse lhs;
+    if (lhs_type.isErrorSetType(builder.asta)) {
         try writeToken(builder, field_name_token, .errorTag);
         return;
     }
 
-    if (try lhs_type.lookupSymbol(builder.analyser, symbol_name)) |decl_type| decl_blk: {
+    if (try lhs_type.lookupSymbol(builder.asta, symbol_name)) |decl_type| decl_blk: {
         field_blk: {
             if (decl_type.decl != .ast_node) break :field_blk;
             const decl_node = decl_type.decl.ast_node;
@@ -1138,7 +1138,7 @@ fn writeFieldAccess(builder: *Builder, node: Ast.Node.Index) Analyser.Error!void
             return;
         }
 
-        const resolved_type = try decl_type.resolveType(builder.analyser) orelse break :decl_blk;
+        const resolved_type = try decl_type.resolveType(builder.asta) orelse break :decl_blk;
         try colorIdentifierBasedOnType(
             builder,
             resolved_type,
@@ -1150,7 +1150,7 @@ fn writeFieldAccess(builder: *Builder, node: Ast.Node.Index) Analyser.Error!void
             },
         );
         return;
-    } else if (try builder.analyser.resolvePropertyType(lhs_type, symbol_name)) |_| {
+    } else if (try builder.asta.resolvePropertyType(lhs_type, symbol_name)) |_| {
         try writeTokenMod(builder, field_name_token, .property, .{});
         return;
     }
@@ -1168,18 +1168,18 @@ fn writeFieldAccess(builder: *Builder, node: Ast.Node.Index) Analyser.Error!void
 /// TODO edit version.
 pub fn writeSemanticTokens(
     arena: std.mem.Allocator,
-    analyser: *Analyser,
+    asta: *Asta,
     handle: *DocumentStore.Handle,
     loc: ?offsets.Loc,
     encoding: offsets.Encoding,
     limited: bool,
     overlappingTokenSupport: bool,
-) Analyser.Error!types.semantic_tokens.Result {
+) Asta.Error!types.semantic_tokens.Result {
     const tree = &handle.tree;
 
     var builder: Builder = .{
         .arena = arena,
-        .analyser = analyser,
+        .asta = asta,
         .handle = handle,
         .encoding = encoding,
         .limited = limited,

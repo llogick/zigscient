@@ -17,7 +17,7 @@ const URI = @import("uri.zig");
 const log = std.log.scoped(.ls_analysis);
 const ast = @import("ast.zig");
 const tracy = @import("tracy");
-const InternPool = @import("analyser/InternPool.zig");
+const InternPool = @import("asta/InternPool.zig");
 const references = ls_kit.references;
 const Aira = @import("Aira.zig");
 const compiler = @import("compiler");
@@ -28,7 +28,7 @@ pub const Scope = DocumentScope.Scope;
 
 const version_data = @import("version_data");
 
-const Analyser = @This();
+const Asta = @This();
 
 gpa: std.mem.Allocator,
 arena: std.mem.Allocator,
@@ -55,7 +55,7 @@ pub fn init(
     store: *DocumentStore,
     ip: *InternPool,
     root_handle: ?*DocumentStore.Handle,
-) Analyser {
+) Asta {
     return .{
         .gpa = gpa,
         .arena = arena,
@@ -67,14 +67,14 @@ pub fn init(
     };
 }
 
-pub fn deinit(self: *Analyser) void {
+pub fn deinit(self: *Asta) void {
     if (self.aira) |*aira| aira.deinit();
     self.resolved_callsites.deinit(self.gpa);
     self.resolved_nodes.deinit(self.gpa);
 }
 
-fn allocType(analyser: *Analyser, ty: Type) error{OutOfMemory}!*Type {
-    const ptr = try analyser.arena.create(Type);
+fn allocType(asta: *Asta, ty: Type) error{OutOfMemory}!*Type {
+    const ptr = try asta.arena.create(Type);
     ptr.* = ty;
     return ptr;
 }
@@ -175,17 +175,17 @@ pub const FormatParameterOptions = struct {
     include_type: bool,
 };
 
-pub fn stringifyParameter(analyser: *Analyser, options: FormatParameterOptions) error{OutOfMemory}![]u8 {
-    var aw: std.Io.Writer.Allocating = .init(analyser.arena);
+pub fn stringifyParameter(asta: *Asta, options: FormatParameterOptions) error{OutOfMemory}![]u8 {
+    var aw: std.Io.Writer.Allocating = .init(asta.arena);
     defer aw.deinit();
-    analyser.rawStringifyParameter(&aw.writer, options) catch |err| switch (err) {
+    asta.rawStringifyParameter(&aw.writer, options) catch |err| switch (err) {
         error.OutOfMemory, error.WriteFailed => return error.OutOfMemory,
     };
     return try aw.toOwnedSlice();
 }
 
 fn rawStringifyParameter(
-    analyser: *Analyser,
+    asta: *Asta,
     writer: *std.Io.Writer,
     options: FormatParameterOptions,
 ) error{ OutOfMemory, WriteFailed }!void {
@@ -213,7 +213,7 @@ fn rawStringifyParameter(
         const has_parameter_name = options.include_name and info.name != null;
         if (has_parameter_name) try writer.writeAll(": ");
 
-        try info.type.rawStringify(writer, analyser, .{
+        try info.type.rawStringify(writer, asta, .{
             .referenced = referenced,
             .truncate_container_decls = true,
         });
@@ -241,17 +241,17 @@ pub const FormatFunctionOptions = struct {
     snippet_placeholders: bool,
 };
 
-pub fn stringifyFunction(analyser: *Analyser, options: FormatFunctionOptions) error{OutOfMemory}![]u8 {
-    var aw: std.Io.Writer.Allocating = .init(analyser.arena);
+pub fn stringifyFunction(asta: *Asta, options: FormatFunctionOptions) error{OutOfMemory}![]u8 {
+    var aw: std.Io.Writer.Allocating = .init(asta.arena);
     defer aw.deinit();
-    analyser.rawStringifyFunction(&aw.writer, options) catch |err| switch (err) {
+    asta.rawStringifyFunction(&aw.writer, options) catch |err| switch (err) {
         error.OutOfMemory, error.WriteFailed => return error.OutOfMemory,
     };
     return try aw.toOwnedSlice();
 }
 
 fn rawStringifyFunction(
-    analyser: *Analyser,
+    asta: *Asta,
     writer: *std.Io.Writer,
     options: FormatFunctionOptions,
 ) error{ OutOfMemory, WriteFailed }!void {
@@ -297,7 +297,7 @@ fn rawStringifyFunction(
                     try writer.print("${{{d}:", .{index + 1});
                 }
 
-                try analyser.rawStringifyParameter(escaping_writer, .{
+                try asta.rawStringifyParameter(escaping_writer, .{
                     .referenced = referenced,
                     .info = param_info,
                     .include_modifier = parameter_options.include_modifiers,
@@ -328,8 +328,8 @@ fn rawStringifyFunction(
     if (options.include_return_type) {
         try writer.writeByte(' ');
 
-        const return_type = try options.info.return_value.typeOf(analyser);
-        try return_type.rawStringify(escaping_writer, analyser, .{
+        const return_type = try options.info.return_value.typeOf(asta);
+        try return_type.rawStringify(escaping_writer, asta, .{
             .referenced = referenced,
             .truncate_container_decls = true,
         });
@@ -421,7 +421,7 @@ pub fn renderBuiltinFunctionSignature(
 }
 
 pub fn isInstanceCall(
-    analyser: *Analyser,
+    asta: *Asta,
     call_handle: *DocumentStore.Handle,
     call: Ast.full.Call,
     func_ty: Type,
@@ -431,31 +431,31 @@ pub fn isInstanceCall(
 
     const container_node, _ = call_handle.tree.nodeData(call.ast.fn_expr).node_and_token;
 
-    const container_ty = if (try analyser.resolveTypeOfNodeInternal(.of(container_node, call_handle))) |container_instance|
-        try container_instance.typeOf(analyser)
+    const container_ty = if (try asta.resolveTypeOfNodeInternal(.of(container_node, call_handle))) |container_instance|
+        try container_instance.typeOf(asta)
     else
         func_ty.data.function.container_type.*;
 
     std.debug.assert(container_ty.is_type_val);
 
-    return analyser.firstParamIs(func_ty, container_ty);
+    return asta.firstParamIs(func_ty, container_ty);
 }
 
-pub fn hasSelfParam(analyser: *Analyser, func_ty: Type) error{OutOfMemory}!bool {
+pub fn hasSelfParam(asta: *Asta, func_ty: Type) error{OutOfMemory}!bool {
     std.debug.assert(func_ty.isFunc());
     const container = func_ty.data.function.container_type.*;
     if (container.is_type_val) return false;
-    const in_container = try container.typeOf(analyser);
+    const in_container = try container.typeOf(asta);
     if (in_container.isNamespace()) return false;
-    return analyser.firstParamIs(func_ty, in_container);
+    return asta.firstParamIs(func_ty, in_container);
 }
 
 pub fn firstParamIs(
-    analyser: *Analyser,
+    asta: *Asta,
     func_type: Type,
     expected_type: Type,
 ) bool {
-    _ = analyser;
+    _ = asta;
     std.debug.assert(expected_type.is_type_val);
     std.debug.assert(func_type.isFunc());
     const func_info = func_type.data.function;
@@ -698,23 +698,23 @@ pub fn isSnakeCase(name: []const u8) bool {
 /// const decl = @import("decl-file.zig").decl;
 /// const other = decl.middle.other;
 ///```
-pub fn resolveVarDeclAlias(analyser: *Analyser, options: ResolveOptions) Error!?DeclWithHandle {
+pub fn resolveVarDeclAlias(asta: *Asta, options: ResolveOptions) Error!?DeclWithHandle {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
     var node_trail: NodeSet = .empty;
-    defer node_trail.deinit(analyser.gpa);
-    return try analyser.resolveVarDeclAliasInternal(options, &node_trail);
+    defer node_trail.deinit(asta.gpa);
+    return try asta.resolveVarDeclAliasInternal(options, &node_trail);
 }
 
-fn resolveVarDeclAliasInternal(analyser: *Analyser, options: ResolveOptions, node_trail: *NodeSet) Error!?DeclWithHandle {
+fn resolveVarDeclAliasInternal(asta: *Asta, options: ResolveOptions, node_trail: *NodeSet) Error!?DeclWithHandle {
     const node_handle = options.node_handle;
     const node_with_uri: NodeWithUri = .{
         .node = node_handle.node,
         .uri = node_handle.handle.uri,
     };
 
-    const gop = try node_trail.getOrPut(analyser.gpa, node_with_uri);
+    const gop = try node_trail.getOrPut(asta.gpa, node_with_uri);
     if (gop.found_existing) return null;
 
     const handle = node_handle.handle;
@@ -725,9 +725,9 @@ fn resolveVarDeclAliasInternal(analyser: *Analyser, options: ResolveOptions, nod
             const name_token = ast.identifierTokenFromIdentifierNode(tree, node_handle.node) orelse break :blk null;
             const name = offsets.identifierTokenToNameSlice(tree, name_token);
             if (options.container_type) |ty| {
-                break :blk try ty.lookupSymbol(analyser, name);
+                break :blk try ty.lookupSymbol(asta, name);
             }
-            break :blk try analyser.lookupSymbolGlobal(
+            break :blk try asta.lookupSymbolGlobal(
                 handle,
                 name,
                 tree.tokenStart(name_token),
@@ -735,7 +735,7 @@ fn resolveVarDeclAliasInternal(analyser: *Analyser, options: ResolveOptions, nod
         },
         .field_access => blk: {
             const lhs, const field_name = tree.nodeData(node_handle.node).node_and_token;
-            const resolved = (try analyser.resolveTypeOfNode(.{
+            const resolved = (try asta.resolveTypeOfNode(.{
                 .node_handle = .of(lhs, handle),
                 .container_type = options.container_type,
             })) orelse return null;
@@ -744,7 +744,7 @@ fn resolveVarDeclAliasInternal(analyser: *Analyser, options: ResolveOptions, nod
 
             const symbol_name = offsets.identifierTokenToNameSlice(tree, field_name);
 
-            break :blk try resolved.lookupSymbol(analyser, symbol_name);
+            break :blk try resolved.lookupSymbol(asta, symbol_name);
         },
         .global_var_decl,
         .local_var_decl,
@@ -756,7 +756,7 @@ fn resolveVarDeclAliasInternal(analyser: *Analyser, options: ResolveOptions, nod
             const base_exp = var_decl.ast.init_node.unwrap() orelse return null;
             if (tree.tokenTag(var_decl.ast.mut_token) != .keyword_const) return null;
 
-            return try analyser.resolveVarDeclAliasInternal(.{
+            return try asta.resolveVarDeclAliasInternal(.{
                 .node_handle = .of(base_exp, handle),
                 .container_type = options.container_type,
             }, node_trail);
@@ -776,7 +776,7 @@ fn resolveVarDeclAliasInternal(analyser: *Analyser, options: ResolveOptions, nod
         return null;
     }
 
-    if (try analyser.resolveVarDeclAliasInternal(.{
+    if (try asta.resolveVarDeclAliasInternal(.{
         .node_handle = .of(resolved_node, resolved.handle),
         .container_type = options.container_type,
     }, node_trail)) |result| {
@@ -787,40 +787,40 @@ fn resolveVarDeclAliasInternal(analyser: *Analyser, options: ResolveOptions, nod
 }
 
 /// resolves `@field(lhs, field_name)`
-pub fn resolveFieldAccess(analyser: *Analyser, lhs: Type, field_name: []const u8) Error!?Type {
-    const binding = try analyser.resolveFieldAccessBinding(.{ .type = lhs, .is_const = false }, field_name) orelse return null;
+pub fn resolveFieldAccess(asta: *Asta, lhs: Type, field_name: []const u8) Error!?Type {
+    const binding = try asta.resolveFieldAccessBinding(.{ .type = lhs, .is_const = false }, field_name) orelse return null;
     return binding.type;
 }
 
-pub fn resolveFieldAccessBinding(analyser: *Analyser, lhs_binding: Binding, field_name: []const u8) Error!?Binding {
+pub fn resolveFieldAccessBinding(asta: *Asta, lhs_binding: Binding, field_name: []const u8) Error!?Binding {
     const lhs = lhs_binding.type;
 
-    if (try analyser.resolveUnionTagAccess(lhs, field_name)) |t|
+    if (try asta.resolveUnionTagAccess(lhs, field_name)) |t|
         return .{ .type = t, .is_const = true };
 
     // If we are accessing a pointer type, remove one pointerness level :)
-    const left_type = (try analyser.resolveDerefType(lhs)) orelse lhs;
+    const left_type = (try asta.resolveDerefType(lhs)) orelse lhs;
 
-    if (try analyser.resolvePropertyType(left_type, field_name)) |t|
+    if (try asta.resolvePropertyType(left_type, field_name)) |t|
         return .{
             .type = t,
             .is_const = lhs_binding.is_const,
         };
 
-    if (try left_type.lookupSymbol(analyser, field_name)) |child|
+    if (try left_type.lookupSymbol(asta, field_name)) |child|
         return .{
-            .type = try child.resolveType(analyser) orelse return null,
+            .type = try child.resolveType(asta) orelse return null,
             .is_const = if (left_type.is_type_val) child.isConst() else lhs_binding.is_const,
         };
 
     if (lhs.data == .aira_index) {
-        var aira = analyser.aira orelse return null;
+        var aira = asta.aira orelse return null;
         if (Aira.getFieldType(aira.active.pt, lhs.data.aira_index, field_name)) |field_type_index| {
             if (aira.resolveSrcNode(field_type_index)) |src_node_info| blk: {
                 if (src_node_info.is_reified) break :blk;
-                const zdoc = try analyser.store.getOrLoadHandle(src_node_info.zdoc_uri) orelse return null;
+                const zdoc = try asta.store.getOrLoadHandle(src_node_info.zdoc_uri) orelse return null;
                 const new_decl: DeclWithHandle = .{ .decl = .{ .ast_node = src_node_info.src_node }, .handle = zdoc };
-                var ty = try new_decl.resolveType(analyser) orelse return null;
+                var ty = try new_decl.resolveType(asta) orelse return null;
                 ty.is_type_val = false;
                 return .{
                     .type = ty,
@@ -837,26 +837,26 @@ pub fn resolveFieldAccessBinding(analyser: *Analyser, lhs_binding: Binding, fiel
     return null;
 }
 
-pub fn resolveGenericType(analyser: *Analyser, ty: Type, bound_params: TokenToTypeMap) error{OutOfMemory}!Type {
+pub fn resolveGenericType(asta: *Asta, ty: Type, bound_params: TokenToTypeMap) error{OutOfMemory}!Type {
     var visiting: Type.Data.GenericSet = .empty;
-    defer visiting.deinit(analyser.gpa);
-    return analyser.resolveGenericTypeInternal(ty, bound_params, &visiting);
+    defer visiting.deinit(asta.gpa);
+    return asta.resolveGenericTypeInternal(ty, bound_params, &visiting);
 }
 
 fn resolveGenericTypeInternal(
-    analyser: *Analyser,
+    asta: *Asta,
     ty: Type,
     bound_params: TokenToTypeMap,
     visiting: *Type.Data.GenericSet,
 ) error{OutOfMemory}!Type {
     var resolved = ty;
     if (!ty.is_type_val) {
-        resolved = try resolved.typeOf(analyser);
+        resolved = try resolved.typeOf(asta);
     }
     std.debug.assert(resolved.is_type_val);
-    resolved.data = try resolved.data.resolveGeneric(analyser, bound_params, visiting);
+    resolved.data = try resolved.data.resolveGeneric(asta, bound_params, visiting);
     if (!ty.is_type_val) {
-        resolved = (try resolved.instanceTypeVal(analyser)).?;
+        resolved = (try resolved.instanceTypeVal(asta)).?;
     }
     return resolved;
 }
@@ -888,14 +888,14 @@ fn findReturnStatement(tree: *const Ast, body: Ast.Node.Index) ?Ast.Node.Index {
 
 /// if `func_type_param` is callable, returns an instance of the return type.
 /// otherwise, returns null.
-pub fn resolveReturnType(analyser: *Analyser, func_type_param: Type) error{OutOfMemory}!?Type {
-    const func_type = try analyser.resolveFuncProtoOfCallable(func_type_param) orelse return null;
+pub fn resolveReturnType(asta: *Asta, func_type_param: Type) error{OutOfMemory}!?Type {
+    const func_type = try asta.resolveFuncProtoOfCallable(func_type_param) orelse return null;
     const info = func_type.data.function;
     return info.return_value.*;
 }
 
 fn resolveReturnValueOfFuncNode(
-    analyser: *Analyser,
+    asta: *Asta,
     handle: *DocumentStore.Handle,
     func_node: Ast.Node.Index,
 ) Error!?Type {
@@ -911,14 +911,14 @@ fn resolveReturnValueOfFuncNode(
         // a container declaration, we will return that declaration.
         const return_node = findReturnStatement(tree, body) orelse return null;
         if (tree.nodeData(return_node).opt_node.unwrap()) |return_expr| {
-            return try analyser.resolveTypeOfNodeInternal(.of(return_expr, handle));
+            return try asta.resolveTypeOfNodeInternal(.of(return_expr, handle));
         }
 
         return null;
     }
 
     const return_type = fn_proto.ast.return_type.unwrap() orelse return null;
-    const child_type = (try analyser.resolveTypeOfNodeInternal(.of(return_type, handle))) orelse
+    const child_type = (try asta.resolveTypeOfNodeInternal(.of(return_type, handle))) orelse
         return null;
     if (!child_type.is_type_val) return null;
 
@@ -926,24 +926,24 @@ fn resolveReturnValueOfFuncNode(
         return .{
             .data = .{ .error_union = .{
                 .error_set = null,
-                .payload = try analyser.allocType(child_type),
+                .payload = try asta.allocType(child_type),
             } },
             .is_type_val = false,
         };
     }
 
-    return try child_type.instanceTypeVal(analyser);
+    return try child_type.instanceTypeVal(asta);
 }
 
 /// `optional.?`
-pub fn resolveOptionalUnwrap(analyser: *Analyser, optional: Type) error{OutOfMemory}!?Type {
+pub fn resolveOptionalUnwrap(asta: *Asta, optional: Type) error{OutOfMemory}!?Type {
     if (optional.is_type_val) return null;
 
     // TODO: some uses of this function don't expect C pointers to be unwrapped
     switch (optional.data) {
         .optional => |child_ty| {
             std.debug.assert(child_ty.is_type_val);
-            return try child_ty.instanceTypeVal(analyser);
+            return try child_ty.instanceTypeVal(asta);
         },
         .pointer => |ptr| {
             if (ptr.size == .c) return optional;
@@ -953,21 +953,21 @@ pub fn resolveOptionalUnwrap(analyser: *Analyser, optional: Type) error{OutOfMem
     }
 }
 
-pub fn resolveOrelseType(analyser: *Analyser, lhs: Type, rhs: Type) error{OutOfMemory}!?Type {
+pub fn resolveOrelseType(asta: *Asta, lhs: Type, rhs: Type) error{OutOfMemory}!?Type {
     return switch (rhs.data) {
         .optional => rhs,
-        else => try analyser.resolveOptionalUnwrap(lhs),
+        else => try asta.resolveOptionalUnwrap(lhs),
     };
 }
 
-pub fn resolveAddressOf(analyser: *Analyser, is_const: bool, ty: Type) error{OutOfMemory}!Type {
+pub fn resolveAddressOf(asta: *Asta, is_const: bool, ty: Type) error{OutOfMemory}!Type {
     return .{
         .data = .{
             .pointer = .{
                 .size = .one,
                 .sentinel = .none,
                 .is_const = is_const,
-                .elem_ty = try analyser.allocType(try ty.typeOf(analyser)),
+                .elem_ty = try asta.allocType(try ty.typeOf(asta)),
             },
         },
         .is_type_val = false,
@@ -976,19 +976,19 @@ pub fn resolveAddressOf(analyser: *Analyser, is_const: bool, ty: Type) error{Out
 
 pub const ErrorUnionSide = enum { error_set, payload };
 
-pub fn resolveUnwrapErrorUnionType(analyser: *Analyser, ty: Type, side: ErrorUnionSide) error{OutOfMemory}!?Type {
+pub fn resolveUnwrapErrorUnionType(asta: *Asta, ty: Type, side: ErrorUnionSide) error{OutOfMemory}!?Type {
     if (ty.is_type_val) return null;
 
     return switch (ty.data) {
         .error_union => |info| switch (side) {
-            .error_set => try (info.error_set orelse return null).instanceTypeVal(analyser),
-            .payload => try info.payload.instanceTypeVal(analyser),
+            .error_set => try (info.error_set orelse return null).instanceTypeVal(asta),
+            .payload => try info.payload.instanceTypeVal(asta),
         },
         else => return null,
     };
 }
 
-fn resolveUnionTag(analyser: *Analyser, ty: Type) Error!?Type {
+fn resolveUnionTag(asta: *Asta, ty: Type) Error!?Type {
     if (!ty.is_type_val)
         return null;
 
@@ -1007,62 +1007,62 @@ fn resolveUnionTag(analyser: *Analyser, ty: Type) Error!?Type {
         return null;
 
     if (container_decl.ast.enum_token != null)
-        return .{ .data = .{ .union_tag = try analyser.allocType(ty) }, .is_type_val = false };
+        return .{ .data = .{ .union_tag = try asta.allocType(ty) }, .is_type_val = false };
 
     if (container_decl.ast.arg.unwrap()) |arg| {
-        const tag_type = (try analyser.resolveTypeOfNode(.of(arg, handle))) orelse return null;
-        return try tag_type.instanceTypeVal(analyser) orelse return null;
+        const tag_type = (try asta.resolveTypeOfNode(.of(arg, handle))) orelse return null;
+        return try tag_type.instanceTypeVal(asta) orelse return null;
     }
 
     return null;
 }
 
-fn resolveUnionTagAccess(analyser: *Analyser, ty: Type, symbol: []const u8) Error!?Type {
+fn resolveUnionTagAccess(asta: *Asta, ty: Type, symbol: []const u8) Error!?Type {
     if (!ty.is_type_val)
         return null;
 
     if (!ty.isTaggedUnion())
         return null;
 
-    const child = try ty.lookupSymbol(analyser, symbol) orelse
+    const child = try ty.lookupSymbol(asta, symbol) orelse
         return null;
 
     if (child.decl != .ast_node or !child.handle.tree.nodeTag(child.decl.ast_node).isContainerField())
         return null;
 
-    return try analyser.resolveUnionTag(ty);
+    return try asta.resolveUnionTag(ty);
 }
 
-pub fn resolveFuncProtoOfCallable(analyser: *Analyser, ty: Type) error{OutOfMemory}!?Type {
-    const deref_type = try analyser.resolveDerefType(ty) orelse ty;
+pub fn resolveFuncProtoOfCallable(asta: *Asta, ty: Type) error{OutOfMemory}!?Type {
+    const deref_type = try asta.resolveDerefType(ty) orelse ty;
     if (!deref_type.isFunc()) return null;
     return deref_type;
 }
 
 /// resolve a pointer dereference
 /// `pointer.*`
-pub fn resolveDerefType(analyser: *Analyser, pointer: Type) error{OutOfMemory}!?Type {
-    const binding = try analyser.resolveDerefBinding(pointer) orelse return null;
+pub fn resolveDerefType(asta: *Asta, pointer: Type) error{OutOfMemory}!?Type {
+    const binding = try asta.resolveDerefBinding(pointer) orelse return null;
     return binding.type;
 }
 
-pub fn resolveDerefBinding(analyser: *Analyser, pointer: Type) error{OutOfMemory}!?Binding {
+pub fn resolveDerefBinding(asta: *Asta, pointer: Type) error{OutOfMemory}!?Binding {
     if (pointer.is_type_val) return null;
 
     switch (pointer.data) {
         .pointer => |info| switch (info.size) {
             .one, .c => return .{
-                .type = try info.elem_ty.instanceTypeVal(analyser) orelse return null,
+                .type = try info.elem_ty.instanceTypeVal(asta) orelse return null,
                 .is_const = info.is_const,
             },
             .many, .slice => return null,
         },
         .ip_index => |payload| {
             const ty = payload.type;
-            switch (analyser.ip.indexToKey(ty)) {
+            switch (asta.ip.indexToKey(ty)) {
                 .pointer_type => |pointer_info| switch (pointer_info.flags.size) {
                     .one, .c => return .{
-                        .type = Type.fromIP(analyser, pointer_info.elem_type, null),
+                        .type = Type.fromIP(asta, pointer_info.elem_type, null),
                         .is_const = pointer_info.flags.is_const,
                     },
                     .many, .slice => return null,
@@ -1089,7 +1089,7 @@ pub const BracketAccess = union(enum) {
     },
 
     pub fn fromSlice(
-        analyser: *Analyser,
+        asta: *Asta,
         handle: *DocumentStore.Handle,
         slice: Ast.full.Slice,
     ) Error!BracketAccess {
@@ -1097,16 +1097,16 @@ pub const BracketAccess = union(enum) {
         const end_node = slice.ast.end.unwrap() orelse
             return .{
                 .open = .{
-                    .start = try analyser.resolveIntegerLiteral(u64, .of(start_node, handle)),
-                    .sentinel = try analyser.resolveOptionalIPValue(slice.ast.sentinel, handle),
+                    .start = try asta.resolveIntegerLiteral(u64, .of(start_node, handle)),
+                    .sentinel = try asta.resolveOptionalIPValue(slice.ast.sentinel, handle),
                 },
             };
 
         const bounds = blk: {
-            const start = try analyser.resolveIntegerLiteral(u64, .of(start_node, handle)) orelse
+            const start = try asta.resolveIntegerLiteral(u64, .of(start_node, handle)) orelse
                 break :blk null;
 
-            const end = try analyser.resolveIntegerLiteral(u64, .of(end_node, handle)) orelse
+            const end = try asta.resolveIntegerLiteral(u64, .of(end_node, handle)) orelse
                 break :blk null;
 
             break :blk .{ start, end };
@@ -1115,7 +1115,7 @@ pub const BracketAccess = union(enum) {
         return .{
             .range = .{
                 .bounds = bounds,
-                .sentinel = try analyser.resolveOptionalIPValue(slice.ast.sentinel, handle),
+                .sentinel = try asta.resolveOptionalIPValue(slice.ast.sentinel, handle),
             },
         };
     }
@@ -1125,20 +1125,20 @@ pub const BracketAccess = union(enum) {
 /// - `lhs[index]` (single)
 /// - `lhs[start..]` (open)
 /// - `lhs[start..end]` (range)
-pub fn resolveBracketAccessType(analyser: *Analyser, lhs: Type, rhs: BracketAccess) error{OutOfMemory}!?Type {
-    return analyser.resolveBracketAccessTypeFromBinding(.{ .type = lhs, .is_const = false }, rhs);
+pub fn resolveBracketAccessType(asta: *Asta, lhs: Type, rhs: BracketAccess) error{OutOfMemory}!?Type {
+    return asta.resolveBracketAccessTypeFromBinding(.{ .type = lhs, .is_const = false }, rhs);
 }
 
 // TODO: copy indexing logic from Zig compiler to InternPool, and then delete bracketAccessTypeFromIPIndex
-fn bracketAccessTypeFromIPIndex(analyser: *Analyser, ip_index: InternPool.Index) error{OutOfMemory}!Type {
-    std.debug.assert(analyser.ip.typeOf(ip_index) == .type_type);
-    return switch (analyser.ip.indexToKey(ip_index)) {
+fn bracketAccessTypeFromIPIndex(asta: *Asta, ip_index: InternPool.Index) error{OutOfMemory}!Type {
+    std.debug.assert(asta.ip.typeOf(ip_index) == .type_type);
+    return switch (asta.ip.indexToKey(ip_index)) {
         .vector_type => |info| .{
             .data = .{
                 .array = .{
                     .elem_count = info.len,
                     .sentinel = .none,
-                    .elem_ty = try analyser.allocType(try analyser.bracketAccessTypeFromIPIndex(info.child)),
+                    .elem_ty = try asta.allocType(try asta.bracketAccessTypeFromIPIndex(info.child)),
                 },
             },
             .is_type_val = true,
@@ -1148,7 +1148,7 @@ fn bracketAccessTypeFromIPIndex(analyser: *Analyser, ip_index: InternPool.Index)
                 .array = .{
                     .elem_count = info.len,
                     .sentinel = info.sentinel,
-                    .elem_ty = try analyser.allocType(try analyser.bracketAccessTypeFromIPIndex(info.child)),
+                    .elem_ty = try asta.allocType(try asta.bracketAccessTypeFromIPIndex(info.child)),
                 },
             },
             .is_type_val = true,
@@ -1159,16 +1159,16 @@ fn bracketAccessTypeFromIPIndex(analyser: *Analyser, ip_index: InternPool.Index)
                     .size = info.flags.size,
                     .sentinel = info.sentinel,
                     .is_const = info.flags.is_const,
-                    .elem_ty = try analyser.allocType(try analyser.bracketAccessTypeFromIPIndex(info.elem_type)),
+                    .elem_ty = try asta.allocType(try asta.bracketAccessTypeFromIPIndex(info.elem_type)),
                 },
             },
             .is_type_val = true,
         },
-        else => Type.fromIP(analyser, .type_type, ip_index),
+        else => Type.fromIP(asta, .type_type, ip_index),
     };
 }
 
-pub fn resolveBracketAccessTypeFromBinding(analyser: *Analyser, lhs_binding: Binding, rhs: BracketAccess) error{OutOfMemory}!?Type {
+pub fn resolveBracketAccessTypeFromBinding(asta: *Asta, lhs_binding: Binding, rhs: BracketAccess) error{OutOfMemory}!?Type {
     const lhs = lhs_binding.type;
     const is_const = lhs_binding.is_const;
     if (lhs.is_type_val) return null;
@@ -1180,12 +1180,12 @@ pub fn resolveBracketAccessTypeFromBinding(analyser: *Analyser, lhs_binding: Bin
             .single => |index_maybe| {
                 const index = index_maybe orelse return null;
                 if (index >= fields.len) return null;
-                return try fields[@intCast(index)].instanceTypeVal(analyser);
+                return try fields[@intCast(index)].instanceTypeVal(asta);
             },
             .open, .range => return null,
         },
         .array => |info| switch (rhs) {
-            .single => return try info.elem_ty.instanceTypeVal(analyser),
+            .single => return try info.elem_ty.instanceTypeVal(asta),
             .open => |access| {
                 if (access.start) |start| {
                     result = .{ .array = null };
@@ -1227,7 +1227,7 @@ pub fn resolveBracketAccessTypeFromBinding(analyser: *Analyser, lhs_binding: Bin
                 },
             },
             .many, .slice, .c => switch (rhs) {
-                .single => try info.elem_ty.instanceTypeVal(analyser),
+                .single => try info.elem_ty.instanceTypeVal(asta),
                 .open => lhs,
                 .range => |access| {
                     if (access.bounds) |bounds| {
@@ -1240,11 +1240,11 @@ pub fn resolveBracketAccessTypeFromBinding(analyser: *Analyser, lhs_binding: Bin
             },
         },
         .ip_index => |payload| {
-            const ty = try analyser.bracketAccessTypeFromIPIndex(payload.type);
-            const instance = try ty.instanceTypeVal(analyser);
+            const ty = try asta.bracketAccessTypeFromIPIndex(payload.type);
+            const instance = try ty.instanceTypeVal(asta);
             const binding: Binding = .{ .type = instance.?, .is_const = is_const };
             if (lhs.eql(binding.type)) return null;
-            return analyser.resolveBracketAccessTypeFromBinding(binding, rhs);
+            return asta.resolveBracketAccessTypeFromBinding(binding, rhs);
         },
         else => return null,
     };
@@ -1256,7 +1256,7 @@ pub fn resolveBracketAccessTypeFromBinding(analyser: *Analyser, lhs_binding: Bin
                     .size = .one,
                     .sentinel = .none,
                     .is_const = is_const,
-                    .elem_ty = try analyser.allocType(.{
+                    .elem_ty = try asta.allocType(.{
                         .data = .{
                             .array = .{
                                 .elem_count = elem_count,
@@ -1284,7 +1284,7 @@ pub fn resolveBracketAccessTypeFromBinding(analyser: *Analyser, lhs_binding: Bin
     };
 }
 
-pub fn resolvePropertyType(analyser: *Analyser, ty: Type, name: []const u8) error{OutOfMemory}!?Type {
+pub fn resolvePropertyType(asta: *Asta, ty: Type, name: []const u8) error{OutOfMemory}!?Type {
     if (ty.is_type_val)
         return null;
 
@@ -1292,13 +1292,13 @@ pub fn resolvePropertyType(analyser: *Analyser, ty: Type, name: []const u8) erro
         .pointer => |info| switch (info.size) {
             .one => {
                 if (std.mem.eql(u8, "*", name)) {
-                    return info.elem_ty.instanceTypeVal(analyser);
+                    return info.elem_ty.instanceTypeVal(asta);
                 }
                 // One level of indirection is handled by resolveDerefType
             },
             .slice => {
                 if (std.mem.eql(u8, "len", name)) {
-                    return Type.fromIP(analyser, .usize_type, null);
+                    return Type.fromIP(asta, .usize_type, null);
                 }
 
                 if (std.mem.eql(u8, "ptr", name)) {
@@ -1321,30 +1321,30 @@ pub fn resolvePropertyType(analyser: *Analyser, ty: Type, name: []const u8) erro
         .array => |info| {
             if (std.mem.eql(u8, "len", name)) {
                 if (info.elem_count) |elem_count| {
-                    const index = try analyser.ip.get(
+                    const index = try asta.ip.get(
                         .{ .int_u64_value = .{ .ty = .usize_type, .int = elem_count } },
                     );
-                    return Type.fromIP(analyser, .usize_type, index);
+                    return Type.fromIP(asta, .usize_type, index);
                 }
-                return Type.fromIP(analyser, .usize_type, null);
+                return Type.fromIP(asta, .usize_type, null);
             }
         },
 
         .tuple => |info| {
             if (std.mem.eql(u8, "len", name)) {
-                const index = try analyser.ip.get(
+                const index = try asta.ip.get(
                     .{ .int_u64_value = .{ .ty = .usize_type, .int = info.len } },
                 );
-                return Type.fromIP(analyser, .usize_type, index);
+                return Type.fromIP(asta, .usize_type, index);
             }
             if (!allDigits(name)) return null;
             const index = std.fmt.parseInt(u16, name, 10) catch return null;
-            return try analyser.resolveBracketAccessType(ty, .{ .single = index });
+            return try asta.resolveBracketAccessType(ty, .{ .single = index });
         },
 
         .optional => |child_ty| {
             if (std.mem.eql(u8, "?", name)) {
-                return child_ty.instanceTypeVal(analyser);
+                return child_ty.instanceTypeVal(asta);
             }
         },
 
@@ -1362,29 +1362,29 @@ fn allDigits(str: []const u8) bool {
 }
 
 fn resolveOptionalIPValue(
-    analyser: *Analyser,
+    asta: *Asta,
     optional_node: Ast.Node.OptionalIndex,
     handle: *DocumentStore.Handle,
 ) Error!?InternPool.Index {
     const node = optional_node.unwrap() orelse return null;
-    return try analyser.resolveInternPoolValue(.of(node, handle));
+    return try asta.resolveInternPoolValue(.of(node, handle));
 }
 
-fn resolveInternPoolValue(analyser: *Analyser, options: ResolveOptions) Error!?InternPool.Index {
-    const old_resolve_number_literal_values = analyser.resolve_number_literal_values;
-    analyser.resolve_number_literal_values = true;
-    defer analyser.resolve_number_literal_values = old_resolve_number_literal_values;
+fn resolveInternPoolValue(asta: *Asta, options: ResolveOptions) Error!?InternPool.Index {
+    const old_resolve_number_literal_values = asta.resolve_number_literal_values;
+    asta.resolve_number_literal_values = true;
+    defer asta.resolve_number_literal_values = old_resolve_number_literal_values;
 
-    const resolved_length = try analyser.resolveTypeOfNode(options) orelse return null;
+    const resolved_length = try asta.resolveTypeOfNode(options) orelse return null;
     switch (resolved_length.data) {
         .ip_index => |payload| return payload.index,
         else => return null,
     }
 }
 
-fn resolveIntegerLiteral(analyser: *Analyser, comptime T: type, options: ResolveOptions) Error!?T {
-    const ip_index = try analyser.resolveInternPoolValue(options) orelse return null;
-    return analyser.ip.toInt(ip_index, T);
+fn resolveIntegerLiteral(asta: *Asta, comptime T: type, options: ResolveOptions) Error!?T {
+    const ip_index = try asta.resolveInternPoolValue(options) orelse return null;
+    return asta.ip.toInt(ip_index, T);
 }
 
 fn extractArrayData(data: *Type.Data) ?*Type.Data {
@@ -1443,7 +1443,7 @@ const primitives: std.StaticStringMap(InternPool.Index) = .initComptime(.{
     .{ "void", .void_type },
 });
 
-pub fn resolvePrimitive(analyser: *Analyser, identifier_name: []const u8) error{OutOfMemory}!?InternPool.Index {
+pub fn resolvePrimitive(asta: *Asta, identifier_name: []const u8) error{OutOfMemory}!?InternPool.Index {
     if (primitives.get(identifier_name)) |primitive| return primitive;
 
     if (identifier_name.len < 2) return null;
@@ -1461,15 +1461,15 @@ pub fn resolvePrimitive(analyser: *Analyser, identifier_name: []const u8) error{
 
     const bits = std.fmt.parseUnsigned(u16, identifier_name[1..], 10) catch return null;
 
-    return try analyser.ip.get(.{ .int_type = .{
+    return try asta.ip.get(.{ .int_type = .{
         .bits = bits,
         .signedness = signedness,
     } });
 }
 
-fn resolveStringLiteral(analyser: *Analyser, options: ResolveOptions) Error!?[]const u8 {
+fn resolveStringLiteral(asta: *Asta, options: ResolveOptions) Error!?[]const u8 {
     var node_with_handle = options.node_handle;
-    if (try analyser.resolveVarDeclAlias(options)) |decl_with_handle| {
+    if (try asta.resolveVarDeclAlias(options)) |decl_with_handle| {
         if (decl_with_handle.decl == .ast_node) {
             node_with_handle = .{
                 .node = decl_with_handle.decl.ast_node,
@@ -1499,56 +1499,56 @@ fn resolveStringLiteral(analyser: *Analyser, options: ResolveOptions) Error!?[]c
     return field_name[1 .. field_name.len - 1];
 }
 
-fn resolveErrorSetIPIndex(analyser: *Analyser, options: ResolveOptions) Error!?InternPool.Index {
-    const ty = try analyser.resolveTypeOfNodeInternal(options) orelse return null;
+fn resolveErrorSetIPIndex(asta: *Asta, options: ResolveOptions) Error!?InternPool.Index {
+    const ty = try asta.resolveTypeOfNodeInternal(options) orelse return null;
     if (!ty.is_type_val) return null;
     const ip_index = switch (ty.data) {
         .ip_index => |payload| payload.index orelse return null,
         else => return null,
     };
-    if (analyser.ip.zigTypeTag(ip_index) != .error_set) return null;
+    if (asta.ip.zigTypeTag(ip_index) != .error_set) return null;
     return ip_index;
 }
 
-fn resolvePeerTypes(analyser: *Analyser, a: Type, b: Type) Error!?Type {
+fn resolvePeerTypes(asta: *Asta, a: Type, b: Type) Error!?Type {
     if (a.is_type_val or b.is_type_val) return null;
     if (a.eql(b)) return a;
 
     if (a.data == .ip_index and b.data == .ip_index) {
         const a_type = a.data.ip_index.type;
         const b_type = b.data.ip_index.type;
-        if (try analyser.resolvePeerTypesIP(a_type, b_type)) |resolved_type| {
-            return Type.fromIP(analyser, resolved_type, null);
+        if (try asta.resolvePeerTypesIP(a_type, b_type)) |resolved_type| {
+            return Type.fromIP(asta, resolved_type, null);
         }
     }
 
-    return try analyser.resolvePeerTypesInternal(a, b) orelse try analyser.resolvePeerTypesInternal(b, a);
+    return try asta.resolvePeerTypesInternal(a, b) orelse try asta.resolvePeerTypesInternal(b, a);
 }
 
-fn resolvePeerTypesIP(analyser: *Analyser, a: InternPool.Index, b: InternPool.Index) error{OutOfMemory}!?InternPool.Index {
-    const resolved = try analyser.ip.resolvePeerTypes(&.{ a, b }, builtin.target);
+fn resolvePeerTypesIP(asta: *Asta, a: InternPool.Index, b: InternPool.Index) error{OutOfMemory}!?InternPool.Index {
+    const resolved = try asta.ip.resolvePeerTypes(&.{ a, b }, builtin.target);
     if (resolved == .none) return null;
     return resolved;
 }
 
-fn resolvePeerErrorSets(analyser: *Analyser, a: Type, b: Type) Error!?Type {
+fn resolvePeerErrorSets(asta: *Asta, a: Type, b: Type) Error!?Type {
     if (a.data != .ip_index) return null;
     if (b.data != .ip_index) return null;
     if (a.data.ip_index.type != .type_type) return null;
     if (b.data.ip_index.type != .type_type) return null;
     const a_index = a.data.ip_index.index orelse return null;
     const b_index = b.data.ip_index.index orelse return null;
-    if (analyser.ip.zigTypeTag(a_index) != .error_set) return null;
-    if (analyser.ip.zigTypeTag(b_index) != .error_set) return null;
-    const resolved_index = try analyser.ip.errorSetMerge(a_index, b_index);
-    return Type.fromIP(analyser, .type_type, resolved_index);
+    if (asta.ip.zigTypeTag(a_index) != .error_set) return null;
+    if (asta.ip.zigTypeTag(b_index) != .error_set) return null;
+    const resolved_index = try asta.ip.errorSetMerge(a_index, b_index);
+    return Type.fromIP(asta, .type_type, resolved_index);
 }
 
-fn resolvePeerTypesInternal(analyser: *Analyser, a: Type, b: Type) Error!?Type {
+fn resolvePeerTypesInternal(asta: *Asta, a: Type, b: Type) Error!?Type {
     switch (a.data) {
         .compile_error => return b,
         .optional => |a_type| {
-            if (a_type.eql(try b.typeOf(analyser))) {
+            if (a_type.eql(try b.typeOf(asta))) {
                 return a;
             }
             switch (b.data) {
@@ -1558,7 +1558,7 @@ fn resolvePeerTypesInternal(analyser: *Analyser, a: Type, b: Type) Error!?Type {
                             .data = .{
                                 .error_union = .{
                                     .error_set = b_info.error_set,
-                                    .payload = try analyser.allocType(try a.typeOf(analyser)),
+                                    .payload = try asta.allocType(try a.typeOf(asta)),
                                 },
                             },
                             .is_type_val = false,
@@ -1569,7 +1569,7 @@ fn resolvePeerTypesInternal(analyser: *Analyser, a: Type, b: Type) Error!?Type {
             }
         },
         .error_union => |a_info| {
-            if (a_info.payload.eql(try b.typeOf(analyser))) {
+            if (a_info.payload.eql(try b.typeOf(asta))) {
                 return a;
             }
             switch (b.data) {
@@ -1578,15 +1578,15 @@ fn resolvePeerTypesInternal(analyser: *Analyser, a: Type, b: Type) Error!?Type {
                         const a_error_set = a_info.error_set orelse break :blk null;
                         const b_error_set = b_info.error_set orelse break :blk null;
                         if (a_error_set.eql(b_error_set.*)) break :blk a_error_set;
-                        const resolved_error_set = try analyser.resolvePeerErrorSets(a_error_set.*, b_error_set.*) orelse break :blk null;
-                        break :blk try analyser.allocType(resolved_error_set);
+                        const resolved_error_set = try asta.resolvePeerErrorSets(a_error_set.*, b_error_set.*) orelse break :blk null;
+                        break :blk try asta.allocType(resolved_error_set);
                     };
                     const resolved_payload = blk: {
                         if (a_info.payload.eql(b_info.payload.*)) break :blk a_info.payload;
-                        const a_instance = try a_info.payload.instanceTypeVal(analyser) orelse return null;
-                        const b_instance = try b_info.payload.instanceTypeVal(analyser) orelse return null;
-                        const resolved_instance = try analyser.resolvePeerTypes(a_instance, b_instance) orelse return null;
-                        break :blk try analyser.allocType(try resolved_instance.typeOf(analyser));
+                        const a_instance = try a_info.payload.instanceTypeVal(asta) orelse return null;
+                        const b_instance = try b_info.payload.instanceTypeVal(asta) orelse return null;
+                        const resolved_instance = try asta.resolvePeerTypes(a_instance, b_instance) orelse return null;
+                        break :blk try asta.allocType(try resolved_instance.typeOf(asta));
                     };
                     return .{
                         .data = .{
@@ -1601,7 +1601,7 @@ fn resolvePeerTypesInternal(analyser: *Analyser, a: Type, b: Type) Error!?Type {
                 else => {},
             }
         },
-        .ip_index => |a_payload| switch (analyser.ip.zigTypeTag(a_payload.type) orelse return null) {
+        .ip_index => |a_payload| switch (asta.ip.zigTypeTag(a_payload.type) orelse return null) {
             .noreturn => return b,
             .null => switch (b.data) {
                 .optional => return b,
@@ -1610,8 +1610,8 @@ fn resolvePeerTypesInternal(analyser: *Analyser, a: Type, b: Type) Error!?Type {
                         .data = .{
                             .error_union = .{
                                 .error_set = b_info.error_set,
-                                .payload = try analyser.allocType(.{
-                                    .data = .{ .optional = try analyser.allocType(b_info.payload.*) },
+                                .payload = try asta.allocType(.{
+                                    .data = .{ .optional = try asta.allocType(b_info.payload.*) },
                                     .is_type_val = true,
                                 }),
                             },
@@ -1620,18 +1620,18 @@ fn resolvePeerTypesInternal(analyser: *Analyser, a: Type, b: Type) Error!?Type {
                     };
                 },
                 else => return .{
-                    .data = .{ .optional = try analyser.allocType(try b.typeOf(analyser)) },
+                    .data = .{ .optional = try asta.allocType(try b.typeOf(asta)) },
                     .is_type_val = false,
                 },
             },
             .error_set => switch (b.data) {
                 .error_union => |b_info| {
                     const resolved_error_set = blk: {
-                        const a_error_set = try a.typeOf(analyser);
+                        const a_error_set = try a.typeOf(asta);
                         const b_error_set = b_info.error_set orelse break :blk null;
                         if (a_error_set.eql(b_error_set.*)) break :blk b_error_set;
-                        const resolved_error_set = try analyser.resolvePeerErrorSets(a_error_set, b_error_set.*) orelse break :blk null;
-                        break :blk try analyser.allocType(resolved_error_set);
+                        const resolved_error_set = try asta.resolvePeerErrorSets(a_error_set, b_error_set.*) orelse break :blk null;
+                        break :blk try asta.allocType(resolved_error_set);
                     };
                     return .{
                         .data = .{
@@ -1646,8 +1646,8 @@ fn resolvePeerTypesInternal(analyser: *Analyser, a: Type, b: Type) Error!?Type {
                 else => return .{
                     .data = .{
                         .error_union = .{
-                            .error_set = try analyser.allocType(try a.typeOf(analyser)),
-                            .payload = try analyser.allocType(try b.typeOf(analyser)),
+                            .error_set = try asta.allocType(try a.typeOf(asta)),
+                            .payload = try asta.allocType(try b.typeOf(asta)),
                         },
                     },
                     .is_type_val = false,
@@ -1661,7 +1661,7 @@ fn resolvePeerTypesInternal(analyser: *Analyser, a: Type, b: Type) Error!?Type {
     return null;
 }
 
-fn resolveCallsiteReferences(analyser: *Analyser, decl_handle: DeclWithHandle) Error!?Type {
+fn resolveCallsiteReferences(asta: *Asta, decl_handle: DeclWithHandle) Error!?Type {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
@@ -1673,7 +1673,7 @@ fn resolveCallsiteReferences(analyser: *Analyser, decl_handle: DeclWithHandle) E
     const tree = decl_handle.handle.tree;
 
     // protection against recursive callsite resolution
-    const gop_resolved = try analyser.resolved_callsites.getOrPut(analyser.gpa, pay);
+    const gop_resolved = try asta.resolved_callsites.getOrPut(asta.gpa, pay);
     if (gop_resolved.found_existing) return gop_resolved.value_ptr.*;
     gop_resolved.value_ptr.* = null;
 
@@ -1690,8 +1690,8 @@ fn resolveCallsiteReferences(analyser: *Analyser, decl_handle: DeclWithHandle) E
     }
 
     const refs = try references.callsiteReferences(
-        analyser.arena,
-        analyser,
+        asta.arena,
+        asta,
         .{ .decl = func_decl, .handle = decl_handle.handle, .container_type = decl_handle.container_type },
         false,
         false,
@@ -1715,13 +1715,13 @@ fn resolveCallsiteReferences(analyser: *Analyser, decl_handle: DeclWithHandle) E
 
         var ty = resolve_ty: {
             // don't resolve callsite references while resolving callsite references
-            const old_collect_callsite_references = analyser.collect_callsite_references;
-            defer analyser.collect_callsite_references = old_collect_callsite_references;
-            analyser.collect_callsite_references = false;
+            const old_collect_callsite_references = asta.collect_callsite_references;
+            defer asta.collect_callsite_references = old_collect_callsite_references;
+            asta.collect_callsite_references = false;
 
-            const handle = try analyser.store.getOrLoadHandle(ref.uri) orelse continue;
+            const handle = try asta.store.getOrLoadHandle(ref.uri) orelse continue;
 
-            break :resolve_ty try analyser.resolveTypeOfNode(.of(
+            break :resolve_ty try asta.resolveTypeOfNode(.of(
                 // TODO?: this is a """heuristic based approach"""
                 // perhaps it would be better to use proper self detection
                 // maybe it'd be a perf issue and this is fine?
@@ -1731,23 +1731,23 @@ fn resolveCallsiteReferences(analyser: *Analyser, decl_handle: DeclWithHandle) E
             )) orelse continue;
         };
 
-        ty = try ty.typeOf(analyser);
+        ty = try ty.typeOf(asta);
         std.debug.assert(ty.is_type_val);
 
         const loc = offsets.tokenToPosition(&tree, tree.nodeMainToken(call.ast.params[real_param_idx]), .@"utf-8");
-        try possible.append(analyser.arena, .{
+        try possible.append(asta.arena, .{
             .type = ty,
-            .descriptor = try std.fmt.allocPrint(analyser.arena, "{s}:{d}:{d}", .{ ref.uri, loc.line + 1, loc.character + 1 }),
+            .descriptor = try std.fmt.allocPrint(asta.arena, "{s}:{d}:{d}", .{ ref.uri, loc.line + 1, loc.character + 1 }),
         });
     }
 
-    const maybe_type = try Type.fromEither(analyser, possible.items);
-    if (maybe_type) |ty| analyser.resolved_callsites.getPtr(pay).?.* = ty;
+    const maybe_type = try Type.fromEither(asta, possible.items);
+    if (maybe_type) |ty| asta.resolved_callsites.getPtr(pay).?.* = ty;
     return maybe_type;
 }
 
 fn resolveFunctionTypeFromCall(
-    analyser: *Analyser,
+    asta: *Asta,
     handle: *DocumentStore.Handle,
     call: Ast.full.Call,
     func_ty: Type,
@@ -1759,13 +1759,13 @@ fn resolveFunctionTypeFromCall(
     const func_info = func_ty.data.function;
 
     var meta_params: TokenToTypeMap = switch (func_info.container_type.data) {
-        .container => |info| try info.bound_params.clone(analyser.arena),
+        .container => |info| try info.bound_params.clone(asta.arena),
         else => .empty,
     };
-    errdefer meta_params.deinit(analyser.arena);
+    errdefer meta_params.deinit(asta.arena);
 
     const has_self_param = call.ast.params.len + 1 == func_info.parameters.len and
-        try analyser.isInstanceCall(handle, call, func_ty);
+        try asta.isInstanceCall(handle, call, func_ty);
 
     const parameters = func_info.parameters[@intFromBool(has_self_param)..];
     const arguments = call.ast.params;
@@ -1775,22 +1775,22 @@ fn resolveFunctionTypeFromCall(
         const param_type = param.type;
         if (!param_type.is_type_val) continue;
 
-        const argument_type = (try analyser.resolveTypeOfNodeInternal(.of(arg, handle))) orelse continue;
+        const argument_type = (try asta.resolveTypeOfNodeInternal(.of(arg, handle))) orelse continue;
 
         switch (param_type.data) {
             .ip_index => |info| {
                 if (info.index != .type_type) continue;
                 if (!argument_type.is_type_val) continue;
-                try meta_params.put(analyser.arena, .{ .token = param_name_token, .handle = func_info.handle }, argument_type);
+                try meta_params.put(asta.arena, .{ .token = param_name_token, .handle = func_info.handle }, argument_type);
             },
             .anytype_parameter => |info| {
-                try meta_params.put(analyser.arena, info.token_handle, try argument_type.typeOf(analyser));
+                try meta_params.put(asta.arena, info.token_handle, try argument_type.typeOf(asta));
             },
             else => {},
         }
     }
 
-    return try analyser.resolveGenericType(func_ty, meta_params);
+    return try asta.resolveGenericType(func_ty, meta_params);
 }
 
 const BreakIterator = struct {
@@ -1857,51 +1857,51 @@ const BreakIterator = struct {
     }
 };
 
-pub fn resolveInstanceOfNode(analyser: *Analyser, options: ResolveOptions) Error!?Type {
-    const ty = try analyser.resolveTypeOfNode(options) orelse return null;
-    return ty.instanceTypeVal(analyser);
+pub fn resolveInstanceOfNode(asta: *Asta, options: ResolveOptions) Error!?Type {
+    const ty = try asta.resolveTypeOfNode(options) orelse return null;
+    return ty.instanceTypeVal(asta);
 }
 
 /// Resolves the type of an Ast Node.
 /// Returns `null` if the type could not be resolved.
-pub fn resolveTypeOfNode(analyser: *Analyser, options: ResolveOptions) Error!?Type {
-    const binding = try analyser.resolveBindingOfNode(options) orelse return null;
+pub fn resolveTypeOfNode(asta: *Asta, options: ResolveOptions) Error!?Type {
+    const binding = try asta.resolveBindingOfNode(options) orelse return null;
     return binding.type;
 }
 
-fn resolveTypeOfNodeInternal(analyser: *Analyser, options: ResolveOptions) Error!?Type {
-    const binding = try analyser.resolveBindingOfNodeInternal(options) orelse return null;
+fn resolveTypeOfNodeInternal(asta: *Asta, options: ResolveOptions) Error!?Type {
+    const binding = try asta.resolveBindingOfNodeInternal(options) orelse return null;
     return binding.type;
 }
 
-pub fn resolveBindingOfNode(analyser: *Analyser, options: ResolveOptions) Error!?Binding {
+pub fn resolveBindingOfNode(asta: *Asta, options: ResolveOptions) Error!?Binding {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
-    return analyser.resolveBindingOfNodeInternal(options);
+    return asta.resolveBindingOfNodeInternal(options);
 }
 
-fn resolveBindingOfNodeInternal(analyser: *Analyser, options: ResolveOptions) Error!?Binding {
+fn resolveBindingOfNodeInternal(asta: *Asta, options: ResolveOptions) Error!?Binding {
     const node_handle = options.node_handle;
     const node_with_uri: NodeWithUri = .{
         .node = node_handle.node,
         .uri = node_handle.handle.uri,
     };
-    const gop = try analyser.resolved_nodes.getOrPut(analyser.gpa, node_with_uri);
+    const gop = try asta.resolved_nodes.getOrPut(asta.gpa, node_with_uri);
     if (gop.found_existing) return gop.value_ptr.*;
 
     // we insert null before resolving the type so that a recursive definition doesn't result in an infinite loop
     gop.value_ptr.* = null;
 
-    const binding = try analyser.resolveBindingOfNodeUncached(options);
+    const binding = try asta.resolveBindingOfNodeUncached(options);
     if (binding != null) {
-        analyser.resolved_nodes.getPtr(node_with_uri).?.* = binding;
+        asta.resolved_nodes.getPtr(node_with_uri).?.* = binding;
     }
 
     return binding;
 }
 
-fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error!?Type {
+fn resolveTypeOfNodeUncached(asta: *Asta, options: ResolveOptions) Error!?Type {
     const node_handle = options.node_handle;
     const node = node_handle.node;
     const handle = node_handle.handle;
@@ -1917,7 +1917,7 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
             var fallback_type: ?Type = null;
 
             if (var_decl.ast.type_node.unwrap()) |type_node| blk: {
-                const decl_type = try analyser.resolveTypeOfNodeInternal(.{
+                const decl_type = try asta.resolveTypeOfNodeInternal(.{
                     .node_handle = .of(type_node, handle),
                     .container_type = options.container_type,
                 }) orelse break :blk;
@@ -1925,12 +1925,12 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
                     fallback_type = decl_type;
                     break :blk;
                 }
-                return try decl_type.instanceTypeVal(analyser);
+                return try decl_type.instanceTypeVal(asta);
             }
 
             if (var_decl.ast.init_node.unwrap()) |init_node| blk: {
-                return try analyser.resolveTypeOfNodeInternal(.of(init_node, handle)) orelse
-                    (try airaResolveDecl(analyser, .{ .decl = .{ .ast_node = node }, .handle = handle })) orelse break :blk;
+                return try asta.resolveTypeOfNodeInternal(.of(init_node, handle)) orelse
+                    (try airaResolveDecl(asta, .{ .decl = .{ .ast_node = node }, .handle = handle })) orelse break :blk;
             }
             return fallback_type;
         },
@@ -1942,11 +1942,11 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
             var buffer: [1]Ast.Node.Index = undefined;
             const call = tree.fullCall(&buffer, node).?;
 
-            const ty = try analyser.resolveTypeOfNodeInternal(.of(call.ast.fn_expr, handle)) orelse return null;
-            var func_ty = try analyser.resolveFuncProtoOfCallable(ty) orelse return null;
+            const ty = try asta.resolveTypeOfNodeInternal(.of(call.ast.fn_expr, handle)) orelse return null;
+            var func_ty = try asta.resolveFuncProtoOfCallable(ty) orelse return null;
             if (func_ty.is_type_val) return null;
 
-            func_ty = try analyser.resolveFunctionTypeFromCall(handle, call, func_ty);
+            func_ty = try asta.resolveFunctionTypeFromCall(handle, call, func_ty);
             const func_info = func_ty.data.function;
             return func_info.return_value.*;
         },
@@ -1954,27 +1954,27 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
         .container_field_init,
         .container_field_align,
         => {
-            const container_type = options.container_type orelse try analyser.innermostContainer(handle, tree.tokenStart(tree.firstToken(node)));
+            const container_type = options.container_type orelse try asta.innermostContainer(handle, tree.tokenStart(tree.firstToken(node)));
             if (container_type.isEnumType())
-                return try container_type.instanceTypeVal(analyser);
+                return try container_type.instanceTypeVal(asta);
 
             var field = tree.fullContainerField(node).?;
 
             if (container_type.isTaggedUnion()) {
                 field.convertToNonTupleLike(tree);
                 if (field.ast.type_expr == .none)
-                    return Type.fromIP(analyser, .void_type, null);
+                    return Type.fromIP(asta, .void_type, null);
             }
 
             const base = field.ast.type_expr.unwrap().?;
-            const base_type = (try analyser.resolveTypeOfNodeInternal(.of(base, handle))) orelse return null;
-            return try base_type.instanceTypeVal(analyser);
+            const base_type = (try asta.resolveTypeOfNodeInternal(.of(base, handle))) orelse return null;
+            return try base_type.instanceTypeVal(asta);
         },
         .@"comptime",
         .@"nosuspend",
-        => return try analyser.resolveTypeOfNodeInternal(.of(tree.nodeData(node).node, handle)),
+        => return try asta.resolveTypeOfNodeInternal(.of(tree.nodeData(node).node, handle)),
         .grouped_expression,
-        => return try analyser.resolveTypeOfNodeInternal(.of(tree.nodeData(node).node_and_token[0], handle)),
+        => return try asta.resolveTypeOfNodeInternal(.of(tree.nodeData(node).node_and_token[0], handle)),
         .struct_init,
         .struct_init_comma,
         .struct_init_one,
@@ -1984,52 +1984,52 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
             const struct_init = tree.fullStructInit(&buffer, node).?;
 
             const type_expr = struct_init.ast.type_expr.unwrap().?;
-            const lhs = try analyser.resolveTypeOfNodeInternal(.of(type_expr, handle)) orelse return null;
+            const lhs = try asta.resolveTypeOfNodeInternal(.of(type_expr, handle)) orelse return null;
 
             if (lhs.data == .array and lhs.data.array.elem_count == null) {
                 var ty = lhs;
                 ty.data.array.elem_count = struct_init.ast.fields.len;
-                return try ty.instanceTypeVal(analyser);
+                return try ty.instanceTypeVal(asta);
             }
-            return try lhs.instanceTypeVal(analyser);
+            return try lhs.instanceTypeVal(asta);
         },
         .unwrap_optional => {
             const lhs_node, _ = tree.nodeData(node).node_and_token;
 
-            const base_type = try analyser.resolveTypeOfNodeInternal(.of(lhs_node, handle)) orelse return null;
+            const base_type = try asta.resolveTypeOfNodeInternal(.of(lhs_node, handle)) orelse return null;
 
-            return try analyser.resolveOptionalUnwrap(base_type);
+            return try asta.resolveOptionalUnwrap(base_type);
         },
         .@"orelse" => {
             const lhs_node, const rhs_node = tree.nodeData(node).node_and_node;
 
-            const lhs = try analyser.resolveTypeOfNodeInternal(.of(lhs_node, handle)) orelse return null;
+            const lhs = try asta.resolveTypeOfNodeInternal(.of(lhs_node, handle)) orelse return null;
 
-            const rhs = try analyser.resolveTypeOfNodeInternal(.of(rhs_node, handle)) orelse return try analyser.resolveOptionalUnwrap(lhs);
+            const rhs = try asta.resolveTypeOfNodeInternal(.of(rhs_node, handle)) orelse return try asta.resolveOptionalUnwrap(lhs);
 
-            return try analyser.resolveOrelseType(lhs, rhs);
+            return try asta.resolveOrelseType(lhs, rhs);
         },
         .@"catch" => {
             const lhs_node, _ = tree.nodeData(node).node_and_node;
 
-            const lhs = try analyser.resolveTypeOfNodeInternal(.of(lhs_node, handle)) orelse return null;
+            const lhs = try asta.resolveTypeOfNodeInternal(.of(lhs_node, handle)) orelse return null;
 
-            return try analyser.resolveUnwrapErrorUnionType(lhs, .payload);
+            return try asta.resolveUnwrapErrorUnionType(lhs, .payload);
         },
         .@"try" => {
             const expr_node = tree.nodeData(node).node;
 
-            const base_type = try analyser.resolveTypeOfNodeInternal(.of(expr_node, handle)) orelse return null;
+            const base_type = try asta.resolveTypeOfNodeInternal(.of(expr_node, handle)) orelse return null;
 
-            return try analyser.resolveUnwrapErrorUnionType(base_type, .payload);
+            return try asta.resolveUnwrapErrorUnionType(base_type, .payload);
         },
         .optional_type => {
             const expr_node = tree.nodeData(node).node;
 
-            const child_ty = try analyser.resolveTypeOfNodeInternal(.of(expr_node, handle)) orelse return null;
+            const child_ty = try asta.resolveTypeOfNodeInternal(.of(expr_node, handle)) orelse return null;
             if (!child_ty.is_type_val) return null;
 
-            return .{ .data = .{ .optional = try analyser.allocType(child_ty) }, .is_type_val = true };
+            return .{ .data = .{ .optional = try asta.allocType(child_ty) }, .is_type_val = true };
         },
         .ptr_type_aligned,
         .ptr_type_sentinel,
@@ -2038,9 +2038,9 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
         => {
             const ptr_info = ast.fullPtrType(tree, node).?;
 
-            const sentinel = try analyser.resolveOptionalIPValue(ptr_info.ast.sentinel, handle) orelse .none;
+            const sentinel = try asta.resolveOptionalIPValue(ptr_info.ast.sentinel, handle) orelse .none;
 
-            const elem_ty = try analyser.resolveTypeOfNodeInternal(.of(ptr_info.ast.child_type, handle)) orelse return null;
+            const elem_ty = try asta.resolveTypeOfNodeInternal(.of(ptr_info.ast.child_type, handle)) orelse return null;
             if (!elem_ty.is_type_val) return null;
 
             return .{
@@ -2049,7 +2049,7 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
                         .size = ptr_info.size,
                         .sentinel = sentinel,
                         .is_const = ptr_info.const_token != null,
-                        .elem_ty = try analyser.allocType(elem_ty),
+                        .elem_ty = try asta.allocType(elem_ty),
                     },
                 },
                 .is_type_val = true,
@@ -2060,17 +2060,17 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
         => {
             const array_info = tree.fullArrayType(node).?;
 
-            const elem_count = try analyser.resolveIntegerLiteral(u64, .of(array_info.ast.elem_count, handle));
-            const sentinel = try analyser.resolveOptionalIPValue(array_info.ast.sentinel, handle) orelse .none;
+            const elem_count = try asta.resolveIntegerLiteral(u64, .of(array_info.ast.elem_count, handle));
+            const sentinel = try asta.resolveOptionalIPValue(array_info.ast.sentinel, handle) orelse .none;
 
-            const elem_ty = try analyser.resolveTypeOfNodeInternal(.of(array_info.ast.elem_type, handle)) orelse return null;
+            const elem_ty = try asta.resolveTypeOfNodeInternal(.of(array_info.ast.elem_type, handle)) orelse return null;
             if (!elem_ty.is_type_val) return null;
 
             return .{
                 .data = .{ .array = .{
                     .elem_count = elem_count,
                     .sentinel = sentinel,
-                    .elem_ty = try analyser.allocType(elem_ty),
+                    .elem_ty = try asta.allocType(elem_ty),
                 } },
                 .is_type_val = true,
             };
@@ -2088,19 +2088,19 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
             const array_init_info = tree.fullArrayInit(&buffer, node).?;
 
             if (array_init_info.ast.type_expr.unwrap()) |type_expr| blk: {
-                const array_ty = try analyser.resolveTypeOfNode(.of(type_expr, handle)) orelse break :blk;
+                const array_ty = try asta.resolveTypeOfNode(.of(type_expr, handle)) orelse break :blk;
                 if (array_ty.data == .array and array_ty.data.array.elem_count == null) {
                     var ty = array_ty;
                     ty.data.array.elem_count = array_init_info.ast.elements.len;
-                    return try ty.instanceTypeVal(analyser);
+                    return try ty.instanceTypeVal(asta);
                 }
-                return try array_ty.instanceTypeVal(analyser);
+                return try array_ty.instanceTypeVal(asta);
             }
 
-            const elem_ty_slice = try analyser.arena.alloc(Type, array_init_info.ast.elements.len);
+            const elem_ty_slice = try asta.arena.alloc(Type, array_init_info.ast.elements.len);
             for (elem_ty_slice, array_init_info.ast.elements) |*elem_ty, element| {
-                elem_ty.* = try analyser.resolveTypeOfNodeInternal(.of(element, handle)) orelse return null;
-                elem_ty.* = try elem_ty.typeOf(analyser);
+                elem_ty.* = try asta.resolveTypeOfNodeInternal(.of(element, handle)) orelse return null;
+                elem_ty.* = try elem_ty.typeOf(asta);
             }
             return .{
                 .data = .{ .tuple = elem_ty_slice },
@@ -2110,16 +2110,16 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
         .error_union => {
             const lhs, const rhs = tree.nodeData(node).node_and_node;
 
-            const error_set = try analyser.resolveTypeOfNodeInternal(.of(lhs, handle)) orelse return null;
+            const error_set = try asta.resolveTypeOfNodeInternal(.of(lhs, handle)) orelse return null;
             if (!error_set.is_type_val) return null;
 
-            const payload = try analyser.resolveTypeOfNodeInternal(.of(rhs, handle)) orelse return null;
+            const payload = try asta.resolveTypeOfNodeInternal(.of(rhs, handle)) orelse return null;
             if (!payload.is_type_val) return null;
 
             return .{
                 .data = .{ .error_union = .{
-                    .error_set = try analyser.allocType(error_set),
-                    .payload = try analyser.allocType(payload),
+                    .error_set = try asta.allocType(error_set),
+                    .payload = try asta.allocType(payload),
                 } },
                 .is_type_val = true,
             };
@@ -2127,28 +2127,28 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
 
         .merge_error_sets => {
             const lhs, const rhs = tree.nodeData(node).node_and_node;
-            const lhs_index = try analyser.resolveErrorSetIPIndex(.of(lhs, handle)) orelse return null;
-            const rhs_index = try analyser.resolveErrorSetIPIndex(.of(rhs, handle)) orelse return null;
-            const ip_index = try analyser.ip.errorSetMerge(lhs_index, rhs_index);
-            return Type.fromIP(analyser, .type_type, ip_index);
+            const lhs_index = try asta.resolveErrorSetIPIndex(.of(lhs, handle)) orelse return null;
+            const rhs_index = try asta.resolveErrorSetIPIndex(.of(rhs, handle)) orelse return null;
+            const ip_index = try asta.ip.errorSetMerge(lhs_index, rhs_index);
+            return Type.fromIP(asta, .type_type, ip_index);
         },
 
         .error_set_decl => {
             const lbrace, const rbrace = tree.nodeData(node).token_and_token;
             var strings: std.AutoArrayHashMapUnmanaged(InternPool.String, void) = .empty;
-            defer strings.deinit(analyser.gpa);
+            defer strings.deinit(asta.gpa);
             var i: usize = 0;
             for (lbrace + 1..rbrace) |tok_i| {
                 if (tree.tokenTag(@intCast(tok_i)) != .identifier) continue;
                 const identifier_token: Ast.TokenIndex = @intCast(tok_i);
                 defer i += 1;
                 const name = offsets.tokenToSlice(tree, identifier_token);
-                const index = try analyser.ip.string_pool.getOrPutString(analyser.gpa, name);
-                try strings.put(analyser.gpa, index, {});
+                const index = try asta.ip.string_pool.getOrPutString(asta.gpa, name);
+                try strings.put(asta.gpa, index, {});
             }
-            const names = try analyser.ip.getStringSlice(strings.keys());
-            const ip_index = try analyser.ip.get(.{ .error_set_type = .{ .owner_decl = .none, .names = names } });
-            return Type.fromIP(analyser, .type_type, ip_index);
+            const names = try asta.ip.getStringSlice(strings.keys());
+            const ip_index = try asta.ip.get(.{ .error_set_type = .{ .owner_decl = .none, .names = names } });
+            return Type.fromIP(asta, .type_type, ip_index);
         },
 
         .container_decl,
@@ -2178,14 +2178,14 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
                 const container_decl = tree.fullContainerDecl(&buffer, node).?;
                 if (container_decl.ast.members.len == 0) break :not_a_tuple; // technically a tuple
                 if (tree.tokenTag(container_decl.ast.main_token) != .keyword_struct) break :not_a_tuple;
-                const elem_ty_slice = try analyser.arena.alloc(Type, container_decl.ast.members.len);
+                const elem_ty_slice = try asta.arena.alloc(Type, container_decl.ast.members.len);
 
                 var has_unresolved_fields = false;
                 for (elem_ty_slice, container_decl.ast.members) |*elem_ty, member_node| {
                     const container_field = tree.fullContainerField(member_node) orelse break :not_a_tuple;
                     if (!container_field.ast.tuple_like) break :not_a_tuple;
                     const type_expr = container_field.ast.type_expr.unwrap().?;
-                    elem_ty.* = try analyser.resolveTypeOfNodeInternal(.of(type_expr, handle)) orelse {
+                    elem_ty.* = try asta.resolveTypeOfNodeInternal(.of(type_expr, handle)) orelse {
                         has_unresolved_fields = true;
                         continue;
                     };
@@ -2199,7 +2199,7 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
             }
 
             // TODO: use map? idk
-            return try analyser.innermostContainer(handle, tree.tokenStart(tree.firstToken(node)));
+            return try asta.innermostContainer(handle, tree.tokenStart(tree.firstToken(node)));
         },
         .builtin_call,
         .builtin_call_comma,
@@ -2215,7 +2215,7 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
             switch (item.tag) {
                 .This => {
                     if (params.len != 0) return null;
-                    return options.container_type orelse try analyser.innermostContainer(handle, tree.tokenStart(tree.firstToken(node)));
+                    return options.container_type orelse try asta.innermostContainer(handle, tree.tokenStart(tree.firstToken(node)));
                 },
                 .as,
                 .atomic_load,
@@ -2225,14 +2225,14 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
                 .union_init,
                 => {
                     if (params.len < 1) return null;
-                    const ty = (try analyser.resolveTypeOfNodeInternal(.of(params[0], handle))) orelse return null;
-                    return try ty.instanceTypeVal(analyser);
+                    const ty = (try asta.resolveTypeOfNodeInternal(.of(params[0], handle))) orelse return null;
+                    return try ty.instanceTypeVal(asta);
                 },
 
                 .c_va_arg => {
                     if (params.len < 2) return null;
-                    const ty = (try analyser.resolveTypeOfNodeInternal(.of(params[1], handle))) orelse return null;
-                    return try ty.instanceTypeVal(analyser);
+                    const ty = (try asta.resolveTypeOfNodeInternal(.of(params[1], handle))) orelse return null;
+                    return try ty.instanceTypeVal(asta);
                 },
                 .sqrt,
                 .sin,
@@ -2249,18 +2249,18 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
                 .round,
                 => {
                     if (params.len != 1) return null;
-                    const ty = (try analyser.resolveTypeOfNodeInternal(.of(params[0], handle))) orelse return null;
+                    const ty = (try asta.resolveTypeOfNodeInternal(.of(params[0], handle))) orelse return null;
                     const payload = switch (ty.data) {
                         .ip_index => |payload| payload,
                         else => return null,
                     };
-                    if (!analyser.ip.isFloat(analyser.ip.scalarType(payload.type))) return null;
-                    return Type.fromIP(analyser, payload.type, null);
+                    if (!asta.ip.isFloat(asta.ip.scalarType(payload.type))) return null;
+                    return Type.fromIP(asta, payload.type, null);
                 },
                 .abs => {
                     if (params.len != 1) return null;
 
-                    const ty = try analyser.resolveTypeOfNodeInternal(.of(params[0], handle)) orelse return null;
+                    const ty = try asta.resolveTypeOfNodeInternal(.of(params[0], handle)) orelse return null;
 
                     const payload = switch (ty.data) {
                         .ip_index => |payload| payload,
@@ -2269,25 +2269,25 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
 
                     // Based on Sema.zirAbs
                     const operand_ty = payload.type;
-                    const scalar_ty = analyser.ip.scalarType(operand_ty);
-                    const scalar_tag = analyser.ip.zigTypeTag(scalar_ty) orelse return null;
+                    const scalar_ty = asta.ip.scalarType(operand_ty);
+                    const scalar_tag = asta.ip.zigTypeTag(scalar_ty) orelse return null;
                     const result_ty = switch (scalar_tag) {
                         .comptime_float, .float, .comptime_int => operand_ty,
-                        .int => if (analyser.ip.isSignedInt(scalar_ty, builtin.target))
-                            try analyser.ip.toUnsigned(operand_ty, builtin.target)
+                        .int => if (asta.ip.isSignedInt(scalar_ty, builtin.target))
+                            try asta.ip.toUnsigned(operand_ty, builtin.target)
                         else
                             operand_ty,
                         else => return null,
                     };
 
-                    return Type.fromIP(analyser, result_ty, null);
+                    return Type.fromIP(asta, result_ty, null);
                 },
                 .TypeOf => {
                     // TODO Do peer type resolution, we just keep the first for now.
 
                     if (params.len < 1) return null;
-                    var resolved_type = (try analyser.resolveTypeOfNodeInternal(.of(params[0], handle))) orelse return null;
-                    return try resolved_type.typeOf(analyser);
+                    var resolved_type = (try asta.resolveTypeOfNodeInternal(.of(params[0], handle))) orelse return null;
+                    return try resolved_type.typeOf(asta);
                 },
                 .import => {
                     if (params.len == 0) return null;
@@ -2295,17 +2295,17 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
                     if (tree.nodeTag(import_param) != .string_literal) return null;
 
                     const import_str = tree.tokenSlice(tree.nodeMainToken(import_param));
-                    const import_uri = (try analyser.store.uriFromImportStr(
-                        analyser.arena,
+                    const import_uri = (try asta.store.uriFromImportStr(
+                        asta.arena,
                         handle,
                         import_str[1 .. import_str.len - 1],
-                    )) orelse (try analyser.store.uriFromImportStr(
-                        analyser.arena,
-                        analyser.root_handle orelse return null,
+                    )) orelse (try asta.store.uriFromImportStr(
+                        asta.arena,
+                        asta.root_handle orelse return null,
                         import_str[1 .. import_str.len - 1],
                     )) orelse return null;
 
-                    const new_handle = try analyser.store.getOrLoadHandle(import_uri) orelse return null;
+                    const new_handle = try asta.store.getOrLoadHandle(import_uri) orelse return null;
 
                     return .{
                         .data = .{ .container = .root(new_handle) },
@@ -2315,56 +2315,56 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
                 .FieldType => {
                     if (params.len < 2) return null;
 
-                    const container_type = (try analyser.resolveTypeOfNodeInternal(.of(params[0], handle))) orelse return null;
-                    const instance = try container_type.instanceTypeVal(analyser) orelse return null;
+                    const container_type = (try asta.resolveTypeOfNodeInternal(.of(params[0], handle))) orelse return null;
+                    const instance = try container_type.instanceTypeVal(asta) orelse return null;
 
-                    const field_name = try analyser.resolveStringLiteral(.of(params[1], handle)) orelse return null;
+                    const field_name = try asta.resolveStringLiteral(.of(params[1], handle)) orelse return null;
 
-                    const field = try instance.lookupSymbol(analyser, field_name) orelse return null;
-                    const result = try field.resolveType(analyser) orelse return null;
-                    return try result.typeOf(analyser);
+                    const field = try instance.lookupSymbol(asta, field_name) orelse return null;
+                    const result = try field.resolveType(asta) orelse return null;
+                    return try result.typeOf(asta);
                 },
                 .field => {
                     if (params.len < 2) return null;
 
-                    const lhs = (try analyser.resolveTypeOfNodeInternal(.of(params[0], handle))) orelse return null;
+                    const lhs = (try asta.resolveTypeOfNodeInternal(.of(params[0], handle))) orelse return null;
 
-                    const field_name = try analyser.resolveStringLiteral(.of(params[1], handle)) orelse return null;
+                    const field_name = try asta.resolveStringLiteral(.of(params[1], handle)) orelse return null;
 
-                    return try analyser.resolveFieldAccess(lhs, field_name);
+                    return try asta.resolveFieldAccess(lhs, field_name);
                 },
                 .compile_error => {
                     return .{ .data = .{ .compile_error = node_handle }, .is_type_val = false };
                 },
                 .EnumLiteral => {
-                    return Type.fromIP(analyser, .type_type, .enum_literal_type);
+                    return Type.fromIP(asta, .type_type, .enum_literal_type);
                 },
                 .Vector => {
                     if (params.len != 2) return null;
 
-                    const child_ty = try analyser.resolveTypeOfNodeInternal(.of(params[1], handle)) orelse return null;
+                    const child_ty = try asta.resolveTypeOfNodeInternal(.of(params[1], handle)) orelse return null;
                     if (!child_ty.is_type_val) return null;
 
                     const child_ty_ip_index = switch (child_ty.data) {
-                        .ip_index => |payload| payload.index orelse try analyser.ip.getUnknown(payload.type),
+                        .ip_index => |payload| payload.index orelse try asta.ip.getUnknown(payload.type),
                         else => return null,
                     };
 
-                    const len = try analyser.resolveIntegerLiteral(u32, .of(params[0], handle)) orelse
+                    const len = try asta.resolveIntegerLiteral(u32, .of(params[0], handle)) orelse
                         return null; // `InternPool.Key.Vector.len` can't represent unknown length yet
 
-                    const vector_ty_ip_index = try analyser.ip.get(.{
+                    const vector_ty_ip_index = try asta.ip.get(.{
                         .vector_type = .{
                             .len = len,
                             .child = child_ty_ip_index,
                         },
                     });
 
-                    return Type.fromIP(analyser, .type_type, vector_ty_ip_index);
+                    return Type.fromIP(asta, .type_type, vector_ty_ip_index);
                 },
                 else => {
                     const data = version_data.builtins.get(call_name) orelse return null;
-                    return analyser.resolveLangrefType(data.return_type);
+                    return asta.resolveLangrefType(data.return_type);
                 },
             }
         },
@@ -2377,8 +2377,8 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
             var buf: [1]Ast.Node.Index = undefined;
             const fn_proto = tree.fullFnProto(&buf, node).?;
 
-            const container_type = options.container_type orelse try analyser.innermostContainer(handle, tree.tokenStart(fn_proto.ast.fn_token));
-            const doc_comments = try getDocComments(analyser.arena, tree, node);
+            const container_type = options.container_type orelse try asta.innermostContainer(handle, tree.tokenStart(fn_proto.ast.fn_token));
+            const doc_comments = try getDocComments(asta.arena, tree, node);
             const name = if (fn_proto.name_token) |t| tree.tokenSlice(t) else null;
 
             var parameters: std.ArrayList(Type.Data.Parameter) = .empty;
@@ -2392,7 +2392,7 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
 
                 var param_comments: ?[]const u8 = null;
                 if (param.first_doc_comment) |dc| {
-                    param_comments = try collectDocComments(analyser.arena, tree, dc, false);
+                    param_comments = try collectDocComments(asta.arena, tree, dc, false);
                 }
 
                 var param_modifier: ?Type.Data.Parameter.Modifier = null;
@@ -2411,7 +2411,7 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
 
                 const param_type: Type = param_type: {
                     if (param.type_expr) |type_expr| blk: {
-                        const ty = try analyser.resolveTypeOfNode(.of(type_expr, handle)) orelse {
+                        const ty = try asta.resolveTypeOfNode(.of(type_expr, handle)) orelse {
                             break :blk;
                         };
                         if (!ty.is_type_val) {
@@ -2439,10 +2439,10 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
                             else => unreachable,
                         }
                     }
-                    break :param_type Type.fromIP(analyser, .type_type, .unknown_type);
+                    break :param_type Type.fromIP(asta, .type_type, .unknown_type);
                 };
 
-                try parameters.append(analyser.arena, .{
+                try parameters.append(asta.arena, .{
                     .doc_comments = param_comments,
                     .modifier = param_modifier,
                     .name = param_name,
@@ -2451,18 +2451,18 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
                 });
             }
 
-            const return_value = try analyser.resolveReturnValueOfFuncNode(handle, node) orelse
-                Type.fromIP(analyser, .unknown_type, null);
+            const return_value = try asta.resolveReturnValueOfFuncNode(handle, node) orelse
+                Type.fromIP(asta, .unknown_type, null);
 
             const info: Type.Data.Function = .{
                 .handle = handle,
                 .fn_token = fn_proto.ast.fn_token,
-                .container_type = try analyser.allocType(container_type),
+                .container_type = try asta.allocType(container_type),
                 .doc_comments = doc_comments,
                 .name = name,
                 .parameters = parameters.items,
                 .has_varargs = has_varargs,
-                .return_value = try analyser.allocType(return_value),
+                .return_value = try asta.allocType(return_value),
             };
 
             // This is a function type
@@ -2478,15 +2478,15 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
             var either_buffer: [2]Type.TypeWithDescriptor = undefined;
             var either: std.ArrayList(Type.TypeWithDescriptor) = .initBuffer(&either_buffer);
 
-            if (try analyser.resolveTypeOfNodeInternal(.of(if_node.ast.then_expr, handle))) |t| {
+            if (try asta.resolveTypeOfNodeInternal(.of(if_node.ast.then_expr, handle))) |t| {
                 either.appendAssumeCapacity(.{ .type = t, .descriptor = offsets.nodeToSlice(tree, if_node.ast.cond_expr) });
             }
             if (if_node.ast.else_expr.unwrap()) |else_expr| {
-                if (try analyser.resolveTypeOfNodeInternal(.of(else_expr, handle))) |t| {
-                    either.appendAssumeCapacity(.{ .type = t, .descriptor = try std.fmt.allocPrint(analyser.arena, "!({s})", .{offsets.nodeToSlice(tree, if_node.ast.cond_expr)}) });
+                if (try asta.resolveTypeOfNodeInternal(.of(else_expr, handle))) |t| {
+                    either.appendAssumeCapacity(.{ .type = t, .descriptor = try std.fmt.allocPrint(asta.arena, "!({s})", .{offsets.nodeToSlice(tree, if_node.ast.cond_expr)}) });
                 }
             }
-            return Type.fromEither(analyser, either.items);
+            return Type.fromEither(asta, either.items);
         },
         .@"switch",
         .switch_comma,
@@ -2497,14 +2497,14 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
 
             if (switch_node.label_token) |label_token| {
                 var it: BreakIterator = .{
-                    .walker = try .init(analyser.gpa, tree, node),
+                    .walker = try .init(asta.gpa, tree, node),
                     .label = offsets.identifierTokenToNameSlice(tree, label_token),
                     .allow_unlabeled = false,
                 };
-                defer it.walker.deinit(analyser.gpa);
-                while (try it.next(analyser.gpa, tree)) |operand| {
-                    if (try analyser.resolveTypeOfNodeInternal(.of(operand, handle))) |operand_type| {
-                        try either.append(analyser.arena, .{
+                defer it.walker.deinit(asta.gpa);
+                while (try it.next(asta.gpa, tree)) |operand| {
+                    if (try asta.resolveTypeOfNodeInternal(.of(operand, handle))) |operand_type| {
+                        try either.append(asta.arena, .{
                             .type = operand_type,
                             .descriptor = "break",
                         });
@@ -2517,18 +2517,18 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
                 var descriptor: std.ArrayList(u8) = .empty;
 
                 for (switch_case.ast.values, 0..) |values, index| {
-                    try descriptor.appendSlice(analyser.arena, offsets.nodeToSlice(tree, values));
-                    if (index != switch_case.ast.values.len - 1) try descriptor.appendSlice(analyser.arena, ", ");
+                    try descriptor.appendSlice(asta.arena, offsets.nodeToSlice(tree, values));
+                    if (index != switch_case.ast.values.len - 1) try descriptor.appendSlice(asta.arena, ", ");
                 }
 
-                if (try analyser.resolveTypeOfNodeInternal(.of(switch_case.ast.target_expr, handle))) |t|
-                    try either.append(analyser.arena, .{
+                if (try asta.resolveTypeOfNodeInternal(.of(switch_case.ast.target_expr, handle))) |t|
+                    try either.append(asta.arena, .{
                         .type = t,
-                        .descriptor = try descriptor.toOwnedSlice(analyser.arena),
+                        .descriptor = try descriptor.toOwnedSlice(asta.arena),
                     });
             }
 
-            return Type.fromEither(analyser, either.items);
+            return Type.fromEither(asta, either.items);
         },
         .@"while",
         .while_simple,
@@ -2558,18 +2558,18 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
             const else_expr = loop.else_expr.unwrap() orelse return null;
 
             // TODO: peer type resolution based on `else` and all `break` statements
-            if (try analyser.resolveTypeOfNodeInternal(.of(else_expr, handle))) |else_type|
+            if (try asta.resolveTypeOfNodeInternal(.of(else_expr, handle))) |else_type|
                 return else_type;
 
             var it: BreakIterator = .{
-                .walker = try .init(analyser.gpa, tree, loop.then_expr),
+                .walker = try .init(asta.gpa, tree, loop.then_expr),
                 .label = if (loop.label_token) |token| offsets.identifierTokenToNameSlice(tree, token) else null,
                 .allow_unlabeled = true,
             };
-            defer it.walker.deinit(analyser.gpa);
+            defer it.walker.deinit(asta.gpa);
 
-            while (try it.next(analyser.gpa, tree)) |operand| {
-                if (try analyser.resolveTypeOfNodeInternal(.of(operand, handle))) |operand_type|
+            while (try it.next(asta.gpa, tree)) |operand| {
+                if (try asta.resolveTypeOfNodeInternal(.of(operand, handle))) |operand_type|
                     return operand_type;
             }
         },
@@ -2581,29 +2581,29 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
             var buffer: [2]Ast.Node.Index = undefined;
             const statements = tree.blockStatements(&buffer, node).?;
             if (statements.len == 0) {
-                return Type.fromIP(analyser, .void_type, .void_value);
+                return Type.fromIP(asta, .void_type, .void_value);
             }
 
             const label_token = ast.blockLabel(tree, node) orelse {
                 const last_statement = statements[statements.len - 1];
-                if (try analyser.resolveTypeOfNodeInternal(.of(last_statement, handle))) |ty| {
-                    if ((try ty.typeOf(analyser)).isNoreturnType()) {
-                        return Type.fromIP(analyser, .noreturn_type, null);
+                if (try asta.resolveTypeOfNodeInternal(.of(last_statement, handle))) |ty| {
+                    if ((try ty.typeOf(asta)).isNoreturnType()) {
+                        return Type.fromIP(asta, .noreturn_type, null);
                     }
                 }
-                return Type.fromIP(analyser, .void_type, .void_value);
+                return Type.fromIP(asta, .void_type, .void_value);
             };
 
             // TODO: peer type resolution based on all `break` statements
             var it: BreakIterator = .{
-                .walker = try .init(analyser.gpa, tree, node),
+                .walker = try .init(asta.gpa, tree, node),
                 .label = offsets.identifierTokenToNameSlice(tree, label_token),
                 .allow_unlabeled = false,
             };
-            defer it.walker.deinit(analyser.gpa);
+            defer it.walker.deinit(asta.gpa);
 
-            while (try it.next(analyser.gpa, tree)) |operand| {
-                if (try analyser.resolveTypeOfNodeInternal(.of(operand, handle))) |operand_type|
+            while (try it.next(asta.gpa, tree)) |operand| {
+                if (try asta.resolveTypeOfNodeInternal(.of(operand, handle))) |operand_type|
                     return operand_type;
             }
         },
@@ -2619,35 +2619,35 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
         => {
             const lhs, _ = tree.nodeData(node).node_and_node;
 
-            const ty = try analyser.resolveTypeOfNodeInternal(.of(lhs, handle)) orelse
-                return Type.fromIP(analyser, .bool_type, null);
-            const typeof = try ty.typeOf(analyser);
+            const ty = try asta.resolveTypeOfNodeInternal(.of(lhs, handle)) orelse
+                return Type.fromIP(asta, .bool_type, null);
+            const typeof = try ty.typeOf(asta);
 
             if (typeof.data == .ip_index and typeof.data.ip_index.index != null) {
-                const key = analyser.ip.indexToKey(typeof.data.ip_index.index.?);
+                const key = asta.ip.indexToKey(typeof.data.ip_index.index.?);
                 if (key == .vector_type) {
-                    const vector_ty_ip_index = try analyser.ip.get(.{
+                    const vector_ty_ip_index = try asta.ip.get(.{
                         .vector_type = .{
                             .len = key.vector_type.len,
                             .child = .bool_type,
                         },
                     });
 
-                    return Type.fromIP(analyser, vector_ty_ip_index, null);
+                    return Type.fromIP(asta, vector_ty_ip_index, null);
                 }
             }
-            return Type.fromIP(analyser, .bool_type, null);
+            return Type.fromIP(asta, .bool_type, null);
         },
 
         .bool_and,
         .bool_or,
         .bool_not,
-        => return Type.fromIP(analyser, .bool_type, null),
+        => return Type.fromIP(asta, .bool_type, null),
 
         .bit_not,
         .negation,
         .negation_wrap,
-        => return try analyser.resolveTypeOfNodeInternal(.of(tree.nodeData(node).node, handle)),
+        => return try asta.resolveTypeOfNodeInternal(.of(tree.nodeData(node).node, handle)),
 
         .multiline_string_literal => {
             const start, const end = tree.nodeData(node).token_and_token;
@@ -2659,8 +2659,8 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
                 length += slice.len - 2 + @intFromBool(i != 0);
             }
 
-            const string_literal_type = try analyser.ip.get(.{ .pointer_type = .{
-                .elem_type = try analyser.ip.get(.{ .array_type = .{
+            const string_literal_type = try asta.ip.get(.{ .pointer_type = .{
+                .elem_type = try asta.ip.get(.{ .array_type = .{
                     .child = .u8_type,
                     .len = length,
                     .sentinel = .zero_u8,
@@ -2670,7 +2670,7 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
                     .is_const = true,
                 },
             } });
-            return Type.fromIP(analyser, string_literal_type, null);
+            return Type.fromIP(asta, string_literal_type, null);
         },
         .string_literal => {
             const token_bytes = tree.tokenSlice(tree.nodeMainToken(node));
@@ -2684,8 +2684,8 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
                 .failure => return null,
             }
 
-            const string_literal_type = try analyser.ip.get(.{ .pointer_type = .{
-                .elem_type = try analyser.ip.get(.{ .array_type = .{
+            const string_literal_type = try asta.ip.get(.{ .pointer_type = .{
+                .elem_type = try asta.ip.get(.{ .array_type = .{
                     .child = .u8_type,
                     .len = discarding_writer.count,
                     .sentinel = .zero_u8,
@@ -2695,26 +2695,26 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
                     .is_const = true,
                 },
             } });
-            return Type.fromIP(analyser, string_literal_type, null);
+            return Type.fromIP(asta, string_literal_type, null);
         },
         .error_value => {
             const name_token = tree.nodeMainToken(node) + 2;
             if (tree.tokenTag(name_token) != .identifier) return null;
             const name = offsets.identifierTokenToNameSlice(tree, name_token);
-            const name_index = try analyser.ip.string_pool.getOrPutString(analyser.gpa, name);
+            const name_index = try asta.ip.string_pool.getOrPutString(asta.gpa, name);
 
-            const error_set_type = try analyser.ip.get(.{ .error_set_type = .{
+            const error_set_type = try asta.ip.get(.{ .error_set_type = .{
                 .owner_decl = .none,
-                .names = try analyser.ip.getStringSlice(&.{name_index}),
+                .names = try asta.ip.getStringSlice(&.{name_index}),
             } });
-            const error_value = try analyser.ip.get(.{ .error_value = .{
+            const error_value = try asta.ip.get(.{ .error_value = .{
                 .ty = error_set_type,
                 .error_tag_name = name_index,
             } });
-            return Type.fromIP(analyser, error_set_type, error_value);
+            return Type.fromIP(asta, error_set_type, error_value);
         },
 
-        .char_literal => return Type.fromIP(analyser, .comptime_int_type, null),
+        .char_literal => return Type.fromIP(asta, .comptime_int_type, null),
 
         .number_literal => {
             const bytes = offsets.tokenToSlice(tree, tree.nodeMainToken(node));
@@ -2726,27 +2726,27 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
                 .float => .comptime_float_type,
                 .failure => return null,
             };
-            if (!analyser.resolve_number_literal_values) {
-                return Type.fromIP(analyser, ty, null);
+            if (!asta.resolve_number_literal_values) {
+                return Type.fromIP(asta, ty, null);
             }
             const value: ?InternPool.Index = switch (result) {
                 .float => blk: {
-                    break :blk try analyser.ip.get(
+                    break :blk try asta.ip.get(
                         .{ .float_comptime_value = std.fmt.parseFloat(f128, bytes) catch break :blk null },
                     );
                 },
                 .int => blk: {
                     break :blk if (bytes[0] == '-')
-                        try analyser.ip.get(
+                        try asta.ip.get(
                             .{ .int_i64_value = .{ .ty = ty, .int = std.fmt.parseInt(i64, bytes, 0) catch break :blk null } },
                         )
                     else
-                        try analyser.ip.get(
+                        try asta.ip.get(
                             .{ .int_u64_value = .{ .ty = ty, .int = std.fmt.parseInt(u64, bytes, 0) catch break :blk null } },
                         );
                 },
                 .big_int => |base| blk: {
-                    var big_int: std.math.big.int.Managed = try .init(analyser.gpa);
+                    var big_int: std.math.big.int.Managed = try .init(asta.gpa);
                     defer big_int.deinit();
                     const prefix_length: usize = if (base != .decimal) 2 else 0;
                     big_int.setString(@backingInt(base), bytes[prefix_length..]) catch |err| switch (err) {
@@ -2754,28 +2754,28 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
                         else => break :blk null,
                     };
                     std.debug.assert(ty == .comptime_int_type);
-                    break :blk try analyser.ip.getBigInt(ty, big_int.toConst());
+                    break :blk try asta.ip.getBigInt(ty, big_int.toConst());
                 },
                 .failure => unreachable, // checked above
             };
 
-            return if (value) |v| Type.fromIP(analyser, ty, v) else Type.fromIP(analyser, ty, null);
+            return if (value) |v| Type.fromIP(asta, ty, v) else Type.fromIP(asta, ty, null);
         },
 
         .enum_literal => {
             const source_token = tree.tokenStart(tree.nodeMainToken(node));
-            const lineage = try ast.nodesOverlappingIndex(analyser.arena, tree, source_token);
-            defer analyser.arena.free(lineage);
+            const lineage = try ast.nodesOverlappingIndex(asta.arena, tree, source_token);
+            defer asta.arena.free(lineage);
 
             const tag = offsets.identifierTokenToNameSlice(tree, tree.nodeMainToken(node));
-            const decl = (try analyser.lookupSymbolFieldInit(handle, tag, node, lineage[1..])) orelse return Type.fromIP(analyser, .enum_literal_type, null);
-            return decl.resolveType(analyser);
+            const decl = (try asta.lookupSymbolFieldInit(handle, tag, node, lineage[1..])) orelse return Type.fromIP(asta, .enum_literal_type, null);
+            return decl.resolveType(asta);
         },
 
-        .unreachable_literal => return Type.fromIP(analyser, .noreturn_type, null),
-        .anyframe_literal => return Type.fromIP(analyser, .anyframe_type, null),
+        .unreachable_literal => return Type.fromIP(asta, .noreturn_type, null),
+        .anyframe_literal => return Type.fromIP(asta, .anyframe_type, null),
 
-        .anyframe_type => return Type.fromIP(analyser, .type_type, null),
+        .anyframe_type => return Type.fromIP(asta, .type_type, null),
 
         .mul,
         .div,
@@ -2791,47 +2791,47 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
         .bit_or,
         => {
             const lhs, const rhs = tree.nodeData(node).node_and_node;
-            const lhs_ty = try analyser.resolveTypeOfNodeInternal(.of(lhs, handle)) orelse return null;
+            const lhs_ty = try asta.resolveTypeOfNodeInternal(.of(lhs, handle)) orelse return null;
             if (lhs_ty.is_type_val) return null;
-            const rhs_ty = try analyser.resolveTypeOfNodeInternal(.of(rhs, handle)) orelse return null;
+            const rhs_ty = try asta.resolveTypeOfNodeInternal(.of(rhs, handle)) orelse return null;
             if (rhs_ty.is_type_val) return null;
-            return analyser.resolvePeerTypes(lhs_ty, rhs_ty);
+            return asta.resolvePeerTypes(lhs_ty, rhs_ty);
         },
 
         .add => {
             const lhs, const rhs = tree.nodeData(node).node_and_node;
-            const lhs_ty = try analyser.resolveTypeOfNodeInternal(.of(lhs, handle)) orelse return null;
+            const lhs_ty = try asta.resolveTypeOfNodeInternal(.of(lhs, handle)) orelse return null;
             if (lhs_ty.is_type_val) return null;
-            const rhs_ty = try analyser.resolveTypeOfNodeInternal(.of(rhs, handle)) orelse return null;
+            const rhs_ty = try asta.resolveTypeOfNodeInternal(.of(rhs, handle)) orelse return null;
             if (rhs_ty.is_type_val) return null;
             return switch (lhs_ty.data) {
                 .pointer => |lhs_info| switch (lhs_info.size) {
                     .many, .c => lhs_ty,
                     else => null,
                 },
-                else => try analyser.resolvePeerTypes(lhs_ty, rhs_ty),
+                else => try asta.resolvePeerTypes(lhs_ty, rhs_ty),
             };
         },
 
         .sub => {
             const lhs, const rhs = tree.nodeData(node).node_and_node;
-            const lhs_ty = try analyser.resolveTypeOfNodeInternal(.of(lhs, handle)) orelse return null;
+            const lhs_ty = try asta.resolveTypeOfNodeInternal(.of(lhs, handle)) orelse return null;
             if (lhs_ty.is_type_val) return null;
-            const rhs_ty = try analyser.resolveTypeOfNodeInternal(.of(rhs, handle)) orelse return null;
+            const rhs_ty = try asta.resolveTypeOfNodeInternal(.of(rhs, handle)) orelse return null;
             if (rhs_ty.is_type_val) return null;
             return switch (lhs_ty.data) {
                 .pointer => |lhs_info| switch (rhs_ty.data) {
                     .pointer => |rhs_info| {
                         if (lhs_info.size == .slice) return null;
                         if (rhs_info.size == .slice) return null;
-                        return Type.fromIP(analyser, .usize_type, null);
+                        return Type.fromIP(asta, .usize_type, null);
                     },
                     else => switch (lhs_info.size) {
                         .many, .c => lhs_ty,
                         else => null,
                     },
                 },
-                else => try analyser.resolvePeerTypes(lhs_ty, rhs_ty),
+                else => try asta.resolvePeerTypes(lhs_ty, rhs_ty),
             };
         },
 
@@ -2840,7 +2840,7 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
         .shr,
         => {
             const lhs, _ = tree.nodeData(node).node_and_node;
-            const lhs_ty = try analyser.resolveTypeOfNodeInternal(.of(lhs, handle)) orelse return null;
+            const lhs_ty = try asta.resolveTypeOfNodeInternal(.of(lhs, handle)) orelse return null;
             if (lhs_ty.is_type_val) return null;
             return lhs_ty;
         },
@@ -2848,10 +2848,10 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
         .cat => {
             const l_elem_idx, const r_elem_idx = tree.nodeData(node).node_and_node;
 
-            var l_elem_ty = try analyser.resolveTypeOfNodeInternal(.of(l_elem_idx, handle)) orelse return null;
+            var l_elem_ty = try asta.resolveTypeOfNodeInternal(.of(l_elem_idx, handle)) orelse return null;
             const l_arr_data = extractArrayData(&l_elem_ty.data) orelse return null;
 
-            var r_elem_ty = try analyser.resolveTypeOfNodeInternal(.of(r_elem_idx, handle)) orelse return null;
+            var r_elem_ty = try asta.resolveTypeOfNodeInternal(.of(r_elem_idx, handle)) orelse return null;
             const r_arr_data = extractArrayData(&r_elem_ty.data) orelse return null;
 
             if (l_arr_data.array.elem_count != null) {
@@ -2906,7 +2906,7 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
         .@"break",
         .@"return",
         => {
-            return Type.fromIP(analyser, .noreturn_type, null);
+            return Type.fromIP(asta, .noreturn_type, null);
         },
 
         .@"suspend",
@@ -2928,14 +2928,14 @@ fn resolveTypeOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error
         .array_access,
         .deref,
         => {
-            const binding = try analyser.resolveBindingOfNodeUncached(options) orelse return null;
+            const binding = try asta.resolveBindingOfNodeUncached(options) orelse return null;
             return binding.type;
         },
     }
     return null;
 }
 
-fn resolveBindingOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Error!?Binding {
+fn resolveBindingOfNodeUncached(asta: *Asta, options: ResolveOptions) Error!?Binding {
     const node_handle = options.node_handle;
     const node = node_handle.node;
     const handle = node_handle.handle;
@@ -2949,16 +2949,16 @@ fn resolveBindingOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Er
             const is_escaped_identifier = tree.source[tree.tokenStart(name_token)] == '@';
             if (!is_escaped_identifier) {
                 if (std.mem.eql(u8, name, "_")) return null;
-                if (try analyser.resolvePrimitive(name)) |primitive| {
+                if (try asta.resolvePrimitive(name)) |primitive| {
                     return .{
-                        .type = Type.fromIP(analyser, analyser.ip.typeOf(primitive), primitive),
+                        .type = Type.fromIP(asta, asta.ip.typeOf(primitive), primitive),
                         .is_const = true,
                     };
                 }
             }
 
-            const child = try analyser.lookupSymbolGlobal(handle, name, tree.tokenStart(name_token)) orelse return null;
-            const child_ty = (try airaResolveDecl(analyser, child)) orelse return null;
+            const child = try asta.lookupSymbolGlobal(handle, name, tree.tokenStart(name_token)) orelse return null;
+            const child_ty = (try airaResolveDecl(asta, child)) orelse return null;
             return .{
                 .type = child_ty,
                 .is_const = child.isConst(),
@@ -2968,10 +2968,10 @@ fn resolveBindingOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Er
         .address_of => {
             const expr_node = tree.nodeData(node).node;
 
-            const base_binding = try analyser.resolveBindingOfNodeInternal(.of(expr_node, handle)) orelse return null;
+            const base_binding = try asta.resolveBindingOfNodeInternal(.of(expr_node, handle)) orelse return null;
 
             return .{
-                .type = try analyser.resolveAddressOf(base_binding.is_const, base_binding.type),
+                .type = try asta.resolveAddressOf(base_binding.is_const, base_binding.type),
                 .is_const = true,
             };
         },
@@ -2979,11 +2979,11 @@ fn resolveBindingOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Er
         .field_access => {
             const lhs_node, const field_name = tree.nodeData(node_handle.node).node_and_token;
 
-            const lhs = (try analyser.resolveBindingOfNodeInternal(.of(lhs_node, handle))) orelse return null;
+            const lhs = (try asta.resolveBindingOfNodeInternal(.of(lhs_node, handle))) orelse return null;
 
             const symbol = offsets.identifierTokenToNameSlice(tree, field_name);
 
-            return try analyser.resolveFieldAccessBinding(lhs, symbol);
+            return try asta.resolveFieldAccessBinding(lhs, symbol);
         },
 
         .slice,
@@ -2992,12 +2992,12 @@ fn resolveBindingOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Er
         => {
             const slice = tree.fullSlice(node).?;
 
-            const sliced = try analyser.resolveBindingOfNodeInternal(.of(slice.ast.sliced, handle)) orelse return null;
+            const sliced = try asta.resolveBindingOfNodeInternal(.of(slice.ast.sliced, handle)) orelse return null;
 
-            const kind: BracketAccess = try .fromSlice(analyser, handle, slice);
+            const kind: BracketAccess = try .fromSlice(asta, handle, slice);
 
             return .{
-                .type = try analyser.resolveBracketAccessTypeFromBinding(sliced, kind) orelse return null,
+                .type = try asta.resolveBracketAccessTypeFromBinding(sliced, kind) orelse return null,
                 .is_const = true,
             };
         },
@@ -3005,12 +3005,12 @@ fn resolveBindingOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Er
         .array_access => {
             const lhs_node, const rhs_node = tree.nodeData(node).node_and_node;
 
-            const lhs = try analyser.resolveBindingOfNodeInternal(.of(lhs_node, handle)) orelse return null;
+            const lhs = try asta.resolveBindingOfNodeInternal(.of(lhs_node, handle)) orelse return null;
 
-            const index = try analyser.resolveIntegerLiteral(u64, .of(rhs_node, handle));
+            const index = try asta.resolveIntegerLiteral(u64, .of(rhs_node, handle));
 
             return .{
-                .type = try analyser.resolveBracketAccessTypeFromBinding(lhs, .{ .single = index }) orelse return null,
+                .type = try asta.resolveBracketAccessTypeFromBinding(lhs, .{ .single = index }) orelse return null,
                 .is_const = true,
             };
         },
@@ -3018,13 +3018,13 @@ fn resolveBindingOfNodeUncached(analyser: *Analyser, options: ResolveOptions) Er
         .deref => {
             const expr_node = tree.nodeData(node).node;
 
-            const base_type = try analyser.resolveTypeOfNodeInternal(.of(expr_node, handle)) orelse return null;
+            const base_type = try asta.resolveTypeOfNodeInternal(.of(expr_node, handle)) orelse return null;
 
-            return try analyser.resolveDerefBinding(base_type);
+            return try asta.resolveDerefBinding(base_type);
         },
 
         else => return .{
-            .type = try analyser.resolveTypeOfNodeUncached(options) orelse return null,
+            .type = try asta.resolveTypeOfNodeUncached(options) orelse return null,
             .is_const = true,
         },
     }
@@ -3412,7 +3412,7 @@ pub const Type = struct {
 
         fn resolveGeneric(
             data: Data,
-            analyser: *Analyser,
+            asta: *Asta,
             bound_params: TokenToTypeMap,
             visiting: *GenericSet,
         ) error{OutOfMemory}!Data {
@@ -3420,7 +3420,7 @@ pub const Type = struct {
                 return data;
             }
             const ctx: GenericContext = .{ .bound_params = bound_params };
-            const gop = try visiting.getOrPutContext(analyser.gpa, data, ctx);
+            const gop = try visiting.getOrPutContext(asta.gpa, data, ctx);
             if (gop.found_existing) return data;
             defer std.debug.assert(visiting.removeContext(data, ctx));
             switch (data) {
@@ -3431,57 +3431,57 @@ pub const Type = struct {
                 .type_parameter => |token_handle| {
                     const t = bound_params.get(token_handle) orelse return data;
                     std.debug.assert(t.is_type_val);
-                    return t.data.resolveGeneric(analyser, bound_params, visiting);
+                    return t.data.resolveGeneric(asta, bound_params, visiting);
                 },
                 .anytype_parameter => |info| {
                     const t = bound_params.get(info.token_handle) orelse return data;
                     std.debug.assert(t.is_type_val);
-                    return t.data.resolveGeneric(analyser, bound_params, visiting);
+                    return t.data.resolveGeneric(asta, bound_params, visiting);
                 },
                 .pointer => |info| return .{
                     .pointer = .{
                         .size = info.size,
                         .sentinel = info.sentinel,
                         .is_const = info.is_const,
-                        .elem_ty = try analyser.allocType(try analyser.resolveGenericTypeInternal(info.elem_ty.*, bound_params, visiting)),
+                        .elem_ty = try asta.allocType(try asta.resolveGenericTypeInternal(info.elem_ty.*, bound_params, visiting)),
                     },
                 },
                 .array => |info| return .{
                     .array = .{
                         .elem_count = info.elem_count,
                         .sentinel = info.sentinel,
-                        .elem_ty = try analyser.allocType(try analyser.resolveGenericTypeInternal(info.elem_ty.*, bound_params, visiting)),
+                        .elem_ty = try asta.allocType(try asta.resolveGenericTypeInternal(info.elem_ty.*, bound_params, visiting)),
                     },
                 },
                 .tuple => |info| return .{
                     .tuple = blk: {
-                        const types = try analyser.arena.alloc(Type, info.len);
+                        const types = try asta.arena.alloc(Type, info.len);
                         for (info, types) |old, *new| {
-                            new.* = try analyser.resolveGenericTypeInternal(old, bound_params, visiting);
+                            new.* = try asta.resolveGenericTypeInternal(old, bound_params, visiting);
                         }
                         break :blk types;
                     },
                 },
                 .optional => |info| return .{
-                    .optional = try analyser.allocType(try analyser.resolveGenericTypeInternal(info.*, bound_params, visiting)),
+                    .optional = try asta.allocType(try asta.resolveGenericTypeInternal(info.*, bound_params, visiting)),
                 },
                 .error_union => |info| return .{
                     .error_union = .{
-                        .error_set = if (info.error_set) |t| try analyser.allocType(try analyser.resolveGenericTypeInternal(t.*, bound_params, visiting)) else null,
-                        .payload = try analyser.allocType(try analyser.resolveGenericTypeInternal(info.payload.*, bound_params, visiting)),
+                        .error_set = if (info.error_set) |t| try asta.allocType(try asta.resolveGenericTypeInternal(t.*, bound_params, visiting)) else null,
+                        .payload = try asta.allocType(try asta.resolveGenericTypeInternal(info.payload.*, bound_params, visiting)),
                     },
                 },
                 .union_tag => |info| return .{
-                    .union_tag = try analyser.allocType(try analyser.resolveGenericTypeInternal(info.*, bound_params, visiting)),
+                    .union_tag = try asta.allocType(try asta.resolveGenericTypeInternal(info.*, bound_params, visiting)),
                 },
                 .container => |info| return .{
                     .container = .{
                         .scope_handle = info.scope_handle,
                         .bound_params = blk: {
                             var new_params: TokenToTypeMap = .empty;
-                            try new_params.ensureTotalCapacity(analyser.arena, info.bound_params.count());
+                            try new_params.ensureTotalCapacity(asta.arena, info.bound_params.count());
                             for (info.bound_params.keys(), info.bound_params.values()) |k, v| {
-                                const t = try analyser.resolveGenericTypeInternal(v, bound_params, visiting);
+                                const t = try asta.resolveGenericTypeInternal(v, bound_params, visiting);
                                 new_params.putAssumeCapacity(k, t);
                             }
                             break :blk new_params;
@@ -3492,32 +3492,32 @@ pub const Type = struct {
                     .function = .{
                         .fn_token = info.fn_token,
                         .handle = info.handle,
-                        .container_type = try analyser.allocType(try analyser.resolveGenericTypeInternal(info.container_type.*, bound_params, visiting)),
+                        .container_type = try asta.allocType(try asta.resolveGenericTypeInternal(info.container_type.*, bound_params, visiting)),
                         .doc_comments = info.doc_comments,
                         .name = info.name,
                         .parameters = blk: {
-                            const parameters = try analyser.arena.alloc(Parameter, info.parameters.len);
+                            const parameters = try asta.arena.alloc(Parameter, info.parameters.len);
                             for (info.parameters, parameters) |old, *new| {
                                 new.* = .{
                                     .doc_comments = old.doc_comments,
                                     .modifier = old.modifier,
                                     .name = old.name,
                                     .name_token = old.name_token,
-                                    .type = try analyser.resolveGenericTypeInternal(old.type, bound_params, visiting),
+                                    .type = try asta.resolveGenericTypeInternal(old.type, bound_params, visiting),
                                 };
                             }
                             break :blk parameters;
                         },
                         .has_varargs = info.has_varargs,
-                        .return_value = try analyser.allocType(try analyser.resolveGenericTypeInternal(info.return_value.*, bound_params, visiting)),
+                        .return_value = try asta.allocType(try asta.resolveGenericTypeInternal(info.return_value.*, bound_params, visiting)),
                     },
                 },
                 .either => |info| return .{
                     .either = blk: {
-                        const entries = try analyser.arena.alloc(EitherEntry, info.len);
+                        const entries = try asta.arena.alloc(EitherEntry, info.len);
                         for (info, entries) |old, *new| {
                             new.* = .{
-                                .type_data = try old.type_data.resolveGeneric(analyser, bound_params, visiting),
+                                .type_data = try old.type_data.resolveGeneric(asta, bound_params, visiting),
                                 .descriptor = old.descriptor,
                             };
                         }
@@ -3568,9 +3568,9 @@ pub const Type = struct {
         }
     };
 
-    pub fn fromIP(analyser: *Analyser, ty: InternPool.Index, index: ?InternPool.Index) Type {
-        std.debug.assert(analyser.ip.isType(ty));
-        if (index) |idx| std.debug.assert(analyser.ip.typeOf(idx) == ty);
+    pub fn fromIP(asta: *Asta, ty: InternPool.Index, index: ?InternPool.Index) Type {
+        std.debug.assert(asta.ip.isType(ty));
+        if (index) |idx| std.debug.assert(asta.ip.typeOf(idx) == ty);
         return .{
             .data = .{ .ip_index = .{ .type = ty, .index = index } },
             .is_type_val = ty == .type_type,
@@ -3582,8 +3582,8 @@ pub const Type = struct {
         descriptor: []const u8,
     };
 
-    pub fn fromEither(analyser: *Analyser, entries: []const TypeWithDescriptor) Error!?Type {
-        const arena = analyser.arena;
+    pub fn fromEither(asta: *Asta, entries: []const TypeWithDescriptor) Error!?Type {
+        const arena = asta.arena;
         if (entries.len == 0)
             return null;
 
@@ -3594,7 +3594,7 @@ pub const Type = struct {
             var chosen = entries[0].type;
             for (entries[1..]) |entry| {
                 const candidate = entry.type;
-                chosen = try analyser.resolvePeerTypes(chosen, candidate) orelse break :peer_type_resolution;
+                chosen = try asta.resolvePeerTypes(chosen, candidate) orelse break :peer_type_resolution;
             }
             return chosen;
         }
@@ -3654,9 +3654,9 @@ pub const Type = struct {
 
     /// Resolves all possible types by recursively expanding any conditional types.
     /// Drops duplicates
-    pub fn getAllTypesWithHandles(ty: Type, analyser: *Analyser) error{OutOfMemory}![]const Type {
+    pub fn getAllTypesWithHandles(ty: Type, asta: *Asta) error{OutOfMemory}![]const Type {
         var all_types: ArraySet = .empty;
-        _ = try ty.getAllTypesWithHandlesArraySet(analyser, &all_types);
+        _ = try ty.getAllTypesWithHandlesArraySet(asta, &all_types);
         return all_types.keys();
     }
 
@@ -3700,11 +3700,11 @@ pub const Type = struct {
     }
 
     /// Returns true if we have reached the limit for analyzing combinations
-    pub fn getAllTypesWithHandlesArraySet(ty: Type, analyser: *Analyser, all_types: *ArraySet) error{OutOfMemory}!bool {
-        if (all_types.count() >= analyser.max_conditional_combos) {
+    pub fn getAllTypesWithHandlesArraySet(ty: Type, asta: *Asta, all_types: *ArraySet) error{OutOfMemory}!bool {
+        if (all_types.count() >= asta.max_conditional_combos) {
             return true;
         }
-        const arena = analyser.arena;
+        const arena = asta.arena;
         if (!ty.isConditional()) {
             try all_types.put(arena, ty, {});
             return false;
@@ -3718,14 +3718,14 @@ pub const Type = struct {
             .either => |entries| {
                 for (entries) |entry| {
                     const entry_ty: Type = .{ .data = entry.type_data, .is_type_val = ty.is_type_val };
-                    if (try entry_ty.getAllTypesWithHandlesArraySet(analyser, all_types)) {
+                    if (try entry_ty.getAllTypesWithHandlesArraySet(asta, all_types)) {
                         return true;
                     }
                 }
             },
             .anytype_parameter => |info| {
                 if (info.type_from_callsite_references) |t| {
-                    if (try t.getAllTypesWithHandlesArraySet(analyser, all_types)) {
+                    if (try t.getAllTypesWithHandlesArraySet(asta, all_types)) {
                         return true;
                     }
                 } else {
@@ -3733,21 +3733,21 @@ pub const Type = struct {
                 }
             },
             .optional => |child_ty| {
-                for (try child_ty.getAllTypesWithHandles(analyser)) |t| {
-                    if (all_types.count() >= analyser.max_conditional_combos) {
+                for (try child_ty.getAllTypesWithHandles(asta)) |t| {
+                    if (all_types.count() >= asta.max_conditional_combos) {
                         return true;
                     }
-                    const new_child_ty = try analyser.allocType(t);
+                    const new_child_ty = try asta.allocType(t);
                     try all_types.put(arena, .{ .data = .{ .optional = new_child_ty }, .is_type_val = ty.is_type_val }, {});
                 }
             },
             inline .pointer, .array => |info, tag| {
-                for (try info.elem_ty.getAllTypesWithHandles(analyser)) |t| {
-                    if (all_types.count() >= analyser.max_conditional_combos) {
+                for (try info.elem_ty.getAllTypesWithHandles(asta)) |t| {
+                    if (all_types.count() >= asta.max_conditional_combos) {
                         return true;
                     }
                     var new_info = info;
-                    new_info.elem_ty = try analyser.allocType(t);
+                    new_info.elem_ty = try asta.allocType(t);
                     const data = @unionInit(Type.Data, @tagName(tag), new_info);
                     try all_types.put(arena, .{ .data = data, .is_type_val = ty.is_type_val }, {});
                 }
@@ -3755,11 +3755,11 @@ pub const Type = struct {
             .tuple => |types| {
                 var possible_types: ArrayMap([]const Type) = .empty;
                 for (types) |t| {
-                    try possible_types.put(arena, t, try t.getAllTypesWithHandles(analyser));
+                    try possible_types.put(arena, t, try t.getAllTypesWithHandles(asta));
                 }
                 var iter: ComboIterator = try .init(arena, &possible_types);
                 while (iter.next()) |combo| {
-                    if (all_types.count() >= analyser.max_conditional_combos) {
+                    if (all_types.count() >= asta.max_conditional_combos) {
                         return true;
                     }
                     const new_types = try arena.alloc(Type, types.len);
@@ -3771,11 +3771,11 @@ pub const Type = struct {
                 var possible_types: ArrayMap([]const Type) = .empty;
                 const types = info.bound_params.values();
                 for (types) |t| {
-                    try possible_types.put(arena, t, try t.getAllTypesWithHandles(analyser));
+                    try possible_types.put(arena, t, try t.getAllTypesWithHandles(asta));
                 }
                 var iter: ComboIterator = try .init(arena, &possible_types);
                 while (iter.next()) |combo| {
-                    if (all_types.count() >= analyser.max_conditional_combos) {
+                    if (all_types.count() >= asta.max_conditional_combos) {
                         return true;
                     }
                     const new_types = try arena.alloc(Type, types.len);
@@ -3787,53 +3787,53 @@ pub const Type = struct {
             },
             .error_union => |info| {
                 var possible_types: ArrayMap([]const Type) = .empty;
-                try possible_types.put(arena, info.payload.*, try info.payload.getAllTypesWithHandles(analyser));
+                try possible_types.put(arena, info.payload.*, try info.payload.getAllTypesWithHandles(asta));
                 if (info.error_set) |t| {
-                    try possible_types.put(arena, t.*, try t.getAllTypesWithHandles(analyser));
+                    try possible_types.put(arena, t.*, try t.getAllTypesWithHandles(asta));
                 }
                 var iter: ComboIterator = try .init(arena, &possible_types);
                 while (iter.next()) |combo| {
-                    if (all_types.count() >= analyser.max_conditional_combos) {
+                    if (all_types.count() >= asta.max_conditional_combos) {
                         return true;
                     }
                     var new_info = info;
-                    new_info.payload = try analyser.allocType(combo.get(info.payload.*).?);
+                    new_info.payload = try asta.allocType(combo.get(info.payload.*).?);
                     if (info.error_set) |t| {
-                        new_info.error_set = try analyser.allocType(combo.get(t.*).?);
+                        new_info.error_set = try asta.allocType(combo.get(t.*).?);
                     }
                     try all_types.put(arena, .{ .data = .{ .error_union = new_info }, .is_type_val = ty.is_type_val }, {});
                 }
             },
             .function => |info| {
                 var possible_types: ArrayMap([]const Type) = .empty;
-                try possible_types.put(arena, info.container_type.*, try info.container_type.getAllTypesWithHandles(analyser));
+                try possible_types.put(arena, info.container_type.*, try info.container_type.getAllTypesWithHandles(asta));
                 for (info.parameters) |param| {
-                    try possible_types.put(arena, param.type, try param.type.getAllTypesWithHandles(analyser));
+                    try possible_types.put(arena, param.type, try param.type.getAllTypesWithHandles(asta));
                 }
                 if (info.return_value.is_type_val) {
-                    try possible_types.put(arena, info.return_value.*, try info.return_value.getAllTypesWithHandles(analyser));
+                    try possible_types.put(arena, info.return_value.*, try info.return_value.getAllTypesWithHandles(asta));
                 } else {
-                    const return_type = try info.return_value.typeOf(analyser);
-                    try possible_types.put(arena, return_type, try return_type.getAllTypesWithHandles(analyser));
+                    const return_type = try info.return_value.typeOf(asta);
+                    try possible_types.put(arena, return_type, try return_type.getAllTypesWithHandles(asta));
                 }
                 var iter: ComboIterator = try .init(arena, &possible_types);
                 while (iter.next()) |combo| {
-                    if (all_types.count() >= analyser.max_conditional_combos) {
+                    if (all_types.count() >= asta.max_conditional_combos) {
                         return true;
                     }
                     var new_info = info;
-                    new_info.container_type = try analyser.allocType(combo.get(info.container_type.*).?);
+                    new_info.container_type = try asta.allocType(combo.get(info.container_type.*).?);
                     new_info.parameters = try arena.alloc(Data.Parameter, info.parameters.len);
                     @memcpy(new_info.parameters, info.parameters);
                     for (new_info.parameters, info.parameters) |*new, old| {
                         new.type = combo.get(old.type).?;
                     }
                     if (info.return_value.is_type_val) {
-                        new_info.return_value = try analyser.allocType(combo.get(info.return_value.*).?);
+                        new_info.return_value = try asta.allocType(combo.get(info.return_value.*).?);
                     } else {
-                        const return_type = try info.return_value.typeOf(analyser);
-                        const return_value = try combo.get(return_type).?.instanceTypeVal(analyser);
-                        new_info.return_value = try analyser.allocType(return_value.?);
+                        const return_type = try info.return_value.typeOf(asta);
+                        const return_value = try combo.get(return_type).?.instanceTypeVal(asta);
+                        new_info.return_value = try asta.allocType(return_value.?);
                     }
                     try all_types.put(arena, .{ .data = .{ .function = new_info }, .is_type_val = ty.is_type_val }, {});
                 }
@@ -3885,15 +3885,15 @@ pub const Type = struct {
         }
     };
 
-    pub fn instanceTypeVal(self: Type, analyser: *Analyser) error{OutOfMemory}!?Type {
+    pub fn instanceTypeVal(self: Type, asta: *Asta) error{OutOfMemory}!?Type {
         if (!self.is_type_val) return null;
         return switch (self.data) {
-            .ip_index => |payload| fromIP(analyser, payload.index orelse try analyser.ip.getUnknown(payload.type), null),
+            .ip_index => |payload| fromIP(asta, payload.index orelse try asta.ip.getUnknown(payload.type), null),
             .either => |old_entries| {
-                const new_entries = try analyser.arena.alloc(Type.Data.EitherEntry, old_entries.len);
+                const new_entries = try asta.arena.alloc(Type.Data.EitherEntry, old_entries.len);
                 for (old_entries, new_entries) |old, *new| {
                     const old_type: Type = .{ .data = old.type_data, .is_type_val = self.is_type_val };
-                    const new_type = try old_type.instanceTypeVal(analyser) orelse return null;
+                    const new_type = try old_type.instanceTypeVal(asta) orelse return null;
                     new.* = .{
                         .type_data = new_type.data,
                         .descriptor = old.descriptor,
@@ -3908,21 +3908,21 @@ pub const Type = struct {
         };
     }
 
-    pub fn typeOf(self: Type, analyser: *Analyser) error{OutOfMemory}!Type {
+    pub fn typeOf(self: Type, asta: *Asta) error{OutOfMemory}!Type {
         if (self.is_type_val) {
-            return fromIP(analyser, .type_type, .type_type);
+            return fromIP(asta, .type_type, .type_type);
         }
 
         if (self.data == .ip_index) {
-            return fromIP(analyser, .type_type, self.data.ip_index.type);
+            return fromIP(asta, .type_type, self.data.ip_index.type);
         }
 
         if (self.data == .either) {
             const old_entries = self.data.either;
-            const new_entries = try analyser.arena.alloc(Type.Data.EitherEntry, old_entries.len);
+            const new_entries = try asta.arena.alloc(Type.Data.EitherEntry, old_entries.len);
             for (old_entries, new_entries) |old, *new| {
                 const old_type: Type = .{ .data = old.type_data, .is_type_val = self.is_type_val };
-                const new_type = try old_type.typeOf(analyser);
+                const new_type = try old_type.typeOf(asta);
                 new.* = .{
                     .type_data = new_type.data,
                     .descriptor = old.descriptor,
@@ -4017,12 +4017,12 @@ pub const Type = struct {
         }
     }
 
-    pub fn isErrorSetType(self: Type, analyser: *Analyser) bool {
+    pub fn isErrorSetType(self: Type, asta: *Asta) bool {
         if (!self.is_type_val) return false;
         switch (self.data) {
             .ip_index => |payload| {
                 const ip_index = payload.index orelse return false;
-                return analyser.ip.zigTypeTag(ip_index) == .error_set;
+                return asta.ip.zigTypeTag(ip_index) == .error_set;
             },
             else => return false,
         }
@@ -4136,7 +4136,7 @@ pub const Type = struct {
 
     pub fn lookupSymbol(
         self: Type,
-        analyser: *Analyser,
+        asta: *Asta,
         symbol: []const u8,
     ) Error!?DeclWithHandle {
         switch (self.data) {
@@ -4144,18 +4144,18 @@ pub const Type = struct {
                 // TODO: Return all options instead of first valid one
                 for (entries) |entry| {
                     const entry_ty: Type = .{ .data = entry.type_data, .is_type_val = self.is_type_val };
-                    if (try entry_ty.lookupSymbol(analyser, symbol)) |decl| {
+                    if (try entry_ty.lookupSymbol(asta, symbol)) |decl| {
                         return decl;
                     }
                 }
                 return null;
             },
             .aira_index => |aii| {
-                var aira = analyser.aira orelse return null;
+                var aira = asta.aira orelse return null;
                 if (Aira.getFieldType(aira.active.pt, aii, symbol)) |_| {
                     if (aira.resolveSrcNode(aii)) |src_node_info| blk: {
                         if (src_node_info.is_reified) break :blk;
-                        const zdoc = try analyser.store.getOrLoadHandle(src_node_info.zdoc_uri) orelse return null;
+                        const zdoc = try asta.store.getOrLoadHandle(src_node_info.zdoc_uri) orelse return null;
                         return .{ .decl = .{ .ast_node = src_node_info.src_node }, .handle = zdoc };
                     }
                 }
@@ -4172,9 +4172,9 @@ pub const Type = struct {
             return try lookupSymbolContainer(self, symbol, .other);
         } else {
             if (try lookupSymbolContainer(self, symbol, .other)) |decl| {
-                const ty = try decl.resolveType(analyser) orelse return null;
-                const func_type = try analyser.resolveFuncProtoOfCallable(ty) orelse return null;
-                if (analyser.firstParamIs(func_type, try self.typeOf(analyser))) {
+                const ty = try decl.resolveType(asta) orelse return null;
+                const func_type = try asta.resolveFuncProtoOfCallable(ty) orelse return null;
+                if (asta.firstParamIs(func_type, try self.typeOf(asta))) {
                     return decl;
                 }
             }
@@ -4185,21 +4185,21 @@ pub const Type = struct {
         }
     }
 
-    pub fn stringifyTypeOf(ty: Type, analyser: *Analyser, options: FormatOptions) error{OutOfMemory}![]const u8 {
-        const typeof = try ty.typeOf(analyser);
-        var aw: std.Io.Writer.Allocating = .init(analyser.arena);
+    pub fn stringifyTypeOf(ty: Type, asta: *Asta, options: FormatOptions) error{OutOfMemory}![]const u8 {
+        const typeof = try ty.typeOf(asta);
+        var aw: std.Io.Writer.Allocating = .init(asta.arena);
         defer aw.deinit();
-        rawStringify(typeof, &aw.writer, analyser, options) catch |err| switch (err) {
+        rawStringify(typeof, &aw.writer, asta, options) catch |err| switch (err) {
             error.OutOfMemory, error.WriteFailed => return error.OutOfMemory,
         };
         return aw.toOwnedSlice();
     }
 
-    pub fn stringifyTypeVal(ty: Type, analyser: *Analyser, options: FormatOptions) error{OutOfMemory}![]const u8 {
+    pub fn stringifyTypeVal(ty: Type, asta: *Asta, options: FormatOptions) error{OutOfMemory}![]const u8 {
         std.debug.assert(ty.data == .ip_index or ty.is_type_val);
-        var aw: std.Io.Writer.Allocating = .init(analyser.arena);
+        var aw: std.Io.Writer.Allocating = .init(asta.arena);
         defer aw.deinit();
-        rawStringify(ty, &aw.writer, analyser, options) catch |err| switch (err) {
+        rawStringify(ty, &aw.writer, asta, options) catch |err| switch (err) {
             error.OutOfMemory, error.WriteFailed => return error.OutOfMemory,
         };
         return aw.toOwnedSlice();
@@ -4217,7 +4217,7 @@ pub const Type = struct {
     fn rawStringify(
         ty: Type,
         writer: *std.Io.Writer,
-        analyser: *Analyser,
+        asta: *Asta,
         options: FormatOptions,
     ) error{ OutOfMemory, WriteFailed }!void {
         const referenced = options.referenced;
@@ -4229,21 +4229,21 @@ pub const Type = struct {
                     .many => {
                         try writer.writeAll("[*");
                         if (info.sentinel != .none) {
-                            try writer.print(":{f}", .{info.sentinel.fmt(analyser.ip)});
+                            try writer.print(":{f}", .{info.sentinel.fmt(asta.ip)});
                         }
                         try writer.writeByte(']');
                     },
                     .slice => {
                         try writer.writeAll("[");
                         if (info.sentinel != .none) {
-                            try writer.print(":{f}", .{info.sentinel.fmt(analyser.ip)});
+                            try writer.print(":{f}", .{info.sentinel.fmt(asta.ip)});
                         }
                         try writer.writeByte(']');
                     },
                     .c => try writer.writeAll("[*c]"),
                 }
                 if (info.is_const) try writer.writeAll("const ");
-                try info.elem_ty.rawStringify(writer, analyser, options);
+                try info.elem_ty.rawStringify(writer, asta, options);
             },
             .array => |info| {
                 try writer.writeByte('[');
@@ -4253,10 +4253,10 @@ pub const Type = struct {
                     try writer.writeAll("?");
                 }
                 if (info.sentinel != .none) {
-                    try writer.print(":{f}", .{info.sentinel.fmt(analyser.ip)});
+                    try writer.print(":{f}", .{info.sentinel.fmt(asta.ip)});
                 }
                 try writer.writeByte(']');
-                try info.elem_ty.rawStringify(writer, analyser, options);
+                try info.elem_ty.rawStringify(writer, asta, options);
             },
             .tuple => |elem_ty_slice| {
                 try writer.writeAll("struct { ");
@@ -4264,24 +4264,24 @@ pub const Type = struct {
                     if (i != 0) {
                         try writer.writeAll(", ");
                     }
-                    try elem_ty.rawStringify(writer, analyser, options);
+                    try elem_ty.rawStringify(writer, asta, options);
                 }
                 try writer.writeAll(" }");
             },
             .optional => |child_ty| {
                 try writer.writeByte('?');
-                try child_ty.rawStringify(writer, analyser, options);
+                try child_ty.rawStringify(writer, asta, options);
             },
             .error_union => |info| {
                 if (info.error_set) |error_set| {
-                    try error_set.rawStringify(writer, analyser, options);
+                    try error_set.rawStringify(writer, asta, options);
                 }
                 try writer.writeByte('!');
-                try info.payload.rawStringify(writer, analyser, options);
+                try info.payload.rawStringify(writer, asta, options);
             },
             .union_tag => |t| {
                 try writer.writeAll("@typeInfo(");
-                try t.rawStringify(writer, analyser, options);
+                try t.rawStringify(writer, asta, options);
                 try writer.writeAll(").@\"union\".tag_type.?");
             },
             .container => |info| {
@@ -4293,13 +4293,13 @@ pub const Type = struct {
 
                 switch (handle.tree.nodeTag(node)) {
                     .root => {
-                        const path = URI.toFsPath(analyser.arena, handle.uri) catch |err| switch (err) {
+                        const path = URI.toFsPath(asta.arena, handle.uri) catch |err| switch (err) {
                             error.OutOfMemory => return error.OutOfMemory,
                             else => handle.uri,
                         };
                         const str = std.fs.path.stem(path);
                         try writer.writeAll(str);
-                        if (referenced) |r| try r.put(analyser.arena, .of(str, handle, tree.firstToken(node)), {});
+                        if (referenced) |r| try r.put(asta.arena, .of(str, handle, tree.firstToken(node)), {});
                     },
 
                     .container_decl,
@@ -4326,7 +4326,7 @@ pub const Type = struct {
                             }
                             const str = tree.tokenSlice(str_token);
                             try writer.writeAll(str);
-                            if (referenced) |r| try r.put(analyser.arena, .of(str, handle, str_token), {});
+                            if (referenced) |r| try r.put(asta.arena, .of(str, handle, str_token), {});
                             return;
                         }
                         if (token >= 1 and tree.tokenTag(token - 1) == .keyword_return) blk: {
@@ -4338,23 +4338,23 @@ pub const Type = struct {
                             const func_name_token = func.name_token orelse break :blk;
                             const func_name = offsets.tokenToSlice(tree, func_name_token);
                             try writer.writeAll(func_name);
-                            if (referenced) |r| try r.put(analyser.arena, .of(func_name, handle, func_name_token), {});
+                            if (referenced) |r| try r.put(asta.arena, .of(func_name, handle, func_name_token), {});
                             var first = true;
                             try writer.writeByte('(');
                             var it: ast.FnParamIterator = .init(&func, tree);
                             while (it.next()) |param| {
                                 const param_type_expr = param.type_expr orelse continue;
-                                if (!Analyser.isMetaType(tree, param_type_expr)) continue;
+                                if (!Asta.isMetaType(tree, param_type_expr)) continue;
                                 const param_name_token = param.name_token orelse continue;
                                 if (!first) {
                                     try writer.writeByte(',');
                                 }
-                                const param_ty = try analyser.resolveGenericType(.{
+                                const param_ty = try asta.resolveGenericType(.{
                                     .data = .{ .type_parameter = .{ .token = param_name_token, .handle = handle } },
                                     .is_type_val = true,
                                 }, info.bound_params);
 
-                                try param_ty.rawStringify(writer, analyser, .{
+                                try param_ty.rawStringify(writer, asta, .{
                                     .referenced = referenced,
                                     .truncate_container_decls = options.truncate_container_decls,
                                 });
@@ -4392,7 +4392,7 @@ pub const Type = struct {
                 }
             },
             .function => |info| {
-                try analyser.rawStringifyFunction(writer, .{
+                try asta.rawStringifyFunction(writer, .{
                     .referenced = referenced,
                     .info = info,
                     .include_fn_keyword = true,
@@ -4408,8 +4408,8 @@ pub const Type = struct {
                 });
             },
             .ip_index => |payload| {
-                const ip_index = payload.index orelse try analyser.ip.getUnknown(payload.type);
-                try analyser.ip.print(ip_index, writer, .{
+                const ip_index = payload.index orelse try asta.ip.getUnknown(payload.type);
+                try asta.ip.print(ip_index, writer, .{
                     .truncate_container = options.truncate_container_decls,
                 });
             },
@@ -4427,7 +4427,7 @@ pub const Type = struct {
                 const handle = token_handle.handle;
                 const str = handle.tree.tokenSlice(token);
                 try writer.writeAll(str);
-                if (referenced) |r| try r.put(analyser.arena, .of(str, handle, token), {});
+                if (referenced) |r| try r.put(asta.arena, .of(str, handle, token), {});
             },
             .anytype_parameter => |info| {
                 const token = info.token_handle.token;
@@ -4462,21 +4462,21 @@ pub const ScopeWithHandle = struct {
     }
 };
 
-pub fn resolveImportString(analyser: *Analyser, handle: *DocumentStore.Handle, import_string: []const u8) Error!?Type {
-    const result = try analyser.store.uriFromImportStr(analyser.arena, handle, import_string);
+pub fn resolveImportString(asta: *Asta, handle: *DocumentStore.Handle, import_string: []const u8) Error!?Type {
+    const result = try asta.store.uriFromImportStr(asta.arena, handle, import_string);
     switch (result) {
         .none => return null,
         .one => |uri| {
-            const node_handle = try analyser.store.getOrLoadHandle(uri) orelse return null;
+            const node_handle = try asta.store.getOrLoadHandle(uri) orelse return null;
             return .{
                 .data = .{ .container = .root(node_handle) },
                 .is_type_val = true,
             };
         },
         .many => |uris| {
-            var entries: std.ArrayList(Type.Data.EitherEntry) = try .initCapacity(analyser.arena, uris.len);
+            var entries: std.ArrayList(Type.Data.EitherEntry) = try .initCapacity(asta.arena, uris.len);
             for (uris) |uri| {
-                const node_handle = try analyser.store.getOrLoadHandle(uri) orelse continue;
+                const node_handle = try asta.store.getOrLoadHandle(uri) orelse continue;
                 entries.appendAssumeCapacity(.{
                     .type_data = .{ .container = .root(node_handle) },
                     .descriptor = "",
@@ -4490,17 +4490,17 @@ pub fn resolveImportString(analyser: *Analyser, handle: *DocumentStore.Handle, i
     }
 }
 
-fn resolveLangrefType(analyser: *Analyser, type_str: []const u8) Error!?Type {
-    if (try analyser.resolvePrimitive(type_str)) |primitive|
-        return Type.fromIP(analyser, primitive, null);
+fn resolveLangrefType(asta: *Asta, type_str: []const u8) Error!?Type {
+    if (try asta.resolvePrimitive(type_str)) |primitive|
+        return Type.fromIP(asta, primitive, null);
 
     // e.g. `?type`
     if (std.mem.startsWith(u8, type_str, "?")) {
         const elem_str = type_str[1..];
-        const elem_ty = try analyser.resolveLangrefType(elem_str) orelse return null;
+        const elem_ty = try asta.resolveLangrefType(elem_str) orelse return null;
         return .{
             .data = .{
-                .optional = try analyser.allocType(try elem_ty.typeOf(analyser)),
+                .optional = try asta.allocType(try elem_ty.typeOf(asta)),
             },
             .is_type_val = false,
         };
@@ -4512,14 +4512,14 @@ fn resolveLangrefType(analyser: *Analyser, type_str: []const u8) Error!?Type {
         const is_const = std.mem.startsWith(u8, elem_str, "const ");
         if (is_const)
             elem_str = elem_str[6..];
-        const elem_ty = try analyser.resolveLangrefType(elem_str) orelse return null;
+        const elem_ty = try asta.resolveLangrefType(elem_str) orelse return null;
         return .{
             .data = .{
                 .pointer = .{
                     .size = .one,
                     .sentinel = .none,
                     .is_const = is_const,
-                    .elem_ty = try analyser.allocType(try elem_ty.typeOf(analyser)),
+                    .elem_ty = try asta.allocType(try elem_ty.typeOf(asta)),
                 },
             },
             .is_type_val = false,
@@ -4546,13 +4546,13 @@ fn resolveLangrefType(analyser: *Analyser, type_str: []const u8) Error!?Type {
         // e.g. `[N:0]u8`
         if (!is_slice) {
             const elem_str = type_str[bracket_idx + 1 ..];
-            const elem_ty = try analyser.resolveLangrefType(elem_str) orelse return null;
+            const elem_ty = try asta.resolveLangrefType(elem_str) orelse return null;
             return .{
                 .data = .{
                     .array = .{
                         .elem_count = null,
                         .sentinel = sentinel,
-                        .elem_ty = try analyser.allocType(try elem_ty.typeOf(analyser)),
+                        .elem_ty = try asta.allocType(try elem_ty.typeOf(asta)),
                     },
                 },
                 .is_type_val = false,
@@ -4563,31 +4563,31 @@ fn resolveLangrefType(analyser: *Analyser, type_str: []const u8) Error!?Type {
         const is_const = std.mem.startsWith(u8, elem_str, "const ");
         if (is_const)
             elem_str = elem_str[6..];
-        const elem_ty = try analyser.resolveLangrefType(elem_str) orelse return null;
+        const elem_ty = try asta.resolveLangrefType(elem_str) orelse return null;
         return .{
             .data = .{
                 .pointer = .{
                     .size = .slice,
                     .sentinel = sentinel,
                     .is_const = is_const,
-                    .elem_ty = try analyser.allocType(try elem_ty.typeOf(analyser)),
+                    .elem_ty = try asta.allocType(try elem_ty.typeOf(asta)),
                 },
             },
             .is_type_val = false,
         };
     }
 
-    return analyser.instanceStdLangType(type_str);
+    return asta.instanceStdLangType(type_str);
 }
 
 /// Look up `type_name` in 'zig_lib_dir/std/builtin.zig' and return it as an instance
 /// Useful for functionality related to builtin fns
-pub fn instanceStdLangType(analyser: *Analyser, type_name: []const u8) Error!?Type {
-    const zig_lib_dir = analyser.store.config.zig_lib_dir orelse return null;
-    const builtin_path = try zig_lib_dir.join(analyser.arena, &.{ "std", "lang.zig" });
-    const builtin_uri = try URI.fromPath(analyser.arena, builtin_path);
+pub fn instanceStdLangType(asta: *Asta, type_name: []const u8) Error!?Type {
+    const zig_lib_dir = asta.store.config.zig_lib_dir orelse return null;
+    const builtin_path = try zig_lib_dir.join(asta.arena, &.{ "std", "lang.zig" });
+    const builtin_uri = try URI.fromPath(asta.arena, builtin_path);
 
-    const builtin_handle = try analyser.store.getOrLoadHandle(builtin_uri) orelse return null;
+    const builtin_handle = try asta.store.getOrLoadHandle(builtin_uri) orelse return null;
     const builtin_root_struct_type: Type = .{
         .data = .{ .container = .root(builtin_handle) },
         .is_type_val = true,
@@ -4599,10 +4599,10 @@ pub fn instanceStdLangType(analyser: *Analyser, type_name: []const u8) Error!?Ty
         const end = std.mem.findScalarPos(u8, type_name, i, '.') orelse type_name.len;
         const name = type_name[i..end];
         i = 1 + end;
-        const decl = try result_ty.lookupSymbol(analyser, name) orelse return null;
-        result_ty = try decl.resolveType(analyser) orelse return null;
+        const decl = try result_ty.lookupSymbol(asta, name) orelse return null;
+        result_ty = try decl.resolveType(asta) orelse return null;
     }
-    return try result_ty.instanceTypeVal(analyser);
+    return try result_ty.instanceTypeVal(asta);
 }
 
 /// Collects all `@import`'s we can find into a slice of import paths (without quotes).
@@ -4663,12 +4663,12 @@ pub const NodeWithHandle = struct {
 };
 
 pub fn getFieldAccessType(
-    analyser: *Analyser,
+    asta: *Asta,
     handle: *DocumentStore.Handle,
     source_index: usize,
     loc: offsets.Loc,
 ) Error!?Type {
-    const held_range = try analyser.arena.dupeSentinel(u8, offsets.locToSlice(handle.tree.source, loc), 0);
+    const held_range = try asta.arena.dupeSentinel(u8, offsets.locToSlice(handle.tree.source, loc), 0);
     var tokenizer: std.zig.Tokenizer = .init(held_range);
     var current_type: ?Type = null;
 
@@ -4680,12 +4680,12 @@ pub fn getFieldAccessType(
             .eof => return current_type,
             .identifier => {
                 const symbol_name = offsets.identifierIndexToSlice(tokenizer.buffer, tok.loc.start, .name);
-                if (try analyser.lookupSymbolGlobal(
+                if (try asta.lookupSymbolGlobal(
                     handle,
                     symbol_name,
                     source_index,
                 )) |child| {
-                    current_type = (try airaResolveDecl(analyser, child)) orelse return null;
+                    current_type = (try airaResolveDecl(asta, child)) orelse return null;
                 } else return null;
             },
             .period => {
@@ -4707,14 +4707,14 @@ pub fn getFieldAccessType(
 
                         const symbol = offsets.identifierIndexToSlice(tokenizer.buffer, after_period.loc.start, .name);
 
-                        current_type = try analyser.resolveFieldAccess(current_type orelse return null, symbol) orelse return null;
+                        current_type = try asta.resolveFieldAccess(current_type orelse return null, symbol) orelse return null;
                     },
                     .question_mark => {
                         if (after_period.loc.end == tokenizer.buffer.len) {
                             return current_type;
                         }
 
-                        current_type = (try analyser.resolveOptionalUnwrap(current_type orelse return null)) orelse return null;
+                        current_type = (try asta.resolveOptionalUnwrap(current_type orelse return null)) orelse return null;
                     },
                     else => {
                         log.debug("Unrecognized token {} after period.", .{after_period.tag});
@@ -4727,7 +4727,7 @@ pub fn getFieldAccessType(
                     return current_type;
                 }
 
-                current_type = (try analyser.resolveDerefType(current_type orelse return null)) orelse return null;
+                current_type = (try asta.resolveDerefType(current_type orelse return null)) orelse return null;
             },
             .l_paren => {
                 if (current_type == null) {
@@ -4744,7 +4744,7 @@ pub fn getFieldAccessType(
                         }
                     } else return null;
                     current_type = try getFieldAccessType(
-                        analyser,
+                        asta,
                         handle,
                         source_index,
                         .{
@@ -4757,16 +4757,16 @@ pub fn getFieldAccessType(
                     continue;
                 }
 
-                const ty = try analyser.resolveFuncProtoOfCallable(current_type.?) orelse return null;
+                const ty = try asta.resolveFuncProtoOfCallable(current_type.?) orelse return null;
 
                 // Can't call a function type, we need a function type instance.
                 if (current_type.?.is_type_val) return null;
 
                 // TODO Actually bind params here when calling functions instead of just skipping args.
-                current_type = try analyser.resolveReturnType(ty) orelse return null;
+                current_type = try asta.resolveReturnType(ty) orelse return null;
 
                 if (do_unwrap_error_payload) {
-                    if (try analyser.resolveUnwrapErrorUnionType(current_type.?, .payload)) |unwrapped| current_type = unwrapped;
+                    if (try asta.resolveUnwrapErrorUnionType(current_type.?, .payload)) |unwrapped| current_type = unwrapped;
                     do_unwrap_error_payload = false;
                 }
 
@@ -4810,7 +4810,7 @@ pub fn getFieldAccessType(
                     }
                 } else unreachable;
 
-                current_type = (try analyser.resolveBracketAccessType(current_type orelse return null, kind)) orelse return null;
+                current_type = (try asta.resolveBracketAccessType(current_type orelse return null, kind)) orelse return null;
             },
             .builtin => {
                 const binfn_name = tokenizer.buffer[tok.loc.start..tok.loc.end];
@@ -4824,8 +4824,8 @@ pub fn getFieldAccessType(
                         .start = import_str_tok.loc.start + 1,
                         .end = import_str_tok.loc.end - 1,
                     });
-                    const uri = try analyser.store.uriFromImportStr(analyser.arena, handle, import_str) orelse return null;
-                    const node_handle = try analyser.store.getOrLoadHandle(uri) orelse return null;
+                    const uri = try asta.store.uriFromImportStr(asta.arena, handle, import_str) orelse return null;
+                    const node_handle = try asta.store.getOrLoadHandle(uri) orelse return null;
                     current_type = .{
                         .data = .{ .container = .root(node_handle) },
                         .is_type_val = true,
@@ -4835,7 +4835,7 @@ pub fn getFieldAccessType(
                 }
 
                 if (std.mem.eql(u8, binfn_name, "@typeInfo")) {
-                    current_type = try analyser.instanceStdLangType("Type") orelse return null;
+                    current_type = try asta.instanceStdLangType("Type") orelse return null;
                     // Skip to the right paren
                     var paren_count: usize = 0;
                     var next = tokenizer.next();
@@ -4869,17 +4869,17 @@ pub fn getFieldAccessType(
                 if (current_type) |ct| {
                     if (ct.isStructType() or ct.isUnionType()) {
                         // struct initialization
-                        current_type = try ct.instanceTypeVal(analyser);
+                        current_type = try ct.instanceTypeVal(asta);
                     }
                 }
             },
             .keyword_catch => {
                 const ct = current_type orelse return null;
-                return try analyser.resolveUnwrapErrorUnionType(ct, .payload);
+                return try asta.resolveUnwrapErrorUnionType(ct, .payload);
             },
             .keyword_orelse => {
                 const ct = current_type orelse return null;
-                return try analyser.resolveOptionalUnwrap(ct);
+                return try asta.resolveOptionalUnwrap(ct);
             },
             else => {
                 log.debug("Asta.getFieldAccessType: Unimplemented token: {}", .{tok.tag});
@@ -5370,20 +5370,20 @@ pub const DeclWithHandle = struct {
         return self.decl.nameToken(&self.handle.tree);
     }
 
-    pub fn definitionToken(self: DeclWithHandle, analyser: *Analyser, resolve_alias: bool) Error!TokenWithHandle {
+    pub fn definitionToken(self: DeclWithHandle, asta: *Asta, resolve_alias: bool) Error!TokenWithHandle {
         if (resolve_alias) {
             switch (self.decl) {
                 .ast_node => |node| {
-                    if (try analyser.resolveVarDeclAlias(.{
+                    if (try asta.resolveVarDeclAlias(.{
                         .node_handle = .of(node, self.handle),
                         .container_type = self.container_type,
                     })) |result| {
-                        return result.definitionToken(analyser, resolve_alias);
+                        return result.definitionToken(asta, resolve_alias);
                     }
                 },
                 else => {},
             }
-            if (try self.resolveType(analyser)) |resolved_type| {
+            if (try self.resolveType(asta)) |resolved_type| {
                 if (resolved_type.is_type_val) {
                     if (resolved_type.typeDefinitionToken()) |token| {
                         return token;
@@ -5567,7 +5567,7 @@ pub const DeclWithHandle = struct {
                     const document_scope = try self.handle.getDocumentScope();
                     const token_index = tree.nodeMainToken(node);
                     const source_index = tree.tokenStart(token_index);
-                    const scope_index = Analyser.innermostScopeAtIndex(document_scope, source_index);
+                    const scope_index = Asta.innermostScopeAtIndex(document_scope, source_index);
                     break :blk document_scope.getScopeTag(scope_index).isContainer();
                 },
                 .container_field,
@@ -5585,13 +5585,13 @@ pub const DeclWithHandle = struct {
         };
     }
 
-    pub fn resolveType(self: DeclWithHandle, analyser: *Analyser) Error!?Type {
+    pub fn resolveType(self: DeclWithHandle, asta: *Asta) Error!?Type {
         const tracy_zone = tracy.trace(@src());
         defer tracy_zone.end();
 
         const tree = &self.handle.tree;
         var resolved_ty = switch (self.decl) {
-            .ast_node => |node| try analyser.resolveTypeOfNodeInternal(.{
+            .ast_node => |node| try asta.resolveTypeOfNodeInternal(.{
                 .node_handle = .of(node, self.handle),
                 .container_type = self.container_type,
             }),
@@ -5604,19 +5604,19 @@ pub const DeclWithHandle = struct {
                 const type_expr = param.type_expr orelse {
                     const anytype_token = param.anytype_ellipsis3 orelse return null;
                     if (tree.tokenTag(anytype_token) != .keyword_anytype) return null;
-                    const ty = try analyser.resolveCallsiteReferences(self);
+                    const ty = try asta.resolveCallsiteReferences(self);
                     break :blk Type{
                         .data = .{
                             .anytype_parameter = .{
                                 .token_handle = .{ .token = anytype_token, .handle = self.handle },
-                                .type_from_callsite_references = if (ty) |t| try analyser.allocType(t) else null,
+                                .type_from_callsite_references = if (ty) |t| try asta.allocType(t) else null,
                             },
                         },
                         .is_type_val = false,
                     };
                 };
 
-                const param_type = try analyser.resolveTypeOfNodeInternal(.of(type_expr, self.handle)) orelse return null;
+                const param_type = try asta.resolveTypeOfNodeInternal(.of(type_expr, self.handle)) orelse return null;
 
                 if (param_type.isMetaType()) {
                     const name_token = self.decl.nameToken(tree);
@@ -5626,18 +5626,18 @@ pub const DeclWithHandle = struct {
                     };
                 }
 
-                break :blk try param_type.instanceTypeVal(analyser);
+                break :blk try param_type.instanceTypeVal(asta);
             },
             .optional_payload => |pay| blk: {
-                const ty = (try analyser.resolveTypeOfNodeInternal(.of(pay.condition, self.handle))) orelse return null;
-                break :blk try analyser.resolveOptionalUnwrap(ty);
+                const ty = (try asta.resolveTypeOfNodeInternal(.of(pay.condition, self.handle))) orelse return null;
+                break :blk try asta.resolveOptionalUnwrap(ty);
             },
-            .error_union_payload => |pay| try analyser.resolveUnwrapErrorUnionType(
-                (try analyser.resolveTypeOfNodeInternal(.of(pay.condition, self.handle))) orelse return null,
+            .error_union_payload => |pay| try asta.resolveUnwrapErrorUnionType(
+                (try asta.resolveTypeOfNodeInternal(.of(pay.condition, self.handle))) orelse return null,
                 .payload,
             ),
-            .error_union_error => |pay| try analyser.resolveUnwrapErrorUnionType(
-                (try analyser.resolveTypeOfNodeInternal(.of(
+            .error_union_error => |pay| try asta.resolveUnwrapErrorUnionType(
+                (try asta.resolveTypeOfNodeInternal(.of(
                     pay.condition.unwrap() orelse return null,
                     self.handle,
                 ))) orelse return null,
@@ -5645,40 +5645,40 @@ pub const DeclWithHandle = struct {
             ),
             .for_loop_payload => |pay| blk: {
                 if (tree.nodeTag(pay.condition) == .for_range) {
-                    break :blk Type.fromIP(analyser, .usize_type, null);
+                    break :blk Type.fromIP(asta, .usize_type, null);
                 }
-                break :blk try analyser.resolveBracketAccessType(
-                    (try analyser.resolveTypeOfNodeInternal(.of(pay.condition, self.handle))) orelse return null,
+                break :blk try asta.resolveBracketAccessType(
+                    (try asta.resolveTypeOfNodeInternal(.of(pay.condition, self.handle))) orelse return null,
                     .{ .single = null },
                 );
             },
             .assign_destructure => |pay| blk: {
                 const var_decl = pay.getFullVarDecl(tree);
                 if (var_decl.ast.type_node.unwrap()) |type_node| {
-                    if (try analyser.resolveTypeOfNode(.of(type_node, self.handle))) |ty|
-                        break :blk try ty.instanceTypeVal(analyser);
+                    if (try asta.resolveTypeOfNode(.of(type_node, self.handle))) |ty|
+                        break :blk try ty.instanceTypeVal(asta);
                 }
 
                 const init_node = tree.nodeData(pay.node).extra_and_node[1];
-                const node = try analyser.resolveTypeOfNode(.of(init_node, self.handle)) orelse
-                    (try airaResolveDecl(analyser, .{ .decl = .{ .ast_node = pay.getVarDeclNode(tree) }, .handle = self.handle })) orelse return null;
+                const node = try asta.resolveTypeOfNode(.of(init_node, self.handle)) orelse
+                    (try airaResolveDecl(asta, .{ .decl = .{ .ast_node = pay.getVarDeclNode(tree) }, .handle = self.handle })) orelse return null;
                 break :blk switch (node.data) {
-                    .array => |array_info| try array_info.elem_ty.instanceTypeVal(analyser),
-                    .tuple => try analyser.resolveBracketAccessType(node, .{ .single = pay.index }),
+                    .array => |array_info| try array_info.elem_ty.instanceTypeVal(asta),
+                    .tuple => try asta.resolveBracketAccessType(node, .{ .single = pay.index }),
                     else => null,
                 };
             },
-            .label => |decl| try analyser.resolveTypeOfNodeInternal(.of(decl.block, self.handle)),
+            .label => |decl| try asta.resolveTypeOfNodeInternal(.of(decl.block, self.handle)),
             .switch_payload,
             .switch_inline_tag_payload,
             => |payload| blk: {
                 const cond = tree.nodeData(payload.node).node_and_extra[0];
                 const case = payload.getCase(tree);
 
-                const switch_expr_type: Type = (try analyser.resolveTypeOfNodeInternal(.of(cond, self.handle))) orelse return null;
+                const switch_expr_type: Type = (try asta.resolveTypeOfNodeInternal(.of(cond, self.handle))) orelse return null;
 
                 if (self.decl == .switch_inline_tag_payload) {
-                    return try analyser.resolveUnionTag(try switch_expr_type.typeOf(analyser));
+                    return try asta.resolveUnionTag(try switch_expr_type.typeOf(asta));
                 }
 
                 if (switch_expr_type.isEnumType()) break :blk switch_expr_type;
@@ -5697,8 +5697,8 @@ pub const DeclWithHandle = struct {
                     if (tree.nodeTag(case_value) != .enum_literal) continue;
                     const name_token = tree.nodeMainToken(case_value);
                     const name = offsets.identifierTokenToNameSlice(tree, name_token);
-                    const decl = try switch_expr_type.lookupSymbol(analyser, name) orelse continue;
-                    break :blk (try decl.resolveType(analyser)) orelse continue;
+                    const decl = try switch_expr_type.lookupSymbol(asta, name) orelse continue;
+                    break :blk (try decl.resolveType(asta)) orelse continue;
                 }
 
                 return null;
@@ -5709,7 +5709,7 @@ pub const DeclWithHandle = struct {
         if (self.container_type) |container_ty| {
             switch (container_ty.data) {
                 .container => |info| {
-                    resolved_ty = try analyser.resolveGenericType(resolved_ty, info.bound_params);
+                    resolved_ty = try asta.resolveGenericType(resolved_ty, info.bound_params);
                 },
                 else => {},
             }
@@ -5719,7 +5719,7 @@ pub const DeclWithHandle = struct {
 
         return .{
             .data = .{ .pointer = .{
-                .elem_ty = try analyser.allocType(try resolved_ty.typeOf(analyser)),
+                .elem_ty = try asta.allocType(try resolved_ty.typeOf(asta)),
                 .sentinel = .none,
                 .is_const = false,
                 .size = .one,
@@ -5731,7 +5731,7 @@ pub const DeclWithHandle = struct {
 
 /// Collects all symbols/declarations that can be a accessed on the given container type.
 pub fn collectDeclarationsOfContainer(
-    analyser: *Analyser,
+    asta: *Asta,
     /// A container type (i.e. `struct`, `union`, `enum`, `opaque`)
     container_type: Type,
     original_handle: *DocumentStore.Handle,
@@ -5741,7 +5741,7 @@ pub fn collectDeclarationsOfContainer(
     /// const instance = @as(struct{}, ...);
     /// ```
     instance_access: bool,
-    /// allocated with `analyser.arena`
+    /// allocated with `asta.arena`
     decl_collection: *std.ArrayList(DeclWithHandle),
 ) Error!void {
     const info = switch (container_type.data) {
@@ -5749,7 +5749,7 @@ pub fn collectDeclarationsOfContainer(
         .either => |entries| {
             for (entries) |entry| {
                 const ty: Type = .{ .data = entry.type_data, .is_type_val = container_type.is_type_val };
-                try analyser.collectDeclarationsOfContainer(ty, original_handle, instance_access, decl_collection);
+                try asta.collectDeclarationsOfContainer(ty, original_handle, instance_access, decl_collection);
             }
             return;
         },
@@ -5800,10 +5800,10 @@ pub fn collectDeclarationsOfContainer(
                     if (instance_access) {
                         // allow declarations which evaluate to functions where
                         // the first parameter has the type of the container:
-                        const alias_type = try decl_with_handle.resolveType(analyser) orelse continue;
-                        const func_ty = try analyser.resolveFuncProtoOfCallable(alias_type) orelse continue;
+                        const alias_type = try decl_with_handle.resolveType(asta) orelse continue;
+                        const func_ty = try asta.resolveFuncProtoOfCallable(alias_type) orelse continue;
 
-                        if (!analyser.firstParamIs(func_ty, .{
+                        if (!asta.firstParamIs(func_ty, .{
                             .data = .{ .container = info },
                             .is_type_val = true,
                         })) continue;
@@ -5815,18 +5815,18 @@ pub fn collectDeclarationsOfContainer(
             else => {},
         }
 
-        try decl_collection.append(analyser.arena, decl_with_handle);
+        try decl_collection.append(asta.arena, decl_with_handle);
     }
 }
 
 /// Collects all symbols/declarations that are accessible at the given source index.
 pub fn collectAllSymbolsAtSourceIndex(
-    analyser: *Analyser,
+    asta: *Asta,
     /// a handle to a Document
     handle: *DocumentStore.Handle,
     /// a byte-index into `handle.tree.source`
     source_index: usize,
-    /// allocated with `analyser.arena`
+    /// allocated with `asta.arena`
     decl_collection: *std.ArrayList(DeclWithHandle),
 ) error{OutOfMemory}!void {
     std.debug.assert(source_index <= handle.tree.source.len);
@@ -5839,7 +5839,7 @@ pub fn collectAllSymbolsAtSourceIndex(
             const decl = document_scope.declarations.get(@backingInt(decl_index));
             if (decl == .ast_node and handle.tree.nodeTag(decl.ast_node).isContainerField()) continue;
             if (decl == .label) continue;
-            try decl_collection.append(analyser.arena, .{ .decl = decl, .handle = handle });
+            try decl_collection.append(asta.arena, .{ .decl = decl, .handle = handle });
         }
     }
 }
@@ -5920,7 +5920,7 @@ pub fn innermostScopeAtIndexWithTag(
     return scope_index;
 }
 
-pub fn innermostContainer(analyser: *Analyser, handle: *DocumentStore.Handle, source_index: usize) error{OutOfMemory}!Type {
+pub fn innermostContainer(asta: *Asta, handle: *DocumentStore.Handle, source_index: usize) error{OutOfMemory}!Type {
     const tree = &handle.tree;
     const document_scope = try handle.getDocumentScope();
     if (document_scope.scopes.len == 1) return .{
@@ -5929,7 +5929,7 @@ pub fn innermostContainer(analyser: *Analyser, handle: *DocumentStore.Handle, so
     };
 
     var pending_meta_params: TokenToTypeMap = .empty;
-    defer pending_meta_params.deinit(analyser.gpa);
+    defer pending_meta_params.deinit(asta.gpa);
 
     var current: DocumentScope.Scope.Index = .root;
     var meta_params: TokenToTypeMap = .empty;
@@ -5939,7 +5939,7 @@ pub fn innermostContainer(analyser: *Analyser, handle: *DocumentStore.Handle, so
             .container => {
                 current = scope_index;
                 for (pending_meta_params.keys(), pending_meta_params.values()) |token_handle, ty| {
-                    try meta_params.put(analyser.arena, token_handle, ty);
+                    try meta_params.put(asta.arena, token_handle, ty);
                 }
                 pending_meta_params.clearRetainingCapacity();
             },
@@ -5950,11 +5950,11 @@ pub fn innermostContainer(analyser: *Analyser, handle: *DocumentStore.Handle, so
                 var it: ast.FnParamIterator = .init(&func, tree);
                 while (it.next()) |param| {
                     const param_type_expr = param.type_expr orelse continue;
-                    if (!Analyser.isMetaType(tree, param_type_expr)) continue;
+                    if (!Asta.isMetaType(tree, param_type_expr)) continue;
                     const param_name_token = param.name_token orelse continue;
                     const token_handle: TokenWithHandle = .{ .token = param_name_token, .handle = handle };
                     const ty: Type = .{ .data = .{ .type_parameter = token_handle }, .is_type_val = true };
-                    try pending_meta_params.put(analyser.gpa, token_handle, ty);
+                    try pending_meta_params.put(asta.gpa, token_handle, ty);
                 }
             },
             else => {},
@@ -5997,7 +5997,7 @@ pub fn lookupLabel(
 }
 
 pub fn lookupSymbolGlobal(
-    _: *Analyser,
+    _: *Asta,
     handle: *DocumentStore.Handle,
     symbol: []const u8,
     source_index: usize,
@@ -6065,13 +6065,13 @@ pub fn lookupSymbolContainer(
 }
 
 pub fn lookupSymbolFieldInit(
-    analyser: *Analyser,
+    asta: *Asta,
     handle: *DocumentStore.Handle,
     field_name: []const u8,
     node: Ast.Node.Index,
     ancestors: []const Ast.Node.Index,
 ) Error!?DeclWithHandle {
-    var container_type = (try analyser.resolveExpressionType(
+    var container_type = (try asta.resolveExpressionType(
         handle,
         node,
         ancestors,
@@ -6094,43 +6094,43 @@ pub fn lookupSymbolFieldInit(
 
     container_type = try container_type
         .resolveDeclLiteralResultType()
-        .instanceTypeVal(analyser) orelse container_type;
+        .instanceTypeVal(asta) orelse container_type;
 
     if (is_struct_init) {
-        return try container_type.lookupSymbol(analyser, field_name);
+        return try container_type.lookupSymbol(asta, field_name);
     }
 
     switch (container_type.getContainerKind() orelse return null) {
         .keyword_struct, .keyword_opaque => {},
-        .keyword_enum => if (try (try container_type.typeOf(analyser)).lookupSymbol(analyser, field_name)) |ty| return ty,
-        .keyword_union => if (try container_type.lookupSymbol(analyser, field_name)) |ty| return ty,
+        .keyword_enum => if (try (try container_type.typeOf(asta)).lookupSymbol(asta, field_name)) |ty| return ty,
+        .keyword_union => if (try container_type.lookupSymbol(asta, field_name)) |ty| return ty,
         else => return null,
     }
 
     // Assume we are doing decl literals
-    const decl = try (try container_type.typeOf(analyser)).lookupSymbol(analyser, field_name) orelse return null;
-    var resolved_type = try decl.resolveType(analyser) orelse return null;
-    resolved_type = try analyser.resolveReturnType(resolved_type) orelse resolved_type;
+    const decl = try (try container_type.typeOf(asta)).lookupSymbol(asta, field_name) orelse return null;
+    var resolved_type = try decl.resolveType(asta) orelse return null;
+    resolved_type = try asta.resolveReturnType(resolved_type) orelse resolved_type;
     resolved_type = resolved_type.resolveDeclLiteralResultType();
-    if (resolved_type.eql(container_type) or resolved_type.eql(try container_type.typeOf(analyser))) return decl;
+    if (resolved_type.eql(container_type) or resolved_type.eql(try container_type.typeOf(asta))) return decl;
     return null;
 }
 
 pub fn resolveExpressionType(
-    analyser: *Analyser,
+    asta: *Asta,
     handle: *DocumentStore.Handle,
     node: Ast.Node.Index,
     ancestors: []const Ast.Node.Index,
 ) Error!?Type {
-    return (try analyser.resolveExpressionTypeFromAncestors(
+    return (try asta.resolveExpressionTypeFromAncestors(
         handle,
         node,
         ancestors,
-    )) orelse (try analyser.resolveTypeOfNode(.of(node, handle)));
+    )) orelse (try asta.resolveTypeOfNode(.of(node, handle)));
 }
 
 pub fn resolveExpressionTypeFromAncestors(
-    analyser: *Analyser,
+    asta: *Asta,
     handle: *DocumentStore.Handle,
     node: Ast.Node.Index,
     ancestors: []const Ast.Node.Index,
@@ -6155,8 +6155,8 @@ pub fn resolveExpressionTypeFromAncestors(
                 const field_name_token = tree.firstToken(node) - 2;
                 if (tree.tokenTag(field_name_token) != .identifier) return null;
                 const field_name = offsets.identifierTokenToNameSlice(tree, field_name_token);
-                if (try analyser.lookupSymbolFieldInit(handle, field_name, ancestors[0], ancestors[1..])) |field_decl| {
-                    return try field_decl.resolveType(analyser);
+                if (try asta.lookupSymbolFieldInit(handle, field_name, ancestors[0], ancestors[1..])) |field_decl| {
+                    return try field_decl.resolveType(asta);
                 }
             }
         },
@@ -6174,12 +6174,12 @@ pub fn resolveExpressionTypeFromAncestors(
             const element_index = std.mem.findScalar(Ast.Node.Index, array_init.ast.elements, node) orelse
                 return null;
 
-            if (try analyser.resolveExpressionType(
+            if (try asta.resolveExpressionType(
                 handle,
                 ancestors[0],
                 ancestors[1..],
             )) |array_type| {
-                return (try analyser.resolveBracketAccessType(array_type, .{ .single = element_index }));
+                return (try asta.resolveBracketAccessType(array_type, .{ .single = element_index }));
             }
         },
         .container_field_init,
@@ -6188,7 +6188,7 @@ pub fn resolveExpressionTypeFromAncestors(
         => {
             const container_field = tree.fullContainerField(ancestors[0]).?;
             if (node.toOptional() == container_field.ast.value_expr) {
-                return try analyser.resolveTypeOfNode(.of(ancestors[0], handle));
+                return try asta.resolveTypeOfNode(.of(ancestors[0], handle));
             }
         },
         .global_var_decl,
@@ -6198,10 +6198,10 @@ pub fn resolveExpressionTypeFromAncestors(
         => {
             const var_decl = tree.fullVarDecl(ancestors[0]).?;
             if (node.toOptional() == var_decl.ast.init_node) {
-                return try analyser.resolveTypeOfNode(.of(ancestors[0], handle));
+                return try asta.resolveTypeOfNode(.of(ancestors[0], handle));
             }
             if (node.toOptional() == var_decl.ast.addrspace_node) {
-                return analyser.instanceStdLangType("AddressSpace");
+                return asta.instanceStdLangType("AddressSpace");
             }
             if (node.toOptional() == var_decl.ast.section_node) {
                 return .{
@@ -6210,7 +6210,7 @@ pub fn resolveExpressionTypeFromAncestors(
                             .size = .slice,
                             .sentinel = .none,
                             .is_const = true,
-                            .elem_ty = try analyser.allocType(.fromIP(analyser, .type_type, .u8_type)),
+                            .elem_ty = try asta.allocType(.fromIP(asta, .type_type, .u8_type)),
                         },
                     },
                     .is_type_val = false,
@@ -6222,7 +6222,7 @@ pub fn resolveExpressionTypeFromAncestors(
         => {
             const if_node = ast.fullIf(tree, ancestors[0]).?;
             if (node == if_node.ast.then_expr or node.toOptional() == if_node.ast.else_expr) {
-                return try analyser.resolveExpressionType(
+                return try asta.resolveExpressionType(
                     handle,
                     ancestors[0],
                     ancestors[1..],
@@ -6234,7 +6234,7 @@ pub fn resolveExpressionTypeFromAncestors(
         => {
             const for_node = ast.fullFor(tree, ancestors[0]).?;
             if (node.toOptional() == for_node.ast.else_expr) {
-                return try analyser.resolveExpressionType(
+                return try asta.resolveExpressionType(
                     handle,
                     ancestors[0],
                     ancestors[1..],
@@ -6247,7 +6247,7 @@ pub fn resolveExpressionTypeFromAncestors(
         => {
             const while_node = ast.fullWhile(tree, ancestors[0]).?;
             if (node.toOptional() == while_node.ast.else_expr) {
-                return try analyser.resolveExpressionType(
+                return try asta.resolveExpressionType(
                     handle,
                     ancestors[0],
                     ancestors[1..],
@@ -6265,7 +6265,7 @@ pub fn resolveExpressionTypeFromAncestors(
             const ancestor_switch = tree.fullSwitch(ancestors[1]) orelse return null;
 
             if (node == switch_case.ast.target_expr) {
-                return try analyser.resolveExpressionType(
+                return try asta.resolveExpressionType(
                     handle,
                     ancestors[1],
                     ancestors[2..],
@@ -6274,7 +6274,7 @@ pub fn resolveExpressionTypeFromAncestors(
 
             for (switch_case.ast.values) |value| {
                 if (node == value) {
-                    return try analyser.resolveTypeOfNode(.of(ancestor_switch.ast.condition, handle));
+                    return try asta.resolveTypeOfNode(.of(ancestor_switch.ast.condition, handle));
                 }
             }
         },
@@ -6287,7 +6287,7 @@ pub fn resolveExpressionTypeFromAncestors(
             const call = tree.fullCall(&buffer, ancestors[0]).?;
 
             if (call.ast.fn_expr == node) {
-                return try analyser.resolveExpressionType(
+                return try asta.resolveExpressionType(
                     handle,
                     ancestors[0],
                     ancestors[1..],
@@ -6298,26 +6298,26 @@ pub fn resolveExpressionTypeFromAncestors(
 
             var fn_type = if (tree.nodeTag(call.ast.fn_expr) == .enum_literal) blk: {
                 const field_name = offsets.identifierTokenToNameSlice(tree, tree.nodeMainToken(call.ast.fn_expr));
-                const decl = try analyser.lookupSymbolFieldInit(handle, field_name, call.ast.fn_expr, ancestors) orelse return null;
-                const ty = try decl.resolveType(analyser) orelse return null;
-                break :blk try analyser.resolveFuncProtoOfCallable(ty) orelse return null;
+                const decl = try asta.lookupSymbolFieldInit(handle, field_name, call.ast.fn_expr, ancestors) orelse return null;
+                const ty = try decl.resolveType(asta) orelse return null;
+                break :blk try asta.resolveFuncProtoOfCallable(ty) orelse return null;
             } else blk: {
-                const ty = try analyser.resolveTypeOfNode(.of(call.ast.fn_expr, handle)) orelse return null;
-                break :blk try analyser.resolveFuncProtoOfCallable(ty) orelse return null;
+                const ty = try asta.resolveTypeOfNode(.of(call.ast.fn_expr, handle)) orelse return null;
+                break :blk try asta.resolveFuncProtoOfCallable(ty) orelse return null;
             };
             if (fn_type.is_type_val) return null;
 
-            fn_type = try analyser.resolveFunctionTypeFromCall(handle, call, fn_type);
-            const has_self_param = try analyser.isInstanceCall(handle, call, fn_type);
+            fn_type = try asta.resolveFunctionTypeFromCall(handle, call, fn_type);
+            const has_self_param = try asta.isInstanceCall(handle, call, fn_type);
             const parameters = fn_type.data.function.parameters[@intFromBool(has_self_param)..];
             if (arg_index >= parameters.len) return null;
             const param_ty = parameters[arg_index].type;
-            return try param_ty.instanceTypeVal(analyser);
+            return try param_ty.instanceTypeVal(asta);
         },
         .assign => {
             const lhs, const rhs = tree.nodeData(ancestors[0]).node_and_node;
             if (node == rhs) {
-                return try analyser.resolveTypeOfNode(.of(lhs, handle));
+                return try asta.resolveTypeOfNode(.of(lhs, handle));
             }
         },
         .ptr_type_aligned,
@@ -6327,26 +6327,26 @@ pub fn resolveExpressionTypeFromAncestors(
         => {
             const ptr = tree.fullPtrType(ancestors[0]).?;
             if (node.toOptional() == ptr.ast.sentinel) {
-                return analyser.resolveInstanceOfNode(.of(ptr.ast.child_type, handle));
+                return asta.resolveInstanceOfNode(.of(ptr.ast.child_type, handle));
             }
             if (node.toOptional() == ptr.ast.addrspace_node) {
-                return analyser.instanceStdLangType("AddressSpace");
+                return asta.instanceStdLangType("AddressSpace");
             }
         },
         .array_type_sentinel => {
             const array_type = tree.fullArrayType(ancestors[0]).?;
             if (node.toOptional() == array_type.ast.sentinel) {
-                return analyser.resolveInstanceOfNode(.of(array_type.ast.elem_type, handle));
+                return asta.resolveInstanceOfNode(.of(array_type.ast.elem_type, handle));
             }
         },
 
         .equal_equal, .bang_equal => {
             const lhs, const rhs = tree.nodeData(ancestors[0]).node_and_node;
             if (node == lhs) {
-                return try analyser.resolveTypeOfNode(.of(rhs, handle));
+                return try asta.resolveTypeOfNode(.of(rhs, handle));
             }
             if (node == rhs) {
-                return try analyser.resolveTypeOfNode(.of(lhs, handle));
+                return try asta.resolveTypeOfNode(.of(lhs, handle));
             }
         },
 
@@ -6358,8 +6358,8 @@ pub fn resolveExpressionTypeFromAncestors(
             for (1..ancestors.len) |index| {
                 const func = tree.fullFnProto(&func_buf, ancestors[index]) orelse continue;
                 const return_type = func.ast.return_type.unwrap() orelse continue;
-                const return_ty = try analyser.resolveTypeOfNode(.of(return_type, handle)) orelse return null;
-                return try return_ty.instanceTypeVal(analyser);
+                const return_ty = try asta.resolveTypeOfNode(.of(return_type, handle)) orelse return null;
+                return try return_ty.instanceTypeVal(asta);
             }
         },
 
@@ -6383,7 +6383,7 @@ pub fn resolveExpressionTypeFromAncestors(
                 return null;
             };
 
-            return try analyser.resolveTypeOfNode(.of(ancestor_switch.ast.condition, handle));
+            return try asta.resolveTypeOfNode(.of(ancestor_switch.ast.condition, handle));
         },
 
         .@"break" => {
@@ -6398,7 +6398,7 @@ pub fn resolveExpressionTypeFromAncestors(
 
             const index = ast.indexOfBreakTarget(tree, ancestors, break_label_maybe) orelse return null;
 
-            return try analyser.resolveExpressionType(
+            return try asta.resolveExpressionType(
                 handle,
                 ancestors[index],
                 ancestors[index + 1 ..],
@@ -6409,7 +6409,7 @@ pub fn resolveExpressionTypeFromAncestors(
         .@"try",
         .@"comptime",
         => {
-            return try analyser.resolveExpressionType(
+            return try asta.resolveExpressionType(
                 handle,
                 ancestors[0],
                 ancestors[1..],
@@ -6428,8 +6428,8 @@ pub fn resolveExpressionTypeFromAncestors(
             if (std.mem.eql(u8, call_name, "@as")) {
                 if (params.len != 2) return null;
                 if (params[1] != node) return null;
-                const ty = try analyser.resolveTypeOfNode(.of(params[0], handle)) orelse return null;
-                return try ty.instanceTypeVal(analyser);
+                const ty = try asta.resolveTypeOfNode(.of(params[0], handle)) orelse return null;
+                return try ty.instanceTypeVal(asta);
             }
 
             if (version_data.builtins.get(call_name)) |data| {
@@ -6438,36 +6438,36 @@ pub fn resolveExpressionTypeFromAncestors(
                 const parameter = data.parameters[index];
                 const colon_index = std.mem.findScalar(u8, parameter.signature, ':') orelse return null;
                 const type_str = parameter.signature[colon_index + 2 ..];
-                return analyser.resolveLangrefType(type_str);
+                return asta.resolveLangrefType(type_str);
             }
         },
 
         .@"orelse" => {
             const lhs, const rhs = tree.nodeData(ancestors[0]).node_and_node;
             if (node == rhs) {
-                const lhs_ty = try analyser.resolveTypeOfNode(.of(lhs, handle)) orelse return null;
-                return try analyser.resolveOptionalUnwrap(lhs_ty);
+                const lhs_ty = try asta.resolveTypeOfNode(.of(lhs, handle)) orelse return null;
+                return try asta.resolveOptionalUnwrap(lhs_ty);
             }
         },
 
         .@"catch" => {
             const lhs, const rhs = tree.nodeData(ancestors[0]).node_and_node;
             if (node == rhs) {
-                const lhs_ty = try analyser.resolveTypeOfNode(.of(lhs, handle)) orelse return null;
-                return try analyser.resolveUnwrapErrorUnionType(lhs_ty, .payload);
+                const lhs_ty = try asta.resolveTypeOfNode(.of(lhs, handle)) orelse return null;
+                return try asta.resolveUnwrapErrorUnionType(lhs_ty, .payload);
             }
         },
 
         .address_of => {
             std.debug.assert(node == tree.nodeData(ancestors[0]).node);
 
-            const expr_ty = try analyser.resolveExpressionType(
+            const expr_ty = try asta.resolveExpressionType(
                 handle,
                 ancestors[0],
                 ancestors[1..],
             ) orelse return null;
 
-            if (try analyser.resolveDerefType(expr_ty)) |ty| {
+            if (try asta.resolveDerefType(expr_ty)) |ty| {
                 return ty;
             }
 
@@ -6502,10 +6502,10 @@ pub fn resolveExpressionTypeFromAncestors(
             var buf: [1]Ast.Node.Index = undefined;
             const proto = tree.fullFnProto(&buf, ancestors[0]).?;
             if (node.toOptional() == proto.ast.addrspace_expr) {
-                return analyser.instanceStdLangType("AddressSpace");
+                return asta.instanceStdLangType("AddressSpace");
             }
             if (node.toOptional() == proto.ast.callconv_expr) {
-                return analyser.instanceStdLangType("CallingConvention");
+                return asta.instanceStdLangType("CallingConvention");
             }
             if (node.toOptional() == proto.ast.section_expr) {
                 return .{
@@ -6514,7 +6514,7 @@ pub fn resolveExpressionTypeFromAncestors(
                             .size = .slice,
                             .sentinel = .none,
                             .is_const = true,
-                            .elem_ty = try analyser.allocType(.fromIP(analyser, .type_type, .u8_type)),
+                            .elem_ty = try asta.allocType(.fromIP(asta, .type_type, .u8_type)),
                         },
                     },
                     .is_type_val = false,
@@ -6526,7 +6526,7 @@ pub fn resolveExpressionTypeFromAncestors(
         => {
             const full = tree.fullAsm(ancestors[0]).?;
             if (node.toOptional() == full.ast.clobbers) {
-                return analyser.instanceStdLangType("assembly.Clobbers");
+                return asta.instanceStdLangType("assembly.Clobbers");
             }
         },
 
@@ -6537,7 +6537,7 @@ pub fn resolveExpressionTypeFromAncestors(
 }
 
 pub fn getSymbolEnumLiteral(
-    analyser: *Analyser,
+    asta: *Asta,
     handle: *DocumentStore.Handle,
     source_index: usize,
     name: []const u8,
@@ -6546,13 +6546,13 @@ pub fn getSymbolEnumLiteral(
     defer tracy_zone.end();
 
     const tree = &handle.tree;
-    const nodes = try ast.nodesOverlappingIndex(analyser.arena, tree, source_index);
+    const nodes = try ast.nodesOverlappingIndex(asta.arena, tree, source_index);
     if (nodes.len == 0) return null;
-    return analyser.lookupSymbolFieldInit(handle, name, nodes[0], nodes[1..]);
+    return asta.lookupSymbolFieldInit(handle, name, nodes[0], nodes[1..]);
 }
 
 pub fn resolveStructInitType(
-    analyser: *Analyser,
+    asta: *Asta,
     handle: *DocumentStore.Handle,
     source_index: usize,
 ) Error!?Type {
@@ -6560,13 +6560,13 @@ pub fn resolveStructInitType(
     defer tracy_zone.end();
 
     const tree = &handle.tree;
-    const nodes = try ast.nodesOverlappingIndex(analyser.arena, tree, source_index);
+    const nodes = try ast.nodesOverlappingIndex(asta.arena, tree, source_index);
     if (nodes.len == 0) return null;
-    var ty = try analyser.resolveExpressionType(handle, nodes[0], nodes[1..]) orelse return null;
+    var ty = try asta.resolveExpressionType(handle, nodes[0], nodes[1..]) orelse return null;
     while (true) {
         const unwrapped =
-            try analyser.resolveUnwrapErrorUnionType(ty, .payload) orelse
-            try analyser.resolveOptionalUnwrap(ty) orelse
+            try asta.resolveUnwrapErrorUnionType(ty, .payload) orelse
+            try asta.resolveOptionalUnwrap(ty) orelse
             break;
         ty = unwrapped;
     }
@@ -6575,7 +6575,7 @@ pub fn resolveStructInitType(
 
 /// Multiple when using branched types
 pub fn getSymbolFieldAccesses(
-    analyser: *Analyser,
+    asta: *Asta,
     arena: std.mem.Allocator,
     handle: *DocumentStore.Handle,
     source_index: usize,
@@ -6584,12 +6584,12 @@ pub fn getSymbolFieldAccesses(
 ) Error!?[]const DeclWithHandle {
     var decls_with_handles: std.ArrayList(DeclWithHandle) = .empty;
     var property_types: std.ArrayList(Type) = .empty;
-    try analyser.getSymbolFieldAccessesArrayList(arena, handle, source_index, held_loc, name, &decls_with_handles, &property_types);
+    try asta.getSymbolFieldAccessesArrayList(arena, handle, source_index, held_loc, name, &decls_with_handles, &property_types);
     return try decls_with_handles.toOwnedSlice(arena);
 }
 
 pub fn getSymbolFieldAccessesArrayList(
-    analyser: *Analyser,
+    asta: *Asta,
     arena: std.mem.Allocator,
     handle: *DocumentStore.Handle,
     source_index: usize,
@@ -6601,22 +6601,22 @@ pub fn getSymbolFieldAccessesArrayList(
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
-    if (try analyser.getFieldAccessType(handle, source_index, held_loc)) |ty| {
-        const container_handle = try analyser.resolveDerefType(ty) orelse ty;
+    if (try asta.getFieldAccessType(handle, source_index, held_loc)) |ty| {
+        const container_handle = try asta.resolveDerefType(ty) orelse ty;
 
-        const container_handle_nodes = try container_handle.getAllTypesWithHandles(analyser);
+        const container_handle_nodes = try container_handle.getAllTypesWithHandles(asta);
 
         for (container_handle_nodes) |t| {
-            if (try t.lookupSymbol(analyser, name)) |decl_handle|
+            if (try t.lookupSymbol(asta, name)) |decl_handle|
                 try decls_with_handles.append(arena, decl_handle);
-            if (try analyser.resolvePropertyType(ty, name)) |p|
+            if (try asta.resolvePropertyType(ty, name)) |p|
                 try property_types.append(arena, p);
         }
     }
 }
 
 pub fn getSymbolFieldAccessesHighlight(
-    analyser: *Analyser,
+    asta: *Asta,
     arena: std.mem.Allocator,
     handle: *DocumentStore.Handle,
     source_index: usize,
@@ -6644,7 +6644,7 @@ pub fn getSymbolFieldAccessesHighlight(
     };
     const name = offsets.locToSlice(handle.tree.source, name_loc);
     const held_loc = offsets.locMerge(loc, name_loc);
-    try analyser.getSymbolFieldAccessesArrayList(arena, handle, source_index, held_loc, name, decls_with_handles, property_types);
+    try asta.getSymbolFieldAccessesArrayList(arena, handle, source_index, held_loc, name, decls_with_handles, property_types);
     return highlight_loc;
 }
 
@@ -6683,7 +6683,7 @@ pub const ReferencedType = struct {
     };
 };
 
-pub fn airaResolveDecl(asta: *Analyser, decl: DeclWithHandle) Error!?Type {
+pub fn airaResolveDecl(asta: *Asta, decl: DeclWithHandle) Error!?Type {
     const asta_ty = (try decl.resolveType(asta));
     if (decl.decl != .ast_node) return asta_ty;
     if (asta.aira) |*aira| {

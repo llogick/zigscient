@@ -4,7 +4,7 @@ const ls_kit = @import("ls-kit");
 const helper = @import("../helper.zig");
 const ErrorBuilder = @import("../ErrorBuilder.zig");
 
-const Analyser = ls_kit.Analyser;
+const Asta = ls_kit.Asta;
 const offsets = ls_kit.offsets;
 
 const allocator = std.testing.allocator;
@@ -648,7 +648,7 @@ const Options = struct {
     lookahead: ?bool = null,
 };
 
-fn testContext(source: []const u8, expected_tag: std.meta.Tag(Analyser.PositionContext), options: Options) !void {
+fn testContext(source: []const u8, expected_tag: std.meta.Tag(Asta.PositionContext), options: Options) !void {
     const lookahead = options.lookahead orelse {
         var options_copy = options;
 
@@ -700,7 +700,7 @@ fn testContext(source: []const u8, expected_tag: std.meta.Tag(Analyser.PositionC
     var tree: std.zig.Ast = try .parse(allocator, new_source, .{});
     defer tree.deinit(allocator);
 
-    const ctx = try Analyser.getPositionContext(allocator, &tree, cursor_index, lookahead);
+    const ctx = try Asta.getPositionContext(allocator, &tree, cursor_index, lookahead);
 
     var error_builder: ErrorBuilder = .init(allocator);
     defer error_builder.deinit();

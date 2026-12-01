@@ -9,10 +9,10 @@ const builtin = @import("builtin");
 const helper = @import("helper.zig");
 const ErrorBuilder = @import("ErrorBuilder.zig");
 
-const InternPool = ls_kit.analyser.InternPool;
+const InternPool = ls_kit.asta.InternPool;
 const Index = InternPool.Index;
 const Key = InternPool.Key;
-const Analyser = ls_kit.Analyser;
+const Asta = ls_kit.Asta;
 const offsets = ls_kit.offsets;
 
 pub const std_options: std.Options = .{
@@ -161,8 +161,8 @@ pub fn main(init: std.process.Init) Error!void {
     };
     defer gpa.free(annotations);
 
-    var analyser = ls_kit.Analyser.init(gpa, arena, &document_store, &ip, handle);
-    defer analyser.deinit();
+    var asta = ls_kit.Asta.init(gpa, arena, &document_store, &ip, handle);
+    defer asta.deinit();
 
     for (annotations) |annotation| {
         var ctx: enum {
@@ -194,9 +194,9 @@ pub fn main(init: std.process.Init) Error!void {
 
         const ty = blk: {
             const decl_maybe = switch (ctx) {
-                .global => try analyser.lookupSymbolGlobal(handle, identifier, identifier_loc.start),
-                .enum_literal => try analyser.getSymbolEnumLiteral(handle, identifier_loc.start, identifier),
-                .struct_init => break :blk try analyser.resolveStructInitType(handle, identifier_loc.start),
+                .global => try asta.lookupSymbolGlobal(handle, identifier, identifier_loc.start),
+                .enum_literal => try asta.getSymbolEnumLiteral(handle, identifier_loc.start, identifier),
+                .struct_init => break :blk try asta.resolveStructInitType(handle, identifier_loc.start),
             };
 
             const decl = decl_maybe orelse {
@@ -206,7 +206,7 @@ pub fn main(init: std.process.Init) Error!void {
                 continue;
             };
 
-            break :blk try decl.resolveType(&analyser);
+            break :blk try decl.resolveType(&asta);
         } orelse {
             if (expect_unknown) continue;
             try error_builder.msgAtLoc("failed to resolve type of '{s}'", file_path, annotation.loc, .err, .{
@@ -217,7 +217,7 @@ pub fn main(init: std.process.Init) Error!void {
 
         if (expect_unknown) {
             const actual_type = try ty.stringifyTypeOf(
-                &analyser,
+                &asta,
                 .{ .truncate_container_decls = false },
             );
 
@@ -233,7 +233,7 @@ pub fn main(init: std.process.Init) Error!void {
 
         if (test_item.expected_type) |expected_type| {
             const actual_type = try ty.stringifyTypeOf(
-                &analyser,
+                &asta,
                 .{ .truncate_container_decls = false },
             );
 
@@ -255,7 +255,7 @@ pub fn main(init: std.process.Init) Error!void {
             }
 
             const actual_value = try ty.stringifyTypeVal(
-                &analyser,
+                &asta,
                 .{ .truncate_container_decls = false },
             );
 

@@ -6,7 +6,7 @@ const Token = std.zig.Token;
 
 const DocumentStore = @import("../DocumentStore.zig");
 const DocumentScope = @import("../DocumentScope.zig");
-const Analyser = @import("../analysis.zig");
+const Asta = @import("../Asta.zig");
 const ast = @import("../ast.zig");
 const types = @import("lsp").types;
 const offsets = @import("../offsets.zig");
@@ -14,7 +14,7 @@ const tracy = @import("tracy");
 
 pub const Builder = struct {
     arena: std.mem.Allocator,
-    analyser: *Analyser,
+    asta: *Asta,
     handle: *DocumentStore.Handle,
     offset_encoding: offsets.Encoding,
     only_kinds: ?std.EnumSet(std.meta.Tag(types.CodeAction.Kind)),
@@ -97,7 +97,7 @@ pub const Builder = struct {
 
         const source_index = offsets.positionToIndex(tree.source, range.start, builder.offset_encoding);
 
-        const ctx = try Analyser.getPositionContext(builder.arena, tree, source_index, true);
+        const ctx = try Asta.getPositionContext(builder.arena, tree, source_index, true);
         if (ctx != .string_literal) return;
 
         var token_idx = offsets.sourceIndexToTokenIndex(tree, source_index).pickPreferred(&.{ .string_literal, .multiline_string_literal_line }, tree) orelse return;
@@ -244,12 +244,12 @@ pub const supported_code_actions: []const types.CodeAction.Kind = &.{
 };
 
 pub fn collectAutoDiscardDiagnostics(
-    analyser: *Analyser,
+    asta: *Asta,
     handle: *DocumentStore.Handle,
     arena: std.mem.Allocator,
     diagnostics: *std.ArrayList(types.Diagnostic),
     offset_encoding: offsets.Encoding,
-) Analyser.Error!void {
+) Asta.Error!void {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
     const tree = &handle.tree;
@@ -279,12 +279,12 @@ pub fn collectAutoDiscardDiagnostics(
         if (!std.mem.startsWith(u8, tree.source[autofix_str_start..], "autofix")) continue;
 
         const related_info = blk: {
-            const decl = (try analyser.lookupSymbolGlobal(
+            const decl = (try asta.lookupSymbolGlobal(
                 handle,
                 offsets.tokenToSlice(tree, identifier_token),
                 tree.tokenStart(identifier_token),
             )) orelse break :blk &.{};
-            const def = try decl.definitionToken(analyser, false);
+            const def = try decl.definitionToken(asta, false);
             const range = offsets.tokenToRange(tree, def.token, offset_encoding);
             break :blk try arena.dupe(types.Diagnostic.RelatedInformation, &.{.{
                 .location = .{
@@ -337,7 +337,7 @@ fn handleUnusedFunctionParameter(builder: *Builder, loc: offsets.Loc) error{OutO
     const identifier_name = offsets.identifierTokenToNameSlice(tree, identifier_token);
     const identifier_full_name = offsets.tokenToSlice(tree, identifier_token);
 
-    const decl = (try builder.analyser.lookupSymbolGlobal(
+    const decl = (try builder.asta.lookupSymbolGlobal(
         builder.handle,
         identifier_name,
         loc.start,
@@ -403,7 +403,7 @@ fn handleUnusedVariableOrConstant(builder: *Builder, loc: offsets.Loc) error{Out
     const identifier_name = offsets.identifierTokenToNameSlice(tree, identifier_token);
     const identifier_full_name = offsets.tokenToSlice(tree, identifier_token);
 
-    const decl = (try builder.analyser.lookupSymbolGlobal(
+    const decl = (try builder.asta.lookupSymbolGlobal(
         builder.handle,
         identifier_name,
         loc.start,
@@ -880,7 +880,7 @@ pub fn getImportsDecls(builder: *Builder, allocator: std.mem.Allocator) error{Ou
 
                         break :found_decl .{
                             .var_decl = node,
-                            .first_comment_token = Analyser.getDocCommentTokenIndex(tree, tree.nodeMainToken(node)),
+                            .first_comment_token = Asta.getDocCommentTokenIndex(tree, tree.nodeMainToken(node)),
                             .name = offsets.tokenToSlice(tree, name_token),
                             .value = offsets.tokenToSlice(tree, value_token),
                         };
@@ -897,7 +897,7 @@ pub fn getImportsDecls(builder: *Builder, allocator: std.mem.Allocator) error{Ou
                         const name = offsets.identifierTokenToNameSlice(tree, name_token);
 
                         // calling `lookupSymbolGlobal` is slower than just looking up a symbol at the root scope directly.
-                        // const decl = try builder.analyser.lookupSymbolGlobal(builder.handle, name, source_index) orelse continue :next_decl;
+                        // const decl = try builder.asta.lookupSymbolGlobal(builder.handle, name, source_index) orelse continue :next_decl;
                         const document_scope = try builder.handle.getDocumentScope();
 
                         const decl_index = document_scope.getScopeDeclaration(.{
@@ -920,7 +920,7 @@ pub fn getImportsDecls(builder: *Builder, allocator: std.mem.Allocator) error{Ou
                         const var_name = offsets.tokenToSlice(tree, ident_name_token);
                         break :found_decl .{
                             .var_decl = node,
-                            .first_comment_token = Analyser.getDocCommentTokenIndex(tree, tree.nodeMainToken(node)),
+                            .first_comment_token = Asta.getDocCommentTokenIndex(tree, tree.nodeMainToken(node)),
                             .name = var_name,
                             .value = var_name,
                             .parent_name = import_decl.getSortName(),

@@ -1438,7 +1438,7 @@ fn testHoverWithOptions(
     });
     const handle = server.document_store.getHandle(uri).?;
 
-    var analyser = server.initAnalyser(arena, handle);
+    var analyser = server.initAsta(arena, handle);
     defer analyser.deinit();
 
     analyser.max_conditional_combos = options.max_conditional_combos;

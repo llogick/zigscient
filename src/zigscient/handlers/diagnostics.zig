@@ -9,7 +9,7 @@ const Server = @import("../Server.zig");
 const DocumentStore = @import("../DocumentStore.zig");
 const lsp = @import("lsp");
 const types = lsp.types;
-const Analyser = @import("../analysis.zig");
+const Asta = @import("../Asta.zig");
 const ast = @import("../ast.zig");
 const offsets = @import("../offsets.zig");
 const URI = @import("../uri.zig");
@@ -22,7 +22,7 @@ const Zir = std.zig.Zir;
 pub fn generateDiagnostics(
     server: *Server,
     handle: *DocumentStore.Handle,
-) Analyser.Error!void {
+) Asta.Error!void {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
@@ -68,7 +68,7 @@ pub fn generateDiagnostics(
 pub fn generateOptionalDiagnostics(
     server: *Server,
     handle: *DocumentStore.Handle,
-) Analyser.Error!void {
+) Asta.Error!void {
     const config = &server.config_manager.config;
     {
         var arena_allocator: std.heap.ArenaAllocator = .init(server.diagnostics_collection.allocator);
@@ -78,9 +78,9 @@ pub fn generateOptionalDiagnostics(
         var diagnostics: std.ArrayList(types.Diagnostic) = .empty;
 
         if (handle.tree.mode == .zig) {
-            var analyser = server.initAnalyser(arena, handle);
-            defer analyser.deinit();
-            try code_actions.collectAutoDiscardDiagnostics(&analyser, handle, arena, &diagnostics, server.offset_encoding);
+            var asta = server.initAsta(arena, handle);
+            defer asta.deinit();
+            try code_actions.collectAutoDiscardDiagnostics(&asta, handle, arena, &diagnostics, server.offset_encoding);
         }
 
         if (config.warn_style and handle.tree.mode == .zig) {
@@ -216,10 +216,10 @@ fn collectWarnStyleDiagnostics(
                     if (func.extern_export_inline_token != null) break :blk;
 
                     if (func.name_token) |name_token| {
-                        const is_type_function = Analyser.isTypeFunction(tree, func);
+                        const is_type_function = Asta.isTypeFunction(tree, func);
 
                         const func_name = tree.tokenSlice(name_token);
-                        if (!is_type_function and !Analyser.isCamelCase(func_name)) {
+                        if (!is_type_function and !Asta.isCamelCase(func_name)) {
                             try diagnostics.append(arena, .{
                                 .range = offsets.tokenToRange(tree, name_token, offset_encoding),
                                 .severity = .Hint,
@@ -227,7 +227,7 @@ fn collectWarnStyleDiagnostics(
                                 .source = "zigscient",
                                 .message = .{ .string = "Functions should be camelCase" },
                             });
-                        } else if (is_type_function and !Analyser.isPascalCase(func_name)) {
+                        } else if (is_type_function and !Asta.isPascalCase(func_name)) {
                             try diagnostics.append(arena, .{
                                 .range = offsets.tokenToRange(tree, name_token, offset_encoding),
                                 .severity = .Hint,

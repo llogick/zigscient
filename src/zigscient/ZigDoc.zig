@@ -175,7 +175,7 @@ pub fn getImportUris(self: *ZigDoc) error{OutOfMemory}![]const Uri {
 
     if (self.impl.import_uris) |import_uris| return import_uris;
 
-    var imports = try analysis.collectImports(allocator, &self.tree);
+    var imports = try Asta.collectImports(allocator, &self.tree);
 
     var i: usize = 0;
     errdefer {
@@ -660,7 +660,7 @@ const DocumentStore = @import("DocumentStore.zig");
 const DocumentScope = @import("DocumentScope.zig");
 const ZigDoc = @This();
 const tracy = @import("tracy");
-const analysis = @import("analysis.zig");
+const Asta = @import("Asta.zig");
 const log = std.log.scoped(.ls_zdoc);
 const builtin = @import("builtin");
 const lsp = @import("lsp");

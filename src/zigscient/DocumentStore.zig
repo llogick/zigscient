@@ -5,7 +5,6 @@ const builtin = @import("builtin");
 const ls_kit = @import("ls-kit");
 const URI = @import("uri.zig");
 const request_ids = @import("request_ids.zig");
-const analysis = @import("analysis.zig");
 const offsets = @import("offsets.zig");
 const log = std.log.scoped(.ls_store);
 const lsp = @import("lsp");

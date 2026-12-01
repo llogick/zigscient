@@ -6,7 +6,7 @@ const Ast = std.zig.Ast;
 const types = @import("lsp").types;
 const offsets = @import("../offsets.zig");
 const ast = @import("../ast.zig");
-const analysis = @import("../analysis.zig");
+const Asta = @import("../Asta.zig");
 const tracy = @import("tracy");
 
 const Symbol = struct {
@@ -120,7 +120,7 @@ pub fn getDocumentSymbols(
 
                 break :blk .{
                     .name_token = name_token,
-                    .detail = analysis.getFunctionSignature(tree, fn_info),
+                    .detail = Asta.getFunctionSignature(tree, fn_info),
                     .kind = .Function,
                     .loc = offsets.nodeToLoc(tree, node),
                     .selection_loc = offsets.tokenToLoc(tree, name_token),

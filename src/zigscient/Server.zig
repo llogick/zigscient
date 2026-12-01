@@ -1,7 +1,6 @@
 //! - Store global state
 //! - The main loop
 //! - Job/Request scheduling
-//! - many Request handlers defined here. Except for the major ones which are in `src/features`
 
 const Server = @This();
 
@@ -16,10 +15,10 @@ const capabilities = ls_kit.capabilities;
 const Settings = ls_kit.Settings;
 const settings_handler = ls_kit.settings_handler;
 const DocumentStore = ls_kit.DocumentStore;
-const Analyser = @import("analysis.zig");
+const Asta = ls_kit.Asta;
 const offsets = ls_kit.offsets;
 const tracy = @import("tracy");
-const InternPool = ls_kit.analyser.InternPool;
+const InternPool = ls_kit.asta.InternPool;
 const DiagnosticsCollection = ls_kit.DiagnosticsCollection;
 const request_ids = @import("request_ids.zig");
 const handlers = @import("handlers.zig");
@@ -53,8 +52,6 @@ pending_show_messages: std.ArrayList(types.window.ShowMessageParams) = .empty,
 client_capabilities: capabilities.ClientCapabilities = .{},
 diagnostics_collection: DiagnosticsCollection,
 workspaces: std.ArrayList(Workspace) = .empty,
-
-// Code was based off of https://github.com/andersfr/zig-lsp/blob/master/server.zig
 
 pub const Error = error{
     ParseError,
@@ -107,7 +104,7 @@ pub const Status = enum {
     exiting_failure,
 };
 
-pub fn initAnalyser(server: *Server, arena: std.mem.Allocator, handle: ?*DocumentStore.Handle) Analyser {
+pub fn initAsta(server: *Server, arena: std.mem.Allocator, handle: ?*DocumentStore.Handle) Asta {
     return .init(
         server.allocator,
         arena,
@@ -143,12 +140,12 @@ pub fn autofix(server: *Server, arena: std.mem.Allocator, handle: *DocumentStore
     defer error_bundle.deinit(server.allocator);
     if (error_bundle.errorMessageCount() == 0) return .empty;
 
-    var analyser = server.initAnalyser(arena, handle);
-    defer analyser.deinit();
+    var asta = server.initAsta(arena, handle);
+    defer asta.deinit();
 
     var builder: code_actions.Builder = .{
         .arena = arena,
-        .analyser = &analyser,
+        .asta = &asta,
         .handle = handle,
         .offset_encoding = server.offset_encoding,
         .only_kinds = .init(.{

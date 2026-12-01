@@ -13,7 +13,7 @@ const types = @import("lsp").types;
 const offsets = @import("../offsets.zig");
 const tracy = @import("tracy");
 
-const Analyser = @import("../analysis.zig");
+const Asta = @import("../Asta.zig");
 const DocumentStore = @import("../DocumentStore.zig");
 const uri = @import("../uri.zig");
 
@@ -21,7 +21,7 @@ const builtins_data = @import("version_data");
 
 const Builder = struct {
     ds: *DocumentStore,
-    asta: *Analyser,
+    asta: *Asta,
     zdoc: *DocumentStore.Handle,
     markup_kind: types.MarkupKind,
     offset_encoding: offsets.Encoding,
@@ -30,14 +30,14 @@ const Builder = struct {
 fn hoverSymbol(
     b: *Builder,
     arena: std.mem.Allocator,
-    param_decl_handle: Analyser.DeclWithHandle,
-) Analyser.Error!?[]const u8 {
+    param_decl_handle: Asta.DeclWithHandle,
+) Asta.Error!?[]const u8 {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
     var doc_strings: std.ArrayList([]const u8) = .empty;
 
-    var decl_handle: Analyser.DeclWithHandle = param_decl_handle;
+    var decl_handle: Asta.DeclWithHandle = param_decl_handle;
     var maybe_resolved_type = try param_decl_handle.resolveType(b.asta);
 
     while (true) {
@@ -59,7 +59,7 @@ fn hoverSymbol(
             .local_var_decl,
             .aligned_var_decl,
             .simple_var_decl,
-            => try Analyser.getVariableSignature(
+            => try Asta.getVariableSignature(
                 arena,
                 tree,
                 tree.fullVarDecl(node).?,
@@ -68,7 +68,7 @@ fn hoverSymbol(
             .container_field,
             .container_field_init,
             .container_field_align,
-            => Analyser.getContainerFieldSignature(tree, tree.fullContainerField(node).?) orelse return null,
+            => Asta.getContainerFieldSignature(tree, tree.fullContainerField(node).?) orelse return null,
             .fn_proto,
             .fn_proto_multi,
             .fn_proto_one,
@@ -105,11 +105,11 @@ fn hoverSymbol(
                             if (build_config.roots.info_file_path) |rifp| aw.writer.print("\n### See [List of all roots]({s}#L{d})\n", .{ try uri.fromPath(arena, rifp), 0 }) catch break :blk;
                         }
                         aw.writer.writeAll("```zig\n\n") catch break :blk;
-                        aw.writer.writeAll(Analyser.getFunctionSignature(tree, fn_proto)) catch break :blk;
+                        aw.writer.writeAll(Asta.getFunctionSignature(tree, fn_proto)) catch break :blk;
                         break :def try aw.toOwnedSlice();
                     }
                 }
-                break :def Analyser.getFunctionSignature(tree, fn_proto);
+                break :def Asta.getFunctionSignature(tree, fn_proto);
             },
             else => unreachable,
         },
@@ -141,10 +141,10 @@ fn hoverSymbolResolvedType(
     arena: std.mem.Allocator,
     def_str: []const u8,
     doc_strings: *std.ArrayList([]const u8),
-    resolved_type_maybe: ?Analyser.Type,
-    maybe_decl_handle: ?Analyser.DeclWithHandle,
-) Analyser.Error!?[]const u8 {
-    var referenced: Analyser.ReferencedType.Set = .empty;
+    resolved_type_maybe: ?Asta.Type,
+    maybe_decl_handle: ?Asta.DeclWithHandle,
+) Asta.Error!?[]const u8 {
+    var referenced: Asta.ReferencedType.Set = .empty;
     var resolved_type_strings: std.ArrayList([]const u8) = .empty;
     var has_more = false;
 
@@ -152,7 +152,7 @@ fn hoverSymbolResolvedType(
         if (try resolved_type.docComments(arena)) |doc|
             try doc_strings.append(arena, doc);
         const typeof = try resolved_type.typeOf(b.asta);
-        var possible_types: Analyser.Type.ArraySet = .empty;
+        var possible_types: Asta.Type.ArraySet = .empty;
         has_more = try typeof.getAllTypesWithHandlesArraySet(b.asta, &possible_types);
         for (possible_types.keys()) |ty| {
             try resolved_type_strings.append(
@@ -210,7 +210,7 @@ fn hoverSymbolResolvedType(
         }
     }
 
-    const referenced_types: []const Analyser.ReferencedType = referenced.keys();
+    const referenced_types: []const Asta.ReferencedType = referenced.keys();
 
     return try hoverSymbolResolved(
         arena,
@@ -230,7 +230,7 @@ fn hoverSymbolResolved(
     def_str: []const u8,
     resolved_type_strings: []const []const u8,
     has_more: bool,
-    referenced_types: []const Analyser.ReferencedType,
+    referenced_types: []const Asta.ReferencedType,
 ) error{OutOfMemory}![]const u8 {
     var output: std.ArrayList(u8) = .empty;
 
@@ -277,12 +277,12 @@ fn hoverDefinitionLabel(
     arena: std.mem.Allocator,
     pos_index: usize,
     loc: offsets.Loc,
-) Analyser.Error!?types.Hover {
+) Asta.Error!?types.Hover {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
     const name = offsets.locToSlice(b.zdoc.tree.source, loc);
-    const decl = (try Analyser.lookupLabel(b.zdoc, name, pos_index)) orelse return null;
+    const decl = (try Asta.lookupLabel(b.zdoc, name, pos_index)) orelse return null;
 
     return .{
         .contents = .{
@@ -308,7 +308,7 @@ fn hoverDefinitionBuiltin(
     var contents: std.ArrayList(u8) = .empty;
 
     const builtin = builtins_data.builtins.get(name) orelse return null;
-    const signature = try Analyser.renderBuiltinFunctionSignature(
+    const signature = try Asta.renderBuiltinFunctionSignature(
         arena,
         name,
         builtin,
@@ -347,7 +347,7 @@ fn hoverDefinitionGlobal(
     b: *Builder,
     arena: std.mem.Allocator,
     source_index: usize,
-) Analyser.Error!?types.Hover {
+) Asta.Error!?types.Hover {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
@@ -385,13 +385,13 @@ fn hoverDefinitionGlobal(
 }
 
 fn hoverDefinitionStructInit(
-    analyser: *Analyser,
+    asta: *Asta,
     arena: std.mem.Allocator,
     handle: *DocumentStore.Handle,
     source_index: usize,
     markup_kind: types.MarkupKind,
     offset_encoding: offsets.Encoding,
-) Analyser.Error!?types.Hover {
+) Asta.Error!?types.Hover {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
@@ -399,18 +399,18 @@ fn hoverDefinitionStructInit(
     if (token + 1 >= handle.tree.tokens.len) return null;
     if (handle.tree.tokenTag(token + 1) != .l_brace) return null;
 
-    const resolved_type = try analyser.resolveStructInitType(handle, source_index) orelse return null;
+    const resolved_type = try asta.resolveStructInitType(handle, source_index) orelse return null;
 
     var doc_strings: std.ArrayList([]const u8) = .empty;
     if (try resolved_type.docComments(arena)) |doc|
         try doc_strings.append(arena, doc);
 
-    var referenced: Analyser.ReferencedType.Set = .empty;
-    const def_str = try resolved_type.stringifyTypeOf(analyser, .{
+    var referenced: Asta.ReferencedType.Set = .empty;
+    const def_str = try resolved_type.stringifyTypeOf(asta, .{
         .referenced = &referenced,
         .truncate_container_decls = false,
     });
-    const referenced_types: []const Analyser.ReferencedType = referenced.keys();
+    const referenced_types: []const Asta.ReferencedType = referenced.keys();
 
     return .{
         .contents = .{
@@ -427,7 +427,7 @@ fn hoverDefinitionEnumLiteral(
     b: *Builder,
     arena: std.mem.Allocator,
     source_index: usize,
-) Analyser.Error!?types.Hover {
+) Asta.Error!?types.Hover {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
@@ -453,12 +453,12 @@ fn hoverDefinitionFieldAccess(
     arena: std.mem.Allocator,
     source_index: usize,
     loc: offsets.Loc,
-) Analyser.Error!?types.Hover {
+) Asta.Error!?types.Hover {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
-    var decls: std.ArrayList(Analyser.DeclWithHandle) = .empty;
-    var tys: std.ArrayList(Analyser.Type) = .empty;
+    var decls: std.ArrayList(Asta.DeclWithHandle) = .empty;
+    var tys: std.ArrayList(Asta.Type) = .empty;
     const highlight_loc = try b.asta.getSymbolFieldAccessesHighlight(
         arena,
         b.zdoc,
@@ -642,18 +642,18 @@ fn hoverKeyword(
 
 pub fn hover(
     ds: *DocumentStore,
-    analyser: *Analyser,
+    asta: *Asta,
     arena: std.mem.Allocator,
     handle: *DocumentStore.Handle,
     source_index: usize,
     markup_kind: types.MarkupKind,
     offset_encoding: offsets.Encoding,
-) Analyser.Error!?types.Hover {
-    const pos_context = try Analyser.getPositionContext(arena, &handle.tree, source_index, true);
+) Asta.Error!?types.Hover {
+    const pos_context = try Asta.getPositionContext(arena, &handle.tree, source_index, true);
 
     var b: Builder = .{
         .ds = ds,
-        .asta = analyser,
+        .asta = asta,
         .zdoc = handle,
         .markup_kind = markup_kind,
         .offset_encoding = offset_encoding,
@@ -680,7 +680,7 @@ fn lookupNav(
     source_index: usize,
     markup_kind: types.MarkupKind,
     // offset_encoding: offsets.Encoding,
-) Analyser.Error!?[]const u8 {
+) Asta.Error!?[]const u8 {
     const tree = &handle.tree;
     // this can't tell the diff between the fn decl and it's first param
     const nodes = try ast.nodesOverlappingIndex(arena, tree, source_index);
@@ -756,8 +756,8 @@ fn lookupNav(
 fn getAirSlice(
     b: *Builder,
     arena: std.mem.Allocator,
-    decl: Analyser.DeclWithHandle,
-) Analyser.Error!?[]const u8 {
+    decl: Asta.DeclWithHandle,
+) Asta.Error!?[]const u8 {
     decl.handle.computed_data.lock.lockSharedUncancelable(b.ds.io);
     defer decl.handle.computed_data.lock.unlockShared(b.ds.io);
 

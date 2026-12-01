@@ -3,7 +3,7 @@ pub const build_options = @import("build_options");
 pub const cli = @import("cli.zig");
 pub const Logger = @import("Logger.zig");
 
-pub const Analyser = @import("analysis.zig");
+pub const Asta = @import("Asta.zig");
 pub const BuildOptions = @import("BuildOptions.zig");
 pub const Settings = @import("Settings.zig");
 pub const Server = @import("Server.zig");
@@ -21,7 +21,7 @@ pub const Maker = @import("Maker");
 
 pub const ast = @import("ast.zig");
 pub const print_ast = @import("print_ast.zig");
-pub const analyser = @import("analyser/analyser.zig");
+pub const asta = @import("asta/asta.zig");
 pub const settings_handler = @import("settings_handler.zig");
 pub const diff = @import("diff.zig");
 pub const offsets = @import("offsets.zig");

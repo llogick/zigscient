@@ -7,13 +7,13 @@ const log = std.log.scoped(.completions);
 const Server = @import("../Server.zig");
 const DocumentStore = @import("../DocumentStore.zig");
 const types = @import("lsp").types;
-const Analyser = @import("../analysis.zig");
+const Asta = @import("../Asta.zig");
 const ast = @import("../ast.zig");
 const offsets = @import("../offsets.zig");
 const tracy = @import("tracy");
 const URI = @import("../uri.zig");
 const DocumentScope = @import("../DocumentScope.zig");
-const analyser_completions = @import("../analyser/completions.zig");
+const asta_completions = @import("../asta/completions.zig");
 const Aira = @import("../Aira.zig");
 
 const version_data = @import("version_data");
@@ -21,7 +21,7 @@ const snippets = @import("../snippets.zig");
 
 const Builder = struct {
     server: *Server,
-    analyser: *Analyser,
+    asta: *Asta,
     arena: std.mem.Allocator,
     orig_handle: *DocumentStore.Handle,
     source_index: usize,
@@ -30,7 +30,7 @@ const Builder = struct {
     use_snippets: bool,
 };
 
-fn typeToCompletion(builder: *Builder, ty: Analyser.Type) Analyser.Error!void {
+fn typeToCompletion(builder: *Builder, ty: Asta.Type) Asta.Error!void {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
@@ -44,19 +44,19 @@ fn typeToCompletion(builder: *Builder, ty: Analyser.Type) Analyser.Error!void {
                 builder.completions.appendAssumeCapacity(.{
                     .label = "*",
                     .kind = .Operator,
-                    .detail = try info.elem_ty.stringifyTypeVal(builder.analyser, .{ .truncate_container_decls = false }),
+                    .detail = try info.elem_ty.stringifyTypeVal(builder.asta, .{ .truncate_container_decls = false }),
                 });
 
                 if (info.size == .c) {
                     builder.completions.appendAssumeCapacity(.{
                         .label = "?",
                         .kind = .Operator,
-                        .detail = try ty.stringifyTypeOf(builder.analyser, .{ .truncate_container_decls = false }),
+                        .detail = try ty.stringifyTypeOf(builder.asta, .{ .truncate_container_decls = false }),
                     });
                     return;
                 }
 
-                if (try builder.analyser.resolveDerefType(ty)) |child_ty| {
+                if (try builder.asta.resolveDerefType(ty)) |child_ty| {
                     try typeToCompletion(builder, child_ty);
                 }
             },
@@ -75,7 +75,7 @@ fn typeToCompletion(builder: *Builder, ty: Analyser.Type) Analyser.Error!void {
                 builder.completions.appendAssumeCapacity(.{
                     .label = "ptr",
                     .kind = .Field,
-                    .detail = try many_ptr_ty.stringifyTypeVal(builder.analyser, .{ .truncate_container_decls = false }),
+                    .detail = try many_ptr_ty.stringifyTypeVal(builder.asta, .{ .truncate_container_decls = false }),
                 });
             },
             .many => {},
@@ -98,7 +98,7 @@ fn typeToCompletion(builder: *Builder, ty: Analyser.Type) Analyser.Error!void {
                 builder.completions.appendAssumeCapacity(.{
                     .label = try std.fmt.allocPrint(builder.arena, "@\"{}\"", .{i}),
                     .kind = .Field,
-                    .detail = try elem_ty.stringifyTypeVal(builder.analyser, .{ .truncate_container_decls = false }),
+                    .detail = try elem_ty.stringifyTypeVal(builder.asta, .{ .truncate_container_decls = false }),
                 });
             }
         },
@@ -107,26 +107,26 @@ fn typeToCompletion(builder: *Builder, ty: Analyser.Type) Analyser.Error!void {
             builder.completions.appendAssumeCapacity(.{
                 .label = "?",
                 .kind = .Operator,
-                .detail = try child_ty.stringifyTypeVal(builder.analyser, .{ .truncate_container_decls = false }),
+                .detail = try child_ty.stringifyTypeVal(builder.asta, .{ .truncate_container_decls = false }),
             });
         },
         .container => {
-            var decls: std.ArrayList(Analyser.DeclWithHandle) = .empty;
-            try builder.analyser.collectDeclarationsOfContainer(ty, builder.orig_handle, !ty.is_type_val, &decls);
+            var decls: std.ArrayList(Asta.DeclWithHandle) = .empty;
+            try builder.asta.collectDeclarationsOfContainer(ty, builder.orig_handle, !ty.is_type_val, &decls);
 
             for (decls.items) |decl_with_handle| {
                 try declToCompletion(builder, decl_with_handle);
             }
         },
-        .ip_index => |payload| try analyser_completions.dotCompletions(
+        .ip_index => |payload| try asta_completions.dotCompletions(
             builder.arena,
             &builder.completions,
-            builder.analyser.ip,
-            payload.index orelse try builder.analyser.ip.getUnknown(payload.type),
+            builder.asta.ip,
+            payload.index orelse try builder.asta.ip.getUnknown(payload.type),
         ),
         .either => |either_entries| {
             for (either_entries) |entry| {
-                const entry_ty: Analyser.Type = .{ .data = entry.type_data, .is_type_val = ty.is_type_val };
+                const entry_ty: Asta.Type = .{ .data = entry.type_data, .is_type_val = ty.is_type_val };
                 try typeToCompletion(builder, entry_ty);
             }
         },
@@ -136,7 +136,7 @@ fn typeToCompletion(builder: *Builder, ty: Analyser.Type) Analyser.Error!void {
             }
         },
         .aira_index => |aira_ip_index| {
-            const aira = builder.analyser.aira orelse return;
+            const aira = builder.asta.aira orelse return;
             Aira.getFields(builder.arena, aira.active.pt, aira_ip_index, &builder.completions);
         },
         .function,
@@ -148,7 +148,7 @@ fn typeToCompletion(builder: *Builder, ty: Analyser.Type) Analyser.Error!void {
     }
 }
 
-fn declToCompletion(builder: *Builder, decl_handle: Analyser.DeclWithHandle) Analyser.Error!void {
+fn declToCompletion(builder: *Builder, decl_handle: Asta.DeclWithHandle) Asta.Error!void {
     const name = decl_handle.handle.tree.tokenSlice(decl_handle.nameToken());
 
     const is_cimport = std.mem.eql(u8, std.fs.path.basename(decl_handle.handle.uri), "cimport.zig");
@@ -172,7 +172,7 @@ fn declToCompletion(builder: *Builder, decl_handle: Analyser.DeclWithHandle) Ana
         doc_comments.appendAssumeCapacity(docs);
     }
 
-    const maybe_resolved_ty = try decl_handle.resolveType(builder.analyser);
+    const maybe_resolved_ty = try decl_handle.resolveType(builder.asta);
 
     if (maybe_resolved_ty) |resolve_ty| {
         if (try resolve_ty.docComments(builder.arena)) |docs| {
@@ -238,7 +238,7 @@ fn declToCompletion(builder: *Builder, decl_handle: Analyser.DeclWithHandle) Ana
 
             var is_deprecated: bool = false;
             if (maybe_resolved_ty) |ty| {
-                if (try builder.analyser.resolveFuncProtoOfCallable(ty)) |func_ty| blk: {
+                if (try builder.asta.resolveFuncProtoOfCallable(ty)) |func_ty| blk: {
                     var item = try functionTypeCompletion(builder, name, decl_handle.container_type, func_ty) orelse break :blk;
                     item.documentation = documentation;
                     builder.completions.appendAssumeCapacity(item);
@@ -261,10 +261,10 @@ fn declToCompletion(builder: *Builder, decl_handle: Analyser.DeclWithHandle) Ana
             }
 
             const detail = if (maybe_resolved_ty) |ty| blk: {
-                if (ty.is_type_val and ty.data == .ip_index and ty.data.ip_index.index != null and !builder.analyser.ip.isUnknown(ty.data.ip_index.index.?)) {
-                    break :blk try ty.stringifyTypeVal(builder.analyser, .{ .truncate_container_decls = false });
+                if (ty.is_type_val and ty.data == .ip_index and ty.data.ip_index.index != null and !builder.asta.ip.isUnknown(ty.data.ip_index.index.?)) {
+                    break :blk try ty.stringifyTypeVal(builder.asta, .{ .truncate_container_decls = false });
                 } else {
-                    break :blk try ty.stringifyTypeOf(builder.analyser, .{ .truncate_container_decls = false });
+                    break :blk try ty.stringifyTypeOf(builder.asta, .{ .truncate_container_decls = false });
                 }
             } else null;
 
@@ -309,8 +309,8 @@ fn declToCompletion(builder: *Builder, decl_handle: Analyser.DeclWithHandle) Ana
 fn functionTypeCompletion(
     builder: *Builder,
     func_name: []const u8,
-    parent_container_ty: ?Analyser.Type,
-    func_ty: Analyser.Type,
+    parent_container_ty: ?Asta.Type,
+    func_ty: Asta.Type,
 ) error{OutOfMemory}!?types.completion.Item {
     std.debug.assert(func_ty.isFunc());
 
@@ -321,7 +321,7 @@ fn functionTypeCompletion(
     const has_self_param = if (parent_container_ty) |container_ty| blk: {
         if (container_ty.is_type_val) break :blk false;
         if (container_ty.isNamespace()) break :blk false;
-        break :blk builder.analyser.firstParamIs(func_ty, try container_ty.typeOf(builder.analyser));
+        break :blk builder.asta.firstParamIs(func_ty, try container_ty.typeOf(builder.asta));
     } else false;
 
     const insert_range, const replace_range, const new_text_format = prepareFunctionCompletion(builder);
@@ -332,7 +332,7 @@ fn functionTypeCompletion(
             std.debug.assert(builder.use_snippets);
 
             if (config.enable_argument_placeholders) {
-                break :snippet try builder.analyser.stringifyFunction(.{
+                break :snippet try builder.asta.stringifyFunction(.{
                     .info = info,
                     .include_fn_keyword = false,
                     .include_name = true,
@@ -349,9 +349,9 @@ fn functionTypeCompletion(
             }
 
             if (info.parameters.len -| @intFromBool(has_self_param) == 0) {
-                break :snippet try std.fmt.allocPrint(builder.arena, "{f}()", .{Analyser.fmtEscapedSnippet(func_name)});
+                break :snippet try std.fmt.allocPrint(builder.arena, "{f}()", .{Asta.fmtEscapedSnippet(func_name)});
             } else {
-                break :snippet try std.fmt.allocPrint(builder.arena, "{f}(${{1:}})", .{Analyser.fmtEscapedSnippet(func_name)});
+                break :snippet try std.fmt.allocPrint(builder.arena, "{f}(${{1:}})", .{Asta.fmtEscapedSnippet(func_name)});
             }
         },
     };
@@ -370,7 +370,7 @@ fn functionTypeCompletion(
     const label_details: ?types.completion.Item.LabelDetails = blk: {
         if (!builder.server.client_capabilities.label_details_support) break :blk null;
 
-        const detail = try builder.analyser.stringifyFunction(.{
+        const detail = try builder.asta.stringifyFunction(.{
             .info = info,
             .include_fn_keyword = false,
             .include_name = false,
@@ -388,7 +388,7 @@ fn functionTypeCompletion(
         });
 
         const description = try info.return_value.stringifyTypeOf(
-            builder.analyser,
+            builder.asta,
             .{ .truncate_container_decls = true },
         );
 
@@ -398,7 +398,7 @@ fn functionTypeCompletion(
         };
     };
 
-    const details = try builder.analyser.stringifyFunction(.{
+    const details = try builder.asta.stringifyFunction(.{
         .info = info,
         .include_fn_keyword = true,
         .include_name = false,
@@ -421,7 +421,7 @@ fn functionTypeCompletion(
     };
 }
 
-fn labelDeclToCompletion(builder: *Builder, decl_handle: Analyser.DeclWithHandle) error{OutOfMemory}!void {
+fn labelDeclToCompletion(builder: *Builder, decl_handle: Asta.DeclWithHandle) error{OutOfMemory}!void {
     std.debug.assert(decl_handle.decl == .label);
 
     try builder.completions.append(builder.arena, .{
@@ -430,11 +430,11 @@ fn labelDeclToCompletion(builder: *Builder, decl_handle: Analyser.DeclWithHandle
     });
 }
 
-fn completeLabel(builder: *Builder) Analyser.Error!void {
+fn completeLabel(builder: *Builder) Asta.Error!void {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
-    try Analyser.iterateLabels(builder.orig_handle, builder.source_index, labelDeclToCompletion, builder);
+    try Asta.iterateLabels(builder.orig_handle, builder.source_index, labelDeclToCompletion, builder);
 }
 
 fn populateSnippedCompletions(builder: *Builder, kind: enum { generic, top_level }) error{OutOfMemory}!void {
@@ -589,7 +589,7 @@ fn completeBuiltin(builder: *Builder) error{OutOfMemory}!void {
                     try snippet.print(builder.arena, "{s}(", .{name});
                     for (builtin.parameters, 1..) |param, i| {
                         if (i != 1) try snippet.appendSlice(builder.arena, ", ");
-                        try snippet.print(builder.arena, "${{{d}:{f}}}", .{ i, Analyser.fmtEscapedSnippet(param.signature) });
+                        try snippet.print(builder.arena, "${{{d}:{f}}}", .{ i, Asta.fmtEscapedSnippet(param.signature) });
                     }
                     try snippet.append(builder.arena, ')');
                     break :snippet snippet.items;
@@ -601,7 +601,7 @@ fn completeBuiltin(builder: *Builder) error{OutOfMemory}!void {
             .only_name => .PlainText,
             .snippet => .Snippet,
         };
-        const detail = try Analyser.renderBuiltinFunctionSignature(
+        const detail = try Asta.renderBuiltinFunctionSignature(
             builder.arena,
             name,
             builtin,
@@ -625,23 +625,23 @@ fn completeBuiltin(builder: *Builder) error{OutOfMemory}!void {
     }
 }
 
-fn completeGlobal(builder: *Builder) Analyser.Error!void {
+fn completeGlobal(builder: *Builder) Asta.Error!void {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
-    var decls: std.ArrayList(Analyser.DeclWithHandle) = .empty;
-    try builder.analyser.collectAllSymbolsAtSourceIndex(builder.orig_handle, builder.source_index, &decls);
+    var decls: std.ArrayList(Asta.DeclWithHandle) = .empty;
+    try builder.asta.collectAllSymbolsAtSourceIndex(builder.orig_handle, builder.source_index, &decls);
     for (decls.items) |decl_with_handle| {
         try declToCompletion(builder, decl_with_handle);
     }
     try populateSnippedCompletions(builder, .generic);
 }
 
-fn completeFieldAccess(builder: *Builder, loc: offsets.Loc) Analyser.Error!void {
+fn completeFieldAccess(builder: *Builder, loc: offsets.Loc) Asta.Error!void {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
-    const ty = try builder.analyser.getFieldAccessType(builder.orig_handle, builder.source_index, loc) orelse return;
+    const ty = try builder.asta.getFieldAccessType(builder.orig_handle, builder.source_index, loc) orelse return;
     try typeToCompletion(builder, ty);
 }
 
@@ -740,7 +740,7 @@ fn collectUsedMembersSet(builder: *Builder, likely: EnumLiteralContext.Likely, d
     return used_members_set;
 }
 
-fn completeDot(builder: *Builder, loc: offsets.Loc) Analyser.Error!void {
+fn completeDot(builder: *Builder, loc: offsets.Loc) Asta.Error!void {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
@@ -772,7 +772,7 @@ fn completeDot(builder: *Builder, loc: offsets.Loc) Analyser.Error!void {
 
 /// Handles `error.` completions
 /// If unable to -> returns null => let globalSetCompletions handle it
-fn completeError(builder: *Builder, token_index: std.zig.Ast.TokenIndex) Analyser.Error!?void {
+fn completeError(builder: *Builder, token_index: std.zig.Ast.TokenIndex) Asta.Error!?void {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
@@ -789,11 +789,11 @@ fn completeError(builder: *Builder, token_index: std.zig.Ast.TokenIndex) Analyse
 
     if (token_tags[token_index - 1] == .keyword_return) {
         const doc_scope = try handle.getDocumentScope();
-        const fn_scope = Analyser.innermostScopeAtIndexWithTag(doc_scope, token_starts[token_index], .initOne(.function)).unwrap() orelse return null;
+        const fn_scope = Asta.innermostScopeAtIndexWithTag(doc_scope, token_starts[token_index], .initOne(.function)).unwrap() orelse return null;
         const fn_node = doc_scope.getScopeAstNode(fn_scope).?;
-        const fn_type = try builder.analyser.resolveTypeOfNode(.of(fn_node, handle)) orelse return null;
-        const ret_type = try builder.analyser.resolveReturnType(fn_type) orelse return null;
-        const err_type = try builder.analyser.resolveUnwrapErrorUnionType(ret_type, .error_set) orelse return null;
+        const fn_type = try builder.asta.resolveTypeOfNode(.of(fn_node, handle)) orelse return null;
+        const ret_type = try builder.asta.resolveReturnType(fn_type) orelse return null;
+        const err_type = try builder.asta.resolveUnwrapErrorUnionType(ret_type, .error_set) orelse return null;
         return collectErrorSetTypeFields(builder, err_type, true);
     }
 
@@ -831,10 +831,10 @@ fn completeError(builder: *Builder, token_index: std.zig.Ast.TokenIndex) Analyse
                 nodes = try ast.nodesOverlappingIndexIncludingParseErrors(builder.arena, &tree, token_starts[ident_tok_i]);
                 switch (tree.nodeTag(nodes[0])) {
                     .identifier, .field_access => {
-                        if (try builder.analyser.resolveTypeOfNode(.of(nodes[0], handle))) |ty| {
+                        if (try builder.asta.resolveTypeOfNode(.of(nodes[0], handle))) |ty| {
                             if (!ty.isFunc()) break;
-                            const ret_type = try builder.analyser.resolveReturnType(ty) orelse return null;
-                            const err_type = try builder.analyser.resolveUnwrapErrorUnionType(ret_type, .error_set) orelse return null;
+                            const ret_type = try builder.asta.resolveReturnType(ty) orelse return null;
+                            const err_type = try builder.asta.resolveUnwrapErrorUnionType(ret_type, .error_set) orelse return null;
                             return collectErrorSetTypeFields(builder, err_type, true);
                         }
                     },
@@ -855,7 +855,7 @@ fn completeError(builder: *Builder, token_index: std.zig.Ast.TokenIndex) Analyse
 ///  - `.cinclude_string_literal`
 ///  - `.embedfile_string_literal`
 ///  - `.string_literal`
-fn completeFileSystemStringLiteral(builder: *Builder, pos_context: Analyser.PositionContext) Analyser.Error!void {
+fn completeFileSystemStringLiteral(builder: *Builder, pos_context: Asta.PositionContext) Asta.Error!void {
     const io = builder.server.io;
 
     const store = &builder.server.document_store;
@@ -1034,16 +1034,16 @@ fn completeFileSystemStringLiteral(builder: *Builder, pos_context: Analyser.Posi
 
 pub fn completionAtIndex(
     server: *Server,
-    analyser: *Analyser,
+    asta: *Asta,
     arena: std.mem.Allocator,
     handle: *DocumentStore.Handle,
     source_index: usize,
-) Analyser.Error!?types.completion.List {
+) Asta.Error!?types.completion.List {
     std.debug.assert(source_index <= handle.tree.source.len);
 
     var builder: Builder = .{
         .server = server,
-        .analyser = analyser,
+        .asta = asta,
         .arena = arena,
         .orig_handle = handle,
         .source_index = source_index,
@@ -1059,7 +1059,7 @@ pub fn completionAtIndex(
         return .{ .isIncomplete = false, .items = builder.completions.items };
     }
 
-    const pos_context = try Analyser.getPositionContext(arena, &handle.tree, source_index, false);
+    const pos_context = try Asta.getPositionContext(arena, &handle.tree, source_index, false);
 
     switch (pos_context) {
         .builtin => try completeBuiltin(&builder),
@@ -1143,7 +1143,7 @@ const CompletionNameAdapter = struct {
 
 /// Every `DocumentScope` store a set of all error names and a set of all enum field names.
 /// This function collects all of these sets from all dependencies and returns them as completions.
-fn globalSetCompletions(builder: *Builder, kind: enum { error_set, enum_set }) Analyser.Error!void {
+fn globalSetCompletions(builder: *Builder, kind: enum { error_set, enum_set }) Asta.Error!void {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
@@ -1189,7 +1189,7 @@ fn globalSetCompletions(builder: *Builder, kind: enum { error_set, enum_set }) A
             }
 
             if (gop.key_ptr.documentation == null) {
-                if (try Analyser.getDocCommentsBeforeToken(builder.arena, &dependency_handle.tree, identifier_token)) |documentation| {
+                if (try Asta.getDocCommentsBeforeToken(builder.arena, &dependency_handle.tree, identifier_token)) |documentation| {
                     gop.key_ptr.documentation = .{
                         .markup_content = .{
                             // TODO check if client supports markdown
@@ -1552,9 +1552,9 @@ fn getReturnTypeNode(tree: *const Ast, nodes: []const Ast.Node.Index) ?Ast.Node.
 fn collectContainerFields(
     builder: *Builder,
     likely: EnumLiteralContext.Likely,
-    container: Analyser.Type,
+    container: Asta.Type,
     omit_members: std.BufSet,
-) Analyser.Error!void {
+) Asta.Error!void {
     const info = switch (container.data) {
         .container => |info| info,
         .ip_index => {
@@ -1576,7 +1576,7 @@ fn collectContainerFields(
             break :blk expected_ty.data.container;
         },
         .aira_index => |aii| {
-            const aira = builder.analyser.aira orelse return;
+            const aira = builder.asta.aira orelse return;
             Aira.getFields(builder.arena, aira.active.pt, aii, &builder.completions);
             return;
         },
@@ -1590,8 +1590,8 @@ fn collectContainerFields(
     for (scope_decls) |decl_index| {
         const decl = document_scope.declarations.get(@backingInt(decl_index));
         if (decl != .ast_node) continue;
-        const decl_handle: Analyser.DeclWithHandle = .{ .decl = decl, .handle = scope_handle.handle, .container_type = container };
-        const maybe_resolved_ty = try decl_handle.resolveType(builder.analyser);
+        const decl_handle: Asta.DeclWithHandle = .{ .decl = decl, .handle = scope_handle.handle, .container_type = container };
+        const maybe_resolved_ty = try decl_handle.resolveType(builder.asta);
         const tree = &scope_handle.handle.tree;
 
         const name = offsets.tokenToSlice(tree, decl.nameToken(tree));
@@ -1610,7 +1610,7 @@ fn collectContainerFields(
                             maybe_resolved_ty != null and
                             maybe_resolved_ty.?.data == .ip_index and
                             maybe_resolved_ty.?.data.ip_index.type != .unknown_type and
-                            builder.analyser.ip.onePossibleValue(maybe_resolved_ty.?.data.ip_index.type) != .none)
+                            builder.asta.ip.onePossibleValue(maybe_resolved_ty.?.data.ip_index.type) != .none)
                         {
                             break :insert_text .{ name, .PlainText };
                         }
@@ -1623,7 +1623,7 @@ fn collectContainerFields(
                         }
 
                         break :insert_text .{
-                            try std.fmt.allocPrint(builder.arena, "{{ .{f} = $1 \\}}$0", .{Analyser.fmtEscapedSnippet(name)}),
+                            try std.fmt.allocPrint(builder.arena, "{{ .{f} = $1 \\}}$0", .{Asta.fmtEscapedSnippet(name)}),
                             .Snippet,
                         };
                     }
@@ -1643,20 +1643,20 @@ fn collectContainerFields(
                         break :insert_text .{ name, .PlainText };
 
                     break :insert_text .{
-                        try std.fmt.allocPrint(builder.arena, "{f} = ", .{Analyser.fmtEscapedSnippet(name)}),
+                        try std.fmt.allocPrint(builder.arena, "{f} = ", .{Asta.fmtEscapedSnippet(name)}),
                         .Snippet,
                     };
                 };
 
                 const detail = if (maybe_resolved_ty) |ty| detail: {
-                    const type_str = try ty.stringifyTypeOf(builder.analyser, .{ .truncate_container_decls = false });
+                    const type_str = try ty.stringifyTypeOf(builder.asta, .{ .truncate_container_decls = false });
                     if (field.ast.value_expr.unwrap()) |value_expr| {
                         const value_str = offsets.nodeToSlice(tree, value_expr);
                         break :detail try std.fmt.allocPrint(builder.arena, "{s} = {s}", .{ type_str, value_str });
                     } else {
                         break :detail try std.fmt.allocPrint(builder.arena, "{s}", .{type_str});
                     }
-                } else if (Analyser.getContainerFieldSignature(tree, field)) |signature| detail: {
+                } else if (Asta.getContainerFieldSignature(tree, field)) |signature| detail: {
                     if (std.mem.eql(u8, name, signature) and field.ast.tuple_like) break :detail null;
                     break :detail signature;
                 } else null;
@@ -1678,7 +1678,7 @@ fn collectContainerFields(
                 if (!likely.allowsDeclLiterals()) continue;
                 // decl literal
                 var expected_ty = maybe_resolved_ty orelse continue;
-                expected_ty = try expected_ty.typeOf(builder.analyser);
+                expected_ty = try expected_ty.typeOf(builder.asta);
                 expected_ty = expected_ty.resolveDeclLiteralResultType();
                 if (expected_ty.data != .container) continue;
                 if (!expected_ty.data.container.scope_handle.eql(container.data.container.scope_handle)) continue;
@@ -1695,7 +1695,7 @@ fn collectContainerFields(
                 if (!likely.allowsDeclLiterals()) continue;
                 // decl literal
                 const resolved_ty = maybe_resolved_ty orelse continue;
-                var expected_ty = try builder.analyser.resolveReturnType(resolved_ty) orelse continue;
+                var expected_ty = try builder.asta.resolveReturnType(resolved_ty) orelse continue;
                 expected_ty = expected_ty.resolveDeclLiteralResultType();
                 if (expected_ty.data != .container) continue;
                 if (!expected_ty.data.container.scope_handle.eql(container.data.container.scope_handle)) continue;
@@ -1715,18 +1715,18 @@ fn collectContainerNodes(
     builder: *Builder,
     handle: *DocumentStore.Handle,
     dot_context: EnumLiteralContext,
-) Analyser.Error![]Analyser.Type {
+) Asta.Error![]Asta.Type {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
-    const gpa = builder.analyser.gpa;
+    const gpa = builder.asta.gpa;
 
-    var types_with_handles: Analyser.Type.ArraySet = .empty;
+    var types_with_handles: Asta.Type.ArraySet = .empty;
     const token_index = switch (dot_context.type_info) {
         .identifier_token_index => |token| token,
         .expr_node_index => |node| {
-            if (try builder.analyser.resolveTypeOfNode(.of(node, handle))) |ty| {
-                _ = try ty.getAllTypesWithHandlesArraySet(builder.analyser, &types_with_handles);
+            if (try builder.asta.resolveTypeOfNode(.of(node, handle))) |ty| {
+                _ = try ty.getAllTypesWithHandlesArraySet(builder.asta, &types_with_handles);
             }
             return types_with_handles.keys();
         },
@@ -1737,7 +1737,7 @@ fn collectContainerNodes(
 
     switch (handle.tree.nodeTag(nodes[0])) {
         .field_access => {
-            if (try builder.analyser.resolveTypeOfNode(.of(nodes[0], handle))) |ty| {
+            if (try builder.asta.resolveTypeOfNode(.of(nodes[0], handle))) |ty| {
                 try collectFieldAccessTypes(builder, dot_context, ty, &types_with_handles);
                 return types_with_handles.keys();
             }
@@ -1754,8 +1754,8 @@ fn collectContainerNodes(
             => {
                 const var_decl = handle.tree.fullVarDecl(nodes[1]).?;
                 if (nodes[0].toOptional() == var_decl.ast.type_node) {
-                    if (try builder.analyser.resolveTypeOfNode(.of(nodes[0], handle))) |ty| {
-                        _ = try ty.getAllTypesWithHandlesArraySet(builder.analyser, &types_with_handles);
+                    if (try builder.asta.resolveTypeOfNode(.of(nodes[0], handle))) |ty| {
+                        _ = try ty.getAllTypesWithHandlesArraySet(builder.asta, &types_with_handles);
                         return types_with_handles.keys();
                     }
                 }
@@ -1764,7 +1764,7 @@ fn collectContainerNodes(
         }
     }
 
-    const position_context = try Analyser.getPositionContext(builder.arena, &handle.tree, source_index, false);
+    const position_context = try Asta.getPositionContext(builder.arena, &handle.tree, source_index, false);
     switch (position_context) {
         .var_access => |loc| try collectVarAccessContainerNodes(builder, handle, loc, dot_context, &types_with_handles),
         .field_access => |loc| try collectFieldAccessContainerNodes(builder, handle, loc, dot_context, &types_with_handles),
@@ -1778,12 +1778,12 @@ fn collectContainerNodes(
 
 fn collectErrorSetTypeFields(
     builder: *Builder,
-    err_type: Analyser.Type,
+    err_type: Asta.Type,
     /// Affects the textEdit, ie if true it means we're completing a `error.` otherwise a `.` => replace `.` with `error.name`
     kw_error_present: bool,
 ) error{OutOfMemory}!?void {
     if (err_type.data != .ip_index) return null;
-    const ip = builder.analyser.ip;
+    const ip = builder.asta.ip;
     const key = ip.indexToKey(if (err_type.data.ip_index.index) |i| i else err_type.data.ip_index.type);
     if (key != .error_set_type) return null;
     if (key.error_set_type.names.len == 0) return;
@@ -1814,17 +1814,17 @@ fn collectErrorSetTypeFields(
 }
 
 fn resolveBuiltinFnArg(
-    analyser: *Analyser,
+    asta: *Asta,
     arg_index: usize,
     /// Includes leading `@`
     name: []const u8,
-) Analyser.Error!?Analyser.Type {
+) Asta.Error!?Asta.Type {
     const builtin = version_data.builtins.get(name) orelse return null;
     if (arg_index >= builtin.parameters.len) return null;
     const param = builtin.parameters[arg_index];
     const colon_index = std.mem.findScalar(u8, param.signature, ':') orelse return null;
     const builtin_name = param.signature[colon_index + 2 ..];
-    return analyser.instanceStdLangType(builtin_name);
+    return asta.instanceStdLangType(builtin_name);
 }
 
 fn collectBuiltinContainerNodes(
@@ -1832,15 +1832,15 @@ fn collectBuiltinContainerNodes(
     handle: *DocumentStore.Handle,
     loc: offsets.Loc,
     dot_context: EnumLiteralContext,
-    types_with_handles: *Analyser.Type.ArraySet,
-) Analyser.Error!void {
+    types_with_handles: *Asta.Type.ArraySet,
+) Asta.Error!void {
     if (dot_context.need_ret_type) return;
     if (try resolveBuiltinFnArg(
-        builder.analyser,
+        builder.asta,
         dot_context.fn_arg_index,
         handle.tree.source[loc.start..loc.end],
     )) |ty| {
-        _ = try ty.getAllTypesWithHandlesArraySet(builder.analyser, types_with_handles);
+        _ = try ty.getAllTypesWithHandlesArraySet(builder.asta, types_with_handles);
     }
 }
 
@@ -1849,15 +1849,15 @@ fn collectVarAccessContainerNodes(
     handle: *DocumentStore.Handle,
     loc: offsets.Loc,
     dot_context: EnumLiteralContext,
-    types_with_handles: *Analyser.Type.ArraySet,
-) Analyser.Error!void {
-    const analyser = builder.analyser;
+    types_with_handles: *Asta.Type.ArraySet,
+) Asta.Error!void {
+    const asta = builder.asta;
 
-    const symbol_decl = try analyser.lookupSymbolGlobal(handle, handle.tree.source[loc.start..loc.end], loc.end) orelse return;
-    const result = try symbol_decl.resolveType(analyser) orelse return;
-    const type_expr = try analyser.resolveDerefType(result) orelse result;
+    const symbol_decl = try asta.lookupSymbolGlobal(handle, handle.tree.source[loc.start..loc.end], loc.end) orelse return;
+    const result = try symbol_decl.resolveType(asta) orelse return;
+    const type_expr = try asta.resolveDerefType(result) orelse result;
     if (!type_expr.isFunc()) {
-        _ = try type_expr.getAllTypesWithHandlesArraySet(analyser, types_with_handles);
+        _ = try type_expr.getAllTypesWithHandlesArraySet(asta, types_with_handles);
         return;
     }
 
@@ -1865,31 +1865,31 @@ fn collectVarAccessContainerNodes(
 
     if (dot_context.likely == .enum_comparison or dot_context.need_ret_type) { // => we need f()'s return type
         var node_type = info.return_value.*;
-        if (try analyser.resolveUnwrapErrorUnionType(node_type, .payload)) |unwrapped| node_type = unwrapped;
-        _ = try node_type.getAllTypesWithHandlesArraySet(analyser, types_with_handles);
+        if (try asta.resolveUnwrapErrorUnionType(node_type, .payload)) |unwrapped| node_type = unwrapped;
+        _ = try node_type.getAllTypesWithHandlesArraySet(asta, types_with_handles);
         return;
     }
     const param_index = dot_context.fn_arg_index;
     if (param_index >= info.parameters.len) return;
     const param_type = info.parameters[param_index].type;
-    _ = try param_type.getAllTypesWithHandlesArraySet(analyser, types_with_handles);
+    _ = try param_type.getAllTypesWithHandlesArraySet(asta, types_with_handles);
 }
 
 fn collectFieldAccessTypes(
     builder: *Builder,
     dot_context: EnumLiteralContext,
-    ty: Analyser.Type,
-    types_with_handles: *Analyser.Type.ArraySet,
+    ty: Asta.Type,
+    types_with_handles: *Asta.Type.ArraySet,
 ) error{OutOfMemory}!void {
-    const analyser = builder.analyser;
+    const asta = builder.asta;
 
     var node_type = ty;
     // Unwrap `identifier.opt_enum_field = .` or `identifier.opt_cont_field = .{.`
     if (dot_context.likely == .enum_assignment or dot_context.likely == .struct_field) {
-        if (try analyser.resolveOptionalUnwrap(node_type)) |unwrapped| node_type = unwrapped;
+        if (try asta.resolveOptionalUnwrap(node_type)) |unwrapped| node_type = unwrapped;
     }
     if (!node_type.isFunc()) {
-        _ = try node_type.getAllTypesWithHandlesArraySet(analyser, types_with_handles);
+        _ = try node_type.getAllTypesWithHandlesArraySet(asta, types_with_handles);
         return;
     }
 
@@ -1897,16 +1897,16 @@ fn collectFieldAccessTypes(
 
     if (dot_context.need_ret_type) { // => we need f()'s return type
         node_type = info.return_value.*;
-        if (try analyser.resolveUnwrapErrorUnionType(node_type, .payload)) |unwrapped| node_type = unwrapped;
-        _ = try node_type.getAllTypesWithHandlesArraySet(analyser, types_with_handles);
+        if (try asta.resolveUnwrapErrorUnionType(node_type, .payload)) |unwrapped| node_type = unwrapped;
+        _ = try node_type.getAllTypesWithHandlesArraySet(asta, types_with_handles);
         return;
     }
-    const has_self_param = try analyser.hasSelfParam(node_type);
+    const has_self_param = try asta.hasSelfParam(node_type);
     const params = info.parameters;
     const param_index = dot_context.fn_arg_index + @intFromBool(has_self_param);
     if (param_index >= params.len) return;
     const param_type = params[param_index].type;
-    _ = try param_type.getAllTypesWithHandlesArraySet(analyser, types_with_handles);
+    _ = try param_type.getAllTypesWithHandlesArraySet(asta, types_with_handles);
 }
 
 fn collectFieldAccessContainerNodes(
@@ -1914,9 +1914,9 @@ fn collectFieldAccessContainerNodes(
     handle: *DocumentStore.Handle,
     loc: offsets.Loc,
     dot_context: EnumLiteralContext,
-    types_with_handles: *Analyser.Type.ArraySet,
-) Analyser.Error!void {
-    const analyser = builder.analyser;
+    types_with_handles: *Asta.Type.ArraySet,
+) Asta.Error!void {
+    const asta = builder.asta;
     const arena = builder.arena;
 
     // XXX It could be any/all of the preceding logic, but this fn seems
@@ -1924,22 +1924,22 @@ fn collectFieldAccessContainerNodes(
     // `abc.method() == .` => fails, `abc.method(.{}){.}` => ok
     // it also fails for `abc.xyz.*` ... currently we take advantage of this quirk
     const name_loc = offsets.identifierLocFromIndex(&handle.tree, loc.end) orelse {
-        const result = try analyser.getFieldAccessType(handle, loc.end, loc) orelse return;
-        const container = try analyser.resolveDerefType(result) orelse result;
-        if (try analyser.resolveUnwrapErrorUnionType(container, .payload)) |unwrapped| {
+        const result = try asta.getFieldAccessType(handle, loc.end, loc) orelse return;
+        const container = try asta.resolveDerefType(result) orelse result;
+        if (try asta.resolveUnwrapErrorUnionType(container, .payload)) |unwrapped| {
             if (unwrapped.isEnumType() or unwrapped.isUnionType()) {
-                _ = try unwrapped.getAllTypesWithHandlesArraySet(analyser, types_with_handles);
+                _ = try unwrapped.getAllTypesWithHandlesArraySet(asta, types_with_handles);
                 return;
             }
         }
         // if (dot_context.likely == .enum_literal and !(container.isEnumType() or container.isUnionType())) return;
-        _ = try container.getAllTypesWithHandlesArraySet(analyser, types_with_handles);
+        _ = try container.getAllTypesWithHandlesArraySet(asta, types_with_handles);
         return;
     };
     const name = offsets.locToSlice(handle.tree.source, name_loc);
-    const decls = try analyser.getSymbolFieldAccesses(arena, handle, loc.end, loc, name) orelse return;
+    const decls = try asta.getSymbolFieldAccesses(arena, handle, loc.end, loc, name) orelse return;
     for (decls) |decl| {
-        const ty = try decl.resolveType(analyser) orelse continue;
+        const ty = try decl.resolveType(asta) orelse continue;
         try collectFieldAccessTypes(builder, dot_context, ty, types_with_handles);
     }
 }
@@ -1949,20 +1949,20 @@ fn collectEnumLiteralContainerNodes(
     handle: *DocumentStore.Handle,
     loc: offsets.Loc,
     nodes: []const Ast.Node.Index,
-    types_with_handles: *Analyser.Type.ArraySet,
-) Analyser.Error!void {
-    const analyser = builder.analyser;
+    types_with_handles: *Asta.Type.ArraySet,
+) Asta.Error!void {
+    const asta = builder.asta;
     const alleged_field_name = offsets.locToSlice(handle.tree.source, offsets.identifierIndexToLoc(handle.tree.source, loc.start + 1, .name));
     const dot_index = offsets.sourceIndexToTokenIndex(&handle.tree, loc.start).pickPreferred(&.{.period}, &handle.tree) orelse return;
     const el_dot_context = getSwitchOrStructInitContext(&handle.tree, dot_index, nodes) orelse return;
     const containers = try collectContainerNodes(builder, handle, el_dot_context);
     for (containers) |container| {
-        const container_instance = try container.instanceTypeVal(analyser) orelse container;
-        const member_decl = try container_instance.lookupSymbol(analyser, alleged_field_name) orelse continue;
-        var member_type = try member_decl.resolveType(analyser) orelse continue;
+        const container_instance = try container.instanceTypeVal(asta) orelse container;
+        const member_decl = try container_instance.lookupSymbol(asta, alleged_field_name) orelse continue;
+        var member_type = try member_decl.resolveType(asta) orelse continue;
         // Unwrap `x{ .fld_w_opt_type =`
-        if (try analyser.resolveOptionalUnwrap(member_type)) |unwrapped| member_type = unwrapped;
-        _ = try member_type.getAllTypesWithHandlesArraySet(analyser, types_with_handles);
+        if (try asta.resolveOptionalUnwrap(member_type)) |unwrapped| member_type = unwrapped;
+        _ = try member_type.getAllTypesWithHandlesArraySet(asta, types_with_handles);
     }
 }
 
@@ -1970,8 +1970,8 @@ fn collectKeywordFnContainerNodes(
     builder: *Builder,
     token: Ast.TokenIndex,
     dot_context: EnumLiteralContext,
-    types_with_handles: *Analyser.Type.ArraySet,
-) Analyser.Error!void {
+    types_with_handles: *Asta.Type.ArraySet,
+) Asta.Error!void {
     const builtin_type_name: []const u8 = name: {
         switch (builder.orig_handle.tree.tokenTag(token)) {
             .keyword_addrspace => switch (dot_context.fn_arg_index) {
@@ -1985,6 +1985,6 @@ fn collectKeywordFnContainerNodes(
             else => return,
         }
     };
-    const ty = try builder.analyser.instanceStdLangType(builtin_type_name) orelse return;
-    _ = try ty.getAllTypesWithHandlesArraySet(builder.analyser, types_with_handles);
+    const ty = try builder.asta.instanceStdLangType(builtin_type_name) orelse return;
+    _ = try ty.getAllTypesWithHandlesArraySet(builder.asta, types_with_handles);
 }

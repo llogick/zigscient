@@ -5,7 +5,7 @@ const Ast = std.zig.Ast;
 const log = std.log.scoped(.inlay_hint);
 
 const DocumentStore = @import("../DocumentStore.zig");
-const Analyser = @import("../analysis.zig");
+const Asta = @import("../Asta.zig");
 const types = @import("lsp").types;
 const offsets = @import("../offsets.zig");
 const tracy = @import("tracy");
@@ -151,7 +151,7 @@ pub const InlayHint = struct {
 
 const Builder = struct {
     arena: std.mem.Allocator,
-    analyser: *Analyser,
+    asta: *Asta,
     config: *const Settings,
     handle: *DocumentStore.Handle,
     hints: std.ArrayList(InlayHint) = .empty,
@@ -230,18 +230,18 @@ fn writeCallHint(
     builder: *Builder,
     /// The function call.
     call: Ast.full.Call,
-) Analyser.Error!void {
+) Asta.Error!void {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
     const handle = builder.handle;
 
-    const ty = try builder.analyser.resolveTypeOfNode(.of(call.ast.fn_expr, handle)) orelse return;
-    const fn_ty = try builder.analyser.resolveFuncProtoOfCallable(ty) orelse return;
+    const ty = try builder.asta.resolveTypeOfNode(.of(call.ast.fn_expr, handle)) orelse return;
+    const fn_ty = try builder.asta.resolveFuncProtoOfCallable(ty) orelse return;
     const fn_info = fn_ty.data.function;
 
     const has_self_param = call.ast.params.len + 1 == fn_info.parameters.len and
-        try builder.analyser.isInstanceCall(handle, call, fn_ty);
+        try builder.asta.isInstanceCall(handle, call, fn_ty);
 
     const parameters = fn_info.parameters[@intFromBool(has_self_param)..];
     const arguments = call.ast.params;
@@ -268,7 +268,7 @@ fn writeCallHint(
         const comp_time = if (param.modifier) |m| m == .comptime_param else false;
 
         const tooltip = try param.type.stringifyTypeVal(
-            builder.analyser,
+            builder.asta,
             .{ .truncate_container_decls = true },
         );
 
@@ -322,23 +322,23 @@ fn writeBuiltinHint(builder: *Builder, parameters: []const Ast.Node.Index, param
     }
 }
 
-fn typeStrOfNode(builder: *Builder, node: Ast.Node.Index) Analyser.Error!?[]const u8 {
-    const resolved_type = try builder.analyser.resolveTypeOfNode(.of(node, builder.handle)) orelse return null;
+fn typeStrOfNode(builder: *Builder, node: Ast.Node.Index) Asta.Error!?[]const u8 {
+    const resolved_type = try builder.asta.resolveTypeOfNode(.of(node, builder.handle)) orelse return null;
     return try resolved_type.stringifyTypeOf(
-        builder.analyser,
+        builder.asta,
         .{ .truncate_container_decls = true },
     );
 }
 
-fn typeStrOfToken(builder: *Builder, token: Ast.TokenIndex) Analyser.Error!?[]const u8 {
-    const things = try builder.analyser.lookupSymbolGlobal(
+fn typeStrOfToken(builder: *Builder, token: Ast.TokenIndex) Asta.Error!?[]const u8 {
+    const things = try builder.asta.lookupSymbolGlobal(
         builder.handle,
         offsets.tokenToSlice(&builder.handle.tree, token),
         builder.handle.tree.tokenStart(token),
     ) orelse return null;
-    const resolved_type = try things.resolveType(builder.analyser) orelse return null;
+    const resolved_type = try things.resolveType(builder.asta) orelse return null;
     return try resolved_type.stringifyTypeOf(
-        builder.analyser,
+        builder.asta,
         .{ .truncate_container_decls = true },
     );
 }
@@ -359,12 +359,12 @@ fn appendTypeHintString(builder: *Builder, type_token_index: Ast.TokenIndex, hin
     });
 }
 
-fn inferAppendTypeStr(builder: *Builder, token: Ast.TokenIndex) Analyser.Error!void {
+fn inferAppendTypeStr(builder: *Builder, token: Ast.TokenIndex) Asta.Error!void {
     const type_str = try typeStrOfToken(builder, token) orelse return;
     try appendTypeHintString(builder, token, type_str);
 }
 
-fn writeForCaptureHint(builder: *Builder, for_node: Ast.Node.Index) Analyser.Error!void {
+fn writeForCaptureHint(builder: *Builder, for_node: Ast.Node.Index) Asta.Error!void {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
@@ -384,7 +384,7 @@ fn writeForCaptureHint(builder: *Builder, for_node: Ast.Node.Index) Analyser.Err
 }
 
 /// takes a Ast.full.Call (a function call), analysis its function expression, finds its declaration and writes parameter hints into `builder.hints`
-fn writeCallNodeHint(builder: *Builder, call: Ast.full.Call) Analyser.Error!void {
+fn writeCallNodeHint(builder: *Builder, call: Ast.full.Call) Asta.Error!void {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
@@ -407,7 +407,7 @@ fn writeNodeInlayHint(
     builder: *Builder,
     tree: *const Ast,
     node: Ast.Node.Index,
-) Analyser.Error!void {
+) Asta.Error!void {
     switch (tree.nodeTag(node)) {
         .call_one,
         .call_one_comma,
@@ -522,9 +522,9 @@ fn writeNodeInlayHint(
                 const name_token = tree.firstToken(value_node) - 2; // math our way two token indexes back to get the `name`
                 const name_loc = offsets.tokenToLoc(tree, name_token);
                 const name = offsets.locToSlice(tree.source, name_loc);
-                const decl = (try builder.analyser.getSymbolEnumLiteral(builder.handle, name_loc.start, name)) orelse continue;
-                const ty = try decl.resolveType(builder.analyser) orelse continue;
-                const type_str = try ty.stringifyTypeOf(builder.analyser, .{ .truncate_container_decls = true });
+                const decl = (try builder.asta.getSymbolEnumLiteral(builder.handle, name_loc.start, name)) orelse continue;
+                const ty = try decl.resolveType(builder.asta) orelse continue;
+                const type_str = try ty.stringifyTypeOf(builder.asta, .{ .truncate_container_decls = true });
                 if (type_str.len == 0) continue;
                 try appendTypeHintString(
                     builder,
@@ -543,15 +543,15 @@ fn writeNodeInlayHint(
 pub fn writeRangeInlayHint(
     arena: std.mem.Allocator,
     config: *const Settings,
-    analyser: *Analyser,
+    asta: *Asta,
     handle: *DocumentStore.Handle,
     loc: offsets.Loc,
     hover_kind: types.MarkupKind,
     offset_encoding: offsets.Encoding,
-) Analyser.Error![]types.InlayHint {
+) Asta.Error![]types.InlayHint {
     var builder: Builder = .{
         .arena = arena,
-        .analyser = analyser,
+        .asta = asta,
         .config = config,
         .handle = handle,
         .hover_kind = hover_kind,

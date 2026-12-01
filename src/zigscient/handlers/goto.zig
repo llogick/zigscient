@@ -14,7 +14,7 @@ const offsets = @import("../offsets.zig");
 const URI = @import("../uri.zig");
 const tracy = @import("tracy");
 
-const Analyser = @import("../analysis.zig");
+const Asta = @import("../Asta.zig");
 const DocumentStore = @import("../DocumentStore.zig");
 
 pub const GotoKind = enum {
@@ -24,26 +24,26 @@ pub const GotoKind = enum {
 };
 
 fn gotoDefinitionSymbol(
-    analyser: *Analyser,
+    asta: *Asta,
     name_range: types.Range,
-    decl_handle: Analyser.DeclWithHandle,
+    decl_handle: Asta.DeclWithHandle,
     kind: GotoKind,
     offset_encoding: offsets.Encoding,
-) Analyser.Error!?types.Definition.Link {
+) Asta.Error!?types.Definition.Link {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
     const token_handle = switch (kind) {
-        .declaration => try decl_handle.definitionToken(analyser, false),
-        .definition => try decl_handle.definitionToken(analyser, true),
+        .declaration => try decl_handle.definitionToken(asta, false),
+        .definition => try decl_handle.definitionToken(asta, true),
         .type_definition => blk: {
-            if (try decl_handle.resolveType(analyser)) |ty| {
+            if (try decl_handle.resolveType(asta)) |ty| {
                 var resolved_ty = ty;
                 while (true) {
                     resolved_ty =
-                        try analyser.resolveUnwrapErrorUnionType(resolved_ty, .payload) orelse
-                        try analyser.resolveDerefType(resolved_ty) orelse
-                        try analyser.resolveOptionalUnwrap(resolved_ty) orelse break;
+                        try asta.resolveUnwrapErrorUnionType(resolved_ty, .payload) orelse
+                        try asta.resolveDerefType(resolved_ty) orelse
+                        try asta.resolveOptionalUnwrap(resolved_ty) orelse break;
                 }
                 if (resolved_ty.typeDefinitionToken()) |token_handle| break :blk token_handle;
             }
@@ -69,29 +69,29 @@ fn gotoDefinitionSymbol(
 }
 
 fn gotoDefinitionLabel(
-    analyser: *Analyser,
+    asta: *Asta,
     handle: *DocumentStore.Handle,
     pos_index: usize,
     loc: offsets.Loc,
     kind: GotoKind,
     offset_encoding: offsets.Encoding,
-) Analyser.Error!?types.Definition.Link {
+) Asta.Error!?types.Definition.Link {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
     const name_loc = offsets.identifierLocFromIndex(&handle.tree, pos_index) orelse return null;
     const name = offsets.locToSlice(handle.tree.source, name_loc);
-    const decl = (try Analyser.lookupLabel(handle, name, pos_index)) orelse return null;
-    return try gotoDefinitionSymbol(analyser, offsets.locToRange(handle.tree.source, loc, offset_encoding), decl, kind, offset_encoding);
+    const decl = (try Asta.lookupLabel(handle, name, pos_index)) orelse return null;
+    return try gotoDefinitionSymbol(asta, offsets.locToRange(handle.tree.source, loc, offset_encoding), decl, kind, offset_encoding);
 }
 
 fn gotoDefinitionGlobal(
-    analyser: *Analyser,
+    asta: *Asta,
     handle: *DocumentStore.Handle,
     pos_index: usize,
     kind: GotoKind,
     offset_encoding: offsets.Encoding,
-) Analyser.Error!?types.Definition.Link {
+) Asta.Error!?types.Definition.Link {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
@@ -104,17 +104,17 @@ fn gotoDefinitionGlobal(
         if (std.zig.isPrimitive(name)) return null;
     }
 
-    const decl = (try analyser.lookupSymbolGlobal(handle, name, pos_index)) orelse return null;
-    return try gotoDefinitionSymbol(analyser, offsets.tokenToRange(&handle.tree, name_token, offset_encoding), decl, kind, offset_encoding);
+    const decl = (try asta.lookupSymbolGlobal(handle, name, pos_index)) orelse return null;
+    return try gotoDefinitionSymbol(asta, offsets.tokenToRange(&handle.tree, name_token, offset_encoding), decl, kind, offset_encoding);
 }
 
 fn gotoDefinitionStructInit(
-    analyser: *Analyser,
+    asta: *Asta,
     handle: *DocumentStore.Handle,
     source_index: usize,
     kind: GotoKind,
     offset_encoding: offsets.Encoding,
-) Analyser.Error!?types.Definition.Link {
+) Asta.Error!?types.Definition.Link {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
@@ -124,7 +124,7 @@ fn gotoDefinitionStructInit(
     if (token + 1 >= handle.tree.tokens.len) return null;
     if (handle.tree.tokenTag(token + 1) != .l_brace) return null;
 
-    const resolved_type = try analyser.resolveStructInitType(handle, source_index) orelse return null;
+    const resolved_type = try asta.resolveStructInitType(handle, source_index) orelse return null;
     const token_handle = resolved_type.typeDefinitionToken() orelse return null;
     const target_range = offsets.tokenToRange(&token_handle.handle.tree, token_handle.token, offset_encoding);
     return .{
@@ -136,25 +136,25 @@ fn gotoDefinitionStructInit(
 }
 
 fn gotoDefinitionEnumLiteral(
-    analyser: *Analyser,
+    asta: *Asta,
     handle: *DocumentStore.Handle,
     source_index: usize,
     kind: GotoKind,
     offset_encoding: offsets.Encoding,
-) Analyser.Error!?types.Definition.Link {
+) Asta.Error!?types.Definition.Link {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
     const name_token, const name_loc = offsets.identifierTokenAndLocFromIndex(&handle.tree, source_index) orelse {
-        return gotoDefinitionStructInit(analyser, handle, source_index, kind, offset_encoding);
+        return gotoDefinitionStructInit(asta, handle, source_index, kind, offset_encoding);
     };
     const name = offsets.locToSlice(handle.tree.source, name_loc);
-    const decl = (try analyser.getSymbolEnumLiteral(handle, source_index, name)) orelse return null;
-    return try gotoDefinitionSymbol(analyser, offsets.tokenToRange(&handle.tree, name_token, offset_encoding), decl, kind, offset_encoding);
+    const decl = (try asta.getSymbolEnumLiteral(handle, source_index, name)) orelse return null;
+    return try gotoDefinitionSymbol(asta, offsets.tokenToRange(&handle.tree, name_token, offset_encoding), decl, kind, offset_encoding);
 }
 
 fn gotoDefinitionBuiltin(
-    analyser: *Analyser,
+    asta: *Asta,
     handle: *DocumentStore.Handle,
     loc: offsets.Loc,
     offset_encoding: offsets.Encoding,
@@ -166,7 +166,7 @@ fn gotoDefinitionBuiltin(
     const name_loc = offsets.tokenIndexToLoc(tree.source, loc.start);
     const name = offsets.locToSlice(tree.source, name_loc);
     if (std.mem.eql(u8, name, "@This")) {
-        const ty = try analyser.innermostContainer(handle, name_loc.start);
+        const ty = try asta.innermostContainer(handle, name_loc.start);
         const definition = ty.typeDefinitionToken() orelse return null;
         const token_loc = offsets.tokenToLoc(tree, definition.token);
         const target_range = offsets.locToRange(tree.source, token_loc, offset_encoding);
@@ -182,25 +182,25 @@ fn gotoDefinitionBuiltin(
 }
 
 fn gotoDefinitionFieldAccess(
-    analyser: *Analyser,
+    asta: *Asta,
     arena: std.mem.Allocator,
     handle: *DocumentStore.Handle,
     source_index: usize,
     loc: offsets.Loc,
     kind: GotoKind,
     offset_encoding: offsets.Encoding,
-) Analyser.Error!?[]const types.Definition.Link {
+) Asta.Error!?[]const types.Definition.Link {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
     const name_token, const name_loc = offsets.identifierTokenAndLocFromIndex(&handle.tree, source_index) orelse return null;
     const name = offsets.locToSlice(handle.tree.source, name_loc);
     const held_loc = offsets.locMerge(loc, name_loc);
-    const accesses = (try analyser.getSymbolFieldAccesses(arena, handle, source_index, held_loc, name)) orelse return null;
+    const accesses = (try asta.getSymbolFieldAccesses(arena, handle, source_index, held_loc, name)) orelse return null;
     var locs: std.ArrayList(types.Definition.Link) = .empty;
 
     for (accesses) |access| {
-        if (try gotoDefinitionSymbol(analyser, offsets.tokenToRange(&handle.tree, name_token, offset_encoding), access, kind, offset_encoding)) |l|
+        if (try gotoDefinitionSymbol(asta, offsets.tokenToRange(&handle.tree, name_token, offset_encoding), access, kind, offset_encoding)) |l|
             try locs.append(arena, l);
     }
 
@@ -213,10 +213,10 @@ fn gotoDefinitionFieldAccess(
 fn gotoDefinitionString(
     document_store: *DocumentStore,
     arena: std.mem.Allocator,
-    pos_context: Analyser.PositionContext,
+    pos_context: Asta.PositionContext,
     handle: *DocumentStore.Handle,
     offset_encoding: offsets.Encoding,
-) Analyser.Error!?types.Definition.Link {
+) Asta.Error!?types.Definition.Link {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
@@ -252,17 +252,17 @@ pub fn gotoHandler(
     const handle = server.document_store.getHandle(request.textDocument.uri) orelse return null;
     if (handle.tree.mode == .zon) return null;
 
-    var analyser = server.initAnalyser(arena, handle);
-    defer analyser.deinit();
+    var asta = server.initAsta(arena, handle);
+    defer asta.deinit();
 
     const source_index = offsets.positionToIndex(handle.tree.source, request.position, server.offset_encoding);
-    const pos_context = try Analyser.getPositionContext(arena, &handle.tree, source_index, true);
+    const pos_context = try Asta.getPositionContext(arena, &handle.tree, source_index, true);
 
     const response = switch (pos_context) {
-        .builtin => |loc| try gotoDefinitionBuiltin(&analyser, handle, loc, server.offset_encoding),
-        .var_access, .test_doctest_name => try gotoDefinitionGlobal(&analyser, handle, source_index, kind, server.offset_encoding),
+        .builtin => |loc| try gotoDefinitionBuiltin(&asta, handle, loc, server.offset_encoding),
+        .var_access, .test_doctest_name => try gotoDefinitionGlobal(&asta, handle, source_index, kind, server.offset_encoding),
         .field_access => |loc| blk: {
-            const links = try gotoDefinitionFieldAccess(&analyser, arena, handle, source_index, loc, kind, server.offset_encoding) orelse return null;
+            const links = try gotoDefinitionFieldAccess(&asta, arena, handle, source_index, loc, kind, server.offset_encoding) orelse return null;
             if (server.client_capabilities.supports_textDocument_definition_linkSupport) {
                 return .{ .definition_links = links };
             }
@@ -275,8 +275,8 @@ pub fn gotoHandler(
         .import_string_literal,
         .embedfile_string_literal,
         => try gotoDefinitionString(&server.document_store, arena, pos_context, handle, server.offset_encoding),
-        .label_access, .label_decl => |loc| try gotoDefinitionLabel(&analyser, handle, source_index, loc, kind, server.offset_encoding),
-        .enum_literal => try gotoDefinitionEnumLiteral(&analyser, handle, source_index, kind, server.offset_encoding),
+        .label_access, .label_decl => |loc| try gotoDefinitionLabel(&asta, handle, source_index, loc, kind, server.offset_encoding),
+        .enum_literal => try gotoDefinitionEnumLiteral(&asta, handle, source_index, kind, server.offset_encoding),
         else => null,
     } orelse return null;
 

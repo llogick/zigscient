@@ -34,15 +34,15 @@ pub fn semanticTokensFullHandler(server: *Server, arena: std.mem.Allocator, requ
     // Workaround: The Ast on .zon files is unusable when an error occured on the root expr
     if (handle.tree.mode == .zon and handle.tree.errors.len > 0) return null;
 
-    var analyser = server.initAnalyser(arena, handle);
-    defer analyser.deinit();
+    var asta = server.initAsta(arena, handle);
+    defer asta.deinit();
     // semantic tokens can be quite expensive to compute on large files
     // and disabling callsite references can help with bringing the cost down.
-    analyser.collect_callsite_references = false;
+    asta.collect_callsite_references = false;
 
     return try semantic_tokens.writeSemanticTokens(
         arena,
-        &analyser,
+        &asta,
         handle,
         null,
         server.offset_encoding,
@@ -61,15 +61,15 @@ pub fn semanticTokensRangeHandler(server: *Server, arena: std.mem.Allocator, req
 
     const loc = offsets.rangeToLoc(handle.tree.source, request.range, server.offset_encoding);
 
-    var analyser = server.initAnalyser(arena, handle);
-    defer analyser.deinit();
+    var asta = server.initAsta(arena, handle);
+    defer asta.deinit();
     // semantic tokens can be quite expensive to compute on large files
     // and disabling callsite references can help with bringing the cost down.
-    analyser.collect_callsite_references = false;
+    asta.collect_callsite_references = false;
 
     return try semantic_tokens.writeSemanticTokens(
         arena,
-        &analyser,
+        &asta,
         handle,
         loc,
         server.offset_encoding,
@@ -84,11 +84,11 @@ pub fn completionHandler(server: *Server, arena: std.mem.Allocator, request: typ
 
     const source_index = offsets.positionToIndex(handle.tree.source, request.position, server.offset_encoding);
 
-    var analyser = server.initAnalyser(arena, handle);
-    defer analyser.deinit();
+    var asta = server.initAsta(arena, handle);
+    defer asta.deinit();
 
     return .{
-        .completion_list = try completions.completionAtIndex(server, &analyser, arena, handle, source_index) orelse return null,
+        .completion_list = try completions.completionAtIndex(server, &asta, arena, handle, source_index) orelse return null,
     };
 }
 
@@ -100,11 +100,11 @@ pub fn signatureHelpHandler(server: *Server, arena: std.mem.Allocator, request: 
 
     const markup_kind: types.MarkupKind = if (server.client_capabilities.signature_help_supports_md) .markdown else .plaintext;
 
-    var analyser = server.initAnalyser(arena, handle);
-    defer analyser.deinit();
+    var asta = server.initAsta(arena, handle);
+    defer asta.deinit();
 
     const signature_info = (try signature_help.getSignatureInfo(
-        &analyser,
+        &asta,
         arena,
         handle,
         source_index,
@@ -163,12 +163,12 @@ pub fn hoverHandler(server: *Server, arena: std.mem.Allocator, request: types.Ho
 
     const markup_kind: types.MarkupKind = if (server.client_capabilities.hover_supports_md) .markdown else .plaintext;
 
-    var analyser = server.initAnalyser(arena, handle);
-    defer analyser.deinit();
+    var asta = server.initAsta(arena, handle);
+    defer asta.deinit();
 
     return hover_handler.hover(
         &server.document_store,
-        &analyser,
+        &asta,
         arena,
         handle,
         source_index,
@@ -234,13 +234,13 @@ pub fn inlayHintHandler(server: *Server, arena: std.mem.Allocator, request: type
     const hover_kind: types.MarkupKind = if (server.client_capabilities.hover_supports_md) .markdown else .plaintext;
     const loc = offsets.rangeToLoc(handle.tree.source, request.range, server.offset_encoding);
 
-    var analyser = server.initAnalyser(arena, handle);
-    defer analyser.deinit();
+    var asta = server.initAsta(arena, handle);
+    defer asta.deinit();
 
     return try inlay_hints.writeRangeInlayHint(
         arena,
         &server.config_manager.config,
-        &analyser,
+        &asta,
         handle,
         loc,
         hover_kind,
@@ -258,8 +258,8 @@ pub fn codeActionHandler(server: *Server, arena: std.mem.Allocator, request: typ
     var error_bundle = try diagnostics_gen.getAstCheckDiagnostics(server, handle);
     defer error_bundle.deinit(server.allocator);
 
-    var analyser = server.initAnalyser(arena, handle);
-    defer analyser.deinit();
+    var asta = server.initAsta(arena, handle);
+    defer asta.deinit();
 
     const only_kinds = if (request.context.only) |kinds| blk: {
         var set: std.EnumSet(std.meta.Tag(types.CodeAction.Kind)) = .empty;
@@ -271,7 +271,7 @@ pub fn codeActionHandler(server: *Server, arena: std.mem.Allocator, request: typ
 
     var builder: code_actions.Builder = .{
         .arena = arena,
-        .analyser = &analyser,
+        .asta = &asta,
         .handle = handle,
         .offset_encoding = server.offset_encoding,
         .only_kinds = only_kinds,

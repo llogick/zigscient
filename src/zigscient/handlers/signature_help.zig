@@ -4,7 +4,7 @@ const std = @import("std");
 const Ast = std.zig.Ast;
 const Token = std.zig.Token;
 
-const Analyser = @import("../analysis.zig");
+const Asta = @import("../Asta.zig");
 const DocumentStore = @import("../DocumentStore.zig");
 const types = @import("lsp").types;
 const ast = @import("../ast.zig");
@@ -13,16 +13,16 @@ const offsets = @import("../offsets.zig");
 const data = @import("version_data");
 
 fn fnProtoToSignatureInfo(
-    analyser: *Analyser,
+    asta: *Asta,
     arena: std.mem.Allocator,
     commas: u32,
     skip_self_param: bool,
-    func_type: Analyser.Type,
+    func_type: Asta.Type,
     markup_kind: types.MarkupKind,
 ) error{OutOfMemory}!types.SignatureHelp.Signature {
     const info = func_type.data.function;
 
-    const label = try analyser.stringifyFunction(.{
+    const label = try asta.stringifyFunction(.{
         .info = info,
         .include_fn_keyword = true,
         .include_name = true,
@@ -36,13 +36,13 @@ fn fnProtoToSignatureInfo(
     });
 
     const arg_idx = if (skip_self_param) blk: {
-        const has_self_param = try analyser.hasSelfParam(func_type);
+        const has_self_param = try asta.hasSelfParam(func_type);
         break :blk commas + @intFromBool(has_self_param);
     } else commas;
 
     var params: std.ArrayList(types.SignatureHelp.Signature.Parameter) = .empty;
     for (info.parameters) |param| {
-        const param_label = try analyser.stringifyParameter(.{
+        const param_label = try asta.stringifyParameter(.{
             .info = param,
             .include_modifier = true,
             .include_name = true,
@@ -69,14 +69,14 @@ fn fnProtoToSignatureInfo(
 }
 
 pub fn getSignatureInfo(
-    analyser: *Analyser,
+    asta: *Asta,
     arena: std.mem.Allocator,
     handle: *DocumentStore.Handle,
     absolute_index: usize,
     markup_kind: types.MarkupKind,
-) Analyser.Error!?types.SignatureHelp.Signature {
+) Asta.Error!?types.SignatureHelp.Signature {
     const document_scope = try handle.getDocumentScope();
-    const innermost_block_scope = Analyser.innermostScopeAtIndexWithTag(document_scope, absolute_index, .init(.{
+    const innermost_block_scope = Asta.innermostScopeAtIndexWithTag(document_scope, absolute_index, .init(.{
         .block = true,
         .container = true,
         .function = true,
@@ -207,7 +207,7 @@ pub fn getSignatureInfo(
                         };
                     }
                     return types.SignatureHelp.Signature{
-                        .label = try Analyser.renderBuiltinFunctionSignature(
+                        .label = try Asta.renderBuiltinFunctionSignature(
                             arena,
                             builtin_name,
                             builtin,
@@ -266,19 +266,19 @@ pub fn getSignatureInfo(
                 var ty = switch (tree.tokenTag(expr_first_token)) {
                     .period => blk: { // decl literal
                         loc.start += 1;
-                        const decl = try analyser.getSymbolEnumLiteral(
+                        const decl = try asta.getSymbolEnumLiteral(
                             handle,
                             loc.start,
                             offsets.locToSlice(tree.source, loc),
                         ) orelse continue;
-                        break :blk try decl.resolveType(analyser) orelse continue;
+                        break :blk try decl.resolveType(asta) orelse continue;
                     },
-                    else => try analyser.getFieldAccessType(handle, loc.start, loc) orelse continue,
+                    else => try asta.getFieldAccessType(handle, loc.start, loc) orelse continue,
                 };
 
-                if (try analyser.resolveFuncProtoOfCallable(ty)) |func_type| {
+                if (try asta.resolveFuncProtoOfCallable(ty)) |func_type| {
                     return try fnProtoToSignatureInfo(
-                        analyser,
+                        asta,
                         arena,
                         paren_commas,
                         false,
@@ -294,14 +294,14 @@ pub fn getSignatureInfo(
                 const name = offsets.locToSlice(handle.tree.source, name_loc);
 
                 const skip_self_param = !ty.is_type_val;
-                ty = try analyser.resolveFieldAccess(ty, name) orelse {
+                ty = try asta.resolveFieldAccess(ty, name) orelse {
                     try symbol_stack.append(arena, .l_paren);
                     continue;
                 };
 
-                if (try analyser.resolveFuncProtoOfCallable(ty)) |func_type| {
+                if (try asta.resolveFuncProtoOfCallable(ty)) |func_type| {
                     return try fnProtoToSignatureInfo(
-                        analyser,
+                        asta,
                         arena,
                         paren_commas,
                         skip_self_param,

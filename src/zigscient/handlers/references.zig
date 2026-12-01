@@ -5,7 +5,7 @@ const Ast = std.zig.Ast;
 
 const Server = @import("../Server.zig");
 const DocumentStore = @import("../DocumentStore.zig");
-const Analyser = @import("../analysis.zig");
+const Asta = @import("../Asta.zig");
 const lsp = @import("lsp");
 const types = lsp.types;
 const offsets = @import("../offsets.zig");
@@ -14,7 +14,7 @@ const tracy = @import("tracy");
 
 fn labelReferences(
     allocator: std.mem.Allocator,
-    decl: Analyser.DeclWithHandle,
+    decl: Asta.DeclWithHandle,
     encoding: offsets.Encoding,
     include_decl: bool,
 ) error{OutOfMemory}!std.ArrayList(types.Location) {
@@ -64,12 +64,12 @@ const Builder = struct {
     allocator: std.mem.Allocator,
     locations: std.ArrayList(types.Location) = .empty,
     /// this is the declaration we are searching for
-    decl_handle: Analyser.DeclWithHandle,
+    decl_handle: Asta.DeclWithHandle,
     /// the decl is local to a function, block, etc
     local_only_decl: bool,
     /// Whether the `decl_handle` has been added
     did_add_decl_handle: bool = false,
-    analyser: *Analyser,
+    asta: *Asta,
     encoding: offsets.Encoding,
 
     const Context = struct {
@@ -94,7 +94,7 @@ const Builder = struct {
         });
     }
 
-    fn collectReferences(self: *Builder, handle: *DocumentStore.Handle, node: Ast.Node.Index) Analyser.Error!void {
+    fn collectReferences(self: *Builder, handle: *DocumentStore.Handle, node: Ast.Node.Index) Asta.Error!void {
         const context = Context{
             .builder = self,
             .handle = handle,
@@ -105,7 +105,7 @@ const Builder = struct {
         while (try walker.nextIgnoreClose(self.allocator, &handle.tree)) |child| try referenceNode(&context, &handle.tree, child);
     }
 
-    fn referenceNode(self: *const Context, tree: *const Ast, node: Ast.Node.Index) Analyser.Error!void {
+    fn referenceNode(self: *const Context, tree: *const Ast, node: Ast.Node.Index) Asta.Error!void {
         const builder = self.builder;
         const handle = self.handle;
         const decl_name = offsets.identifierTokenToNameSlice(
@@ -136,7 +136,7 @@ const Builder = struct {
 
                 if (!std.mem.eql(u8, name, decl_name)) return;
 
-                const child = try builder.analyser.lookupSymbolGlobal(
+                const child = try builder.asta.lookupSymbolGlobal(
                     handle,
                     name,
                     tree.tokenStart(name_token),
@@ -152,10 +152,10 @@ const Builder = struct {
                 const name = offsets.identifierTokenToNameSlice(tree, field_token);
                 if (!std.mem.eql(u8, name, decl_name)) return;
 
-                const lhs = try builder.analyser.resolveTypeOfNode(.of(lhs_node, handle)) orelse return;
-                const deref_lhs = try builder.analyser.resolveDerefType(lhs) orelse lhs;
+                const lhs = try builder.asta.resolveTypeOfNode(.of(lhs_node, handle)) orelse return;
+                const deref_lhs = try builder.asta.resolveDerefType(lhs) orelse lhs;
 
-                const child = try deref_lhs.lookupSymbol(builder.analyser, name) orelse return;
+                const child = try deref_lhs.lookupSymbol(builder.asta, name) orelse return;
 
                 if (builder.decl_handle.eql(child)) {
                     try builder.add(handle, field_token);
@@ -197,7 +197,7 @@ const Builder = struct {
                         else => unreachable,
                     };
 
-                    const lookup = try builder.analyser.lookupSymbolFieldInit(
+                    const lookup = try builder.asta.lookupSymbolFieldInit(
                         handle,
                         name,
                         nodes[0],
@@ -217,7 +217,7 @@ const Builder = struct {
                 const name_token = tree.nodeMainToken(node);
                 const name = offsets.identifierTokenToNameSlice(&handle.tree, name_token);
                 if (!std.mem.eql(u8, name, decl_name)) return;
-                const lookup = try builder.analyser.getSymbolEnumLiteral(handle, tree.tokenStart(name_token), name) orelse return;
+                const lookup = try builder.asta.getSymbolEnumLiteral(handle, tree.tokenStart(name_token), name) orelse return;
 
                 if (builder.decl_handle.eql(lookup)) {
                     try builder.add(handle, name_token);
@@ -230,13 +230,13 @@ const Builder = struct {
 
 fn gatherReferences(
     allocator: std.mem.Allocator,
-    analyser: *Analyser,
+    asta: *Asta,
     curr_handle: *DocumentStore.Handle,
     skip_std_references: bool,
     include_decl: bool,
     builder: anytype,
     handle_behavior: enum { get, get_or_load },
-) Analyser.Error!void {
+) Asta.Error!void {
     var dependencies: std.StringArrayHashMapUnmanaged(void) = .empty;
     defer {
         for (dependencies.keys()) |uri| {
@@ -245,7 +245,7 @@ fn gatherReferences(
         dependencies.deinit(allocator);
     }
 
-    for (analyser.store.handles.values()) |handle| {
+    for (asta.store.handles.values()) |handle| {
         if (skip_std_references and std.mem.indexOf(u8, handle.uri, "std") != null) {
             if (!include_decl or !std.mem.eql(u8, handle.uri, curr_handle.uri))
                 continue;
@@ -253,7 +253,7 @@ fn gatherReferences(
 
         var handle_dependencies: std.ArrayList([]const u8) = .empty;
         defer handle_dependencies.deinit(allocator);
-        try analyser.store.collectDependencies(allocator, handle, &handle_dependencies);
+        try asta.store.collectDependencies(allocator, handle, &handle_dependencies);
 
         try dependencies.ensureUnusedCapacity(allocator, handle_dependencies.items.len);
         for (handle_dependencies.items) |uri| {
@@ -267,8 +267,8 @@ fn gatherReferences(
     for (dependencies.keys()) |uri| {
         if (std.mem.eql(u8, uri, curr_handle.uri)) continue;
         const handle = switch (handle_behavior) {
-            .get => analyser.store.getHandle(uri),
-            .get_or_load => try analyser.store.getOrLoadHandle(uri),
+            .get => asta.store.getHandle(uri),
+            .get_or_load => try asta.store.getOrLoadHandle(uri),
         } orelse continue;
 
         try builder.collectReferences(handle, .root);
@@ -277,16 +277,16 @@ fn gatherReferences(
 
 fn symbolReferences(
     allocator: std.mem.Allocator,
-    analyser: *Analyser,
+    asta: *Asta,
     request: GeneralReferencesRequest,
-    decl_handle: Analyser.DeclWithHandle,
+    decl_handle: Asta.DeclWithHandle,
     encoding: offsets.Encoding,
     /// add `decl_handle` as a references
     include_decl: bool,
     /// exclude references from the std library
     skip_std_references: bool,
     curr_handle: *DocumentStore.Handle,
-) Analyser.Error!std.ArrayList(types.Location) {
+) Asta.Error!std.ArrayList(types.Location) {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
@@ -294,7 +294,7 @@ fn symbolReferences(
 
     const doc_scope = try decl_handle.handle.getDocumentScope();
     const source_index = decl_handle.handle.tree.tokenStart(decl_handle.nameToken());
-    const scope_index = Analyser.innermostScopeAtIndexWithTag(doc_scope, source_index, .init(.{
+    const scope_index = Asta.innermostScopeAtIndexWithTag(doc_scope, source_index, .init(.{
         .block = true,
         .container = true,
         .function = false,
@@ -326,7 +326,7 @@ fn symbolReferences(
 
     var builder: Builder = .{
         .allocator = allocator,
-        .analyser = analyser,
+        .asta = asta,
         .decl_handle = decl_handle,
         .local_only_decl = local_node != null,
         .encoding = encoding,
@@ -341,7 +341,7 @@ fn symbolReferences(
     if (workspace) {
         try gatherReferences(
             allocator,
-            analyser,
+            asta,
             curr_handle,
             skip_std_references,
             include_decl,
@@ -355,7 +355,7 @@ fn symbolReferences(
 
 fn controlFlowReferences(
     allocator: std.mem.Allocator,
-    token_handle: Analyser.TokenWithHandle,
+    token_handle: Asta.TokenWithHandle,
     encoding: offsets.Encoding,
     include_decl: bool,
 ) error{OutOfMemory}!std.ArrayList(types.Location) {
@@ -513,8 +513,8 @@ const CallBuilder = struct {
     allocator: std.mem.Allocator,
     callsites: std.ArrayList(Callsite) = .empty,
     /// this is the declaration we are searching for
-    decl_handle: Analyser.DeclWithHandle,
-    analyser: *Analyser,
+    decl_handle: Asta.DeclWithHandle,
+    asta: *Asta,
 
     const Context = struct {
         builder: *CallBuilder,
@@ -532,7 +532,7 @@ const CallBuilder = struct {
         });
     }
 
-    fn collectReferences(self: *CallBuilder, handle: *DocumentStore.Handle, node: Ast.Node.Index) Analyser.Error!void {
+    fn collectReferences(self: *CallBuilder, handle: *DocumentStore.Handle, node: Ast.Node.Index) Asta.Error!void {
         const context = Context{
             .builder = self,
             .handle = handle,
@@ -542,7 +542,7 @@ const CallBuilder = struct {
         while (try walker.nextIgnoreClose(self.allocator, &handle.tree)) |child| try referenceNode(&context, &handle.tree, child);
     }
 
-    fn referenceNode(self: *const Context, tree: *const Ast, node: Ast.Node.Index) Analyser.Error!void {
+    fn referenceNode(self: *const Context, tree: *const Ast, node: Ast.Node.Index) Asta.Error!void {
         const builder = self.builder;
         const handle = self.handle;
 
@@ -561,7 +561,7 @@ const CallBuilder = struct {
                     .identifier => {
                         const identifier_token = ast.identifierTokenFromIdentifierNode(tree, called_node) orelse return;
 
-                        const child = (try builder.analyser.lookupSymbolGlobal(
+                        const child = (try builder.asta.lookupSymbolGlobal(
                             handle,
                             offsets.identifierTokenToNameSlice(tree, identifier_token),
                             tree.tokenStart(identifier_token),
@@ -573,11 +573,11 @@ const CallBuilder = struct {
                     },
                     .field_access => {
                         const lhs_node, const field_name = tree.nodeData(called_node).node_and_token;
-                        const lhs = (try builder.analyser.resolveTypeOfNode(.of(lhs_node, handle))) orelse return;
-                        const deref_lhs = try builder.analyser.resolveDerefType(lhs) orelse lhs;
+                        const lhs = (try builder.asta.resolveTypeOfNode(.of(lhs_node, handle))) orelse return;
+                        const deref_lhs = try builder.asta.resolveDerefType(lhs) orelse lhs;
 
                         const symbol = offsets.tokenToSlice(tree, field_name);
-                        const child = (try deref_lhs.lookupSymbol(builder.analyser, symbol)) orelse return;
+                        const child = (try deref_lhs.lookupSymbol(builder.asta, symbol)) orelse return;
 
                         if (builder.decl_handle.eql(child)) {
                             try builder.add(handle, node);
@@ -593,13 +593,13 @@ const CallBuilder = struct {
 
 pub fn callsiteReferences(
     allocator: std.mem.Allocator,
-    analyser: *Analyser,
-    decl_handle: Analyser.DeclWithHandle,
+    asta: *Asta,
+    decl_handle: Asta.DeclWithHandle,
     /// exclude references from the std library
     skip_std_references: bool,
     /// search other files for references
     workspace: bool,
-) Analyser.Error!std.ArrayList(Callsite) {
+) Asta.Error!std.ArrayList(Callsite) {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
@@ -607,7 +607,7 @@ pub fn callsiteReferences(
 
     var builder = CallBuilder{
         .allocator = allocator,
-        .analyser = analyser,
+        .asta = asta,
         .decl_handle = decl_handle,
     };
     errdefer builder.deinit();
@@ -618,7 +618,7 @@ pub fn callsiteReferences(
 
     if (!workspace) return builder.callsites;
 
-    try gatherReferences(allocator, analyser, curr_handle, skip_std_references, false, &builder, .get_or_load);
+    try gatherReferences(allocator, asta, curr_handle, skip_std_references, false, &builder, .get_or_load);
 
     return builder.callsites;
 }
@@ -659,10 +659,10 @@ pub fn referencesHandler(server: *Server, arena: std.mem.Allocator, request: Gen
     if (handle.tree.mode == .zon) return null;
 
     const source_index = offsets.positionToIndex(handle.tree.source, request.position(), server.offset_encoding);
-    const pos_context = try Analyser.getPositionContext(server.allocator, &handle.tree, source_index, true);
+    const pos_context = try Asta.getPositionContext(server.allocator, &handle.tree, source_index, true);
 
-    var analyser = server.initAnalyser(arena, handle);
-    defer analyser.deinit();
+    var asta = server.initAsta(arena, handle);
+    defer asta.deinit();
 
     const include_decl = switch (request) {
         .references => |ref| ref.context.includeDeclaration,
@@ -684,18 +684,18 @@ pub fn referencesHandler(server: *Server, arena: std.mem.Allocator, request: Gen
         const name = offsets.locToSlice(handle.tree.source, name_loc);
 
         const decl = switch (pos_context) {
-            .var_access, .test_doctest_name => try analyser.lookupSymbolGlobal(handle, name, source_index),
+            .var_access, .test_doctest_name => try asta.lookupSymbolGlobal(handle, name, source_index),
             .field_access => |loc| z: {
                 const held_loc = offsets.locMerge(loc, name_loc);
-                const a = try analyser.getSymbolFieldAccesses(arena, handle, source_index, held_loc, name);
+                const a = try asta.getSymbolFieldAccesses(arena, handle, source_index, held_loc, name);
                 if (a) |b| {
                     if (b.len != 0) break :z b[0];
                 }
 
                 break :z null;
             },
-            .label_access, .label_decl => try Analyser.lookupLabel(handle, name, source_index),
-            .enum_literal => try analyser.getSymbolEnumLiteral(handle, source_index, name),
+            .label_access, .label_decl => try Asta.lookupLabel(handle, name, source_index),
+            .enum_literal => try asta.getSymbolEnumLiteral(handle, source_index, name),
             .keyword => null,
             else => null,
         } orelse return null;
@@ -704,7 +704,7 @@ pub fn referencesHandler(server: *Server, arena: std.mem.Allocator, request: Gen
             .label => try labelReferences(arena, decl, server.offset_encoding, include_decl),
             else => try symbolReferences(
                 arena,
-                &analyser,
+                &asta,
                 request,
                 decl,
                 server.offset_encoding,
