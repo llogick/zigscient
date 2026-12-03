@@ -117,46 +117,6 @@ pub fn collectBuildConfigPackageUris(
     return true;
 }
 
-/// Usage example:
-/// ```zig
-/// const include_paths: std.ArrayList([]u8) = .empty;
-/// defer {
-///     for (include_paths) |path| allocator.free(path);
-///     include_paths.deinit(allocator);
-/// }
-/// const success = try build_file.collectBuildConfigIncludePaths(allocator, &include_paths);
-/// ```
-pub fn collectBuildConfigIncludePaths(
-    self: *BldDoc,
-    io: std.Io,
-    allocator: std.mem.Allocator,
-    include_paths: *std.ArrayList([]const u8),
-) error{OutOfMemory}!bool {
-    const tracy_zone = tracy.trace(@src());
-    defer tracy_zone.end();
-
-    const build_config = self.tryLockConfig(io) orelse return false;
-    defer self.unlockConfig(io);
-
-    try include_paths.ensureUnusedCapacity(allocator, build_config.include_dirs.len);
-    for (build_config.include_dirs) |include_path| {
-        const absolute_path = if (std.fs.path.isAbsolute(include_path))
-            try allocator.dupe(u8, include_path)
-        else blk: {
-            const build_file_dir = std.fs.path.dirname(self.uri).?;
-            const build_file_path = uri_util.toFsPath(allocator, build_file_dir) catch |err| switch (err) {
-                error.OutOfMemory => return error.OutOfMemory,
-                else => continue,
-            };
-            defer allocator.free(build_file_path);
-            break :blk try std.fs.path.join(allocator, &.{ build_file_path, include_path });
-        };
-
-        include_paths.appendAssumeCapacity(absolute_path);
-    }
-    return true;
-}
-
 pub fn triggerTailorRun(self: *BldDoc, ds: *DocumentStore) std.Io.Cancelable!void {
     self.runTailor(ds) catch |err| switch (err) {
         error.Canceled => |e| return e,

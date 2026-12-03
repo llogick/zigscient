@@ -216,7 +216,6 @@ pub fn generateDiagnostics(server: *Server, handle: *DocumentStore.Handle) void 
                 defer error_bundle.deinit(param_server.document_store.allocator);
 
                 param_server.diagnostics_collection.clearDiagnosticsTagForHandle(.parse, param_handle.uri);
-                param_server.diagnostics_collection.clearDiagnosticsTagForHandle(.cimport, param_handle.uri);
 
                 build.state.?.diag_rev_id += 1;
 

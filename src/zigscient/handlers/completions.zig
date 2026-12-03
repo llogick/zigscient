@@ -151,21 +151,6 @@ fn typeToCompletion(builder: *Builder, ty: Asta.Type) Asta.Error!void {
 fn declToCompletion(builder: *Builder, decl_handle: Asta.DeclWithHandle) Asta.Error!void {
     const name = decl_handle.handle.tree.tokenSlice(decl_handle.nameToken());
 
-    const is_cimport = std.mem.eql(u8, std.fs.path.basename(decl_handle.handle.uri), "cimport.zig");
-    if (is_cimport) {
-        if (std.mem.startsWith(u8, name, "_")) return;
-        // TODO figuring out which declarations should be excluded could be made more complete and accurate
-        // by translating an empty file to acquire all exclusions
-        const exclusions: std.StaticStringMap(void) = .initComptime(.{
-            .{ "linux", {} },
-            .{ "unix", {} },
-            .{ "WIN32", {} },
-            .{ "WINNT", {} },
-            .{ "WIN64", {} },
-        });
-        if (exclusions.has(name)) return;
-    }
-
     var doc_comments_buffer: [2][]const u8 = undefined;
     var doc_comments: std.ArrayList([]const u8) = .initBuffer(&doc_comments_buffer);
     if (try decl_handle.docComments(builder.arena)) |docs| {
@@ -852,7 +837,6 @@ fn completeError(builder: *Builder, token_index: std.zig.Ast.TokenIndex) Asta.Er
 
 /// Asserts that `pos_context` is one of the following:
 ///  - `.import_string_literal`
-///  - `.cinclude_string_literal`
 ///  - `.embedfile_string_literal`
 ///  - `.string_literal`
 fn completeFileSystemStringLiteral(builder: *Builder, pos_context: Asta.PositionContext) Asta.Error!void {

@@ -34,8 +34,6 @@ pub const Tag = enum(u32) {
     /// - ast-check
     /// - warn_style
     parse,
-    /// errors from `@cImport`
-    cimport,
     /// errors from compilation.update()
     /// - Build On Save
     /// - Build Runner

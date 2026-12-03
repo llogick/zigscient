@@ -1155,17 +1155,8 @@ fn createAndStoreDocument(
     return gop.value_ptr.*;
 }
 
-pub const CImportHandle = struct {
-    /// the `@cImport` node
-    node: Ast.Node.Index,
-    /// hash of c source file
-    hash: Hash,
-    /// c source file
-    source: []const u8,
-};
-
 /// collects every file uri the given handle depends on
-/// includes imports, cimports & packages
+/// includes imports and packages
 /// **Thread safe** takes a shared lock
 pub fn collectDependencies(
     store: *DocumentStore,
@@ -1188,137 +1179,6 @@ pub fn collectDependencies(
         const build_file = store.getBuildFile(build_file_uri) orelse break :no_build_file;
         _ = try build_file.collectBuildConfigPackageUris(store.io, allocator, dependencies);
     }
-}
-
-/// returns `true` if all include paths could be collected
-/// may return `false` because include paths from a build.zig may not have been resolved already
-/// **Thread safe** takes a shared lock
-pub fn collectIncludeDirs(
-    store: *DocumentStore,
-    allocator: std.mem.Allocator,
-    handle: *Handle,
-    include_dirs: *std.ArrayList([]const u8),
-) error{ Canceled, OutOfMemory }!bool {
-    comptime std.debug.assert(supports_build_system);
-
-    var arena_allocator: std.heap.ArenaAllocator = .init(allocator);
-    defer arena_allocator.deinit();
-
-    const target_info: std.Target = .{
-        .cpu = .{
-            .arch = builtin.cpu.arch,
-            .model = undefined,
-            .features = undefined,
-        },
-        .os = builtin.target.os,
-        .abi = .none,
-        .ofmt = comptime std.Target.ObjectFormat.default(builtin.os.tag, builtin.cpu.arch),
-        .dynamic_linker = std.Target.DynamicLinker.none,
-    };
-    const arena_allocator_allocator = arena_allocator.allocator();
-    const native_paths: std.zig.system.NativePaths = try .detect(arena_allocator_allocator, store.io, &target_info, @constCast(store.config.environ_map));
-
-    try include_dirs.ensureUnusedCapacity(allocator, native_paths.include_dirs.items.len);
-    for (native_paths.include_dirs.items) |native_include_dir| {
-        include_dirs.appendAssumeCapacity(try allocator.dupe(u8, native_include_dir));
-    }
-
-    const collected_all = switch (try handle.getAssociatedBuildFileUri2(store)) {
-        .none => true,
-        .unresolved => false,
-        .resolved => |build_file| try build_file.collectBuildConfigIncludePaths(store.io, allocator, include_dirs),
-    };
-
-    return collected_all;
-}
-
-/// returns `true` if all c macro definitions could be collected
-/// may return `false` because macros from a build.zig may not have been resolved already
-/// **Thread safe** takes a shared lock
-pub fn collectCMacros(
-    store: *DocumentStore,
-    allocator: std.mem.Allocator,
-    handle: *Handle,
-    c_macros: *std.ArrayList([]const u8),
-) error{ Canceled, OutOfMemory }!bool {
-    comptime std.debug.assert(supports_build_system);
-
-    const collected_all = switch (try handle.getAssociatedBuildFileUri2(store)) {
-        .none => true,
-        .unresolved => false,
-        .resolved => |build_file| blk: {
-            const build_config = build_file.tryLockConfig(store.io) orelse break :blk false;
-            defer build_file.unlockConfig(store.io);
-
-            try c_macros.ensureUnusedCapacity(allocator, build_config.c_macros.len);
-            for (build_config.c_macros) |c_macro| {
-                c_macros.appendAssumeCapacity(try allocator.dupe(u8, c_macro));
-            }
-            break :blk true;
-        },
-    };
-
-    return collected_all;
-}
-
-fn publishCimportDiagnostics(self: *DocumentStore, handle: *Handle) (std.mem.Allocator.Error || std.Io.File.Writer.Error)!void {
-    var wip: std.zig.ErrorBundle.Wip = undefined;
-    try wip.init(self.allocator);
-    defer wip.deinit();
-
-    const src_path = try wip.addString("");
-
-    for (handle.cimports.items(.hash), handle.cimports.items(.node)) |hash, node| {
-        const result = blk: {
-            try self.mutex.lock(self.io);
-            defer self.mutex.unlock(self.io);
-            break :blk self.cimports.get(hash) orelse continue;
-        };
-        const error_bundle: std.zig.ErrorBundle = switch (result) {
-            .success => continue,
-            .failure => |bundle| bundle,
-        };
-
-        if (error_bundle.errorMessageCount() == 0) continue;
-
-        const loc = offsets.nodeToLoc(&handle.tree, node);
-        const source_loc = std.zig.findLineColumn(handle.tree.source, loc.start);
-
-        // assert that the `@intCast` below is safe
-        comptime std.debug.assert(std.zig.max_src_size <= std.math.maxInt(u32));
-
-        const src_loc = try wip.addSourceLocation(.{
-            .src_path = src_path,
-            .line = @intCast(source_loc.line),
-            .column = @intCast(source_loc.column),
-            .span_start = @intCast(loc.start),
-            .span_main = @intCast(loc.start),
-            .span_end = @intCast(loc.end),
-            .source_line = try wip.addString(source_loc.source_line),
-        });
-
-        for (error_bundle.getMessages()) |err_msg_index| {
-            const err_msg = error_bundle.getErrorMessage(err_msg_index);
-            const msg = error_bundle.nullTerminatedString(err_msg.msg);
-
-            try wip.addRootErrorMessage(.{
-                .msg = try wip.addString(msg),
-                .src_loc = src_loc,
-            });
-        }
-    }
-
-    {
-        var error_bundle = try wip.toOwnedBundle("");
-        errdefer error_bundle.deinit(self.allocator);
-
-        try self.diagnostics_collection.pushSingleDocumentDiagnostics(
-            .cimport,
-            handle.uri,
-            .{ .error_bundle = error_bundle },
-        );
-    }
-    try self.diagnostics_collection.publishDiagnostics();
 }
 
 /// takes the string inside a @import() node (without the quotation marks)

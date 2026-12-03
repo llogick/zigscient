@@ -37,9 +37,6 @@ const excluded_builtins_set: std.StaticStringMap(void) = blk: {
         .{"bitReverse"},
         .{"offsetOf"},
         // .{"call"},
-        .{"cDefine"},
-        .{"cImport"},
-        .{"cInclude"},
         .{"clz"},
         // .{"cmpxchgStrong"},
         // .{"cmpxchgWeak"},
@@ -47,7 +44,7 @@ const excluded_builtins_set: std.StaticStringMap(void) = blk: {
         .{"compileLog"}, // variadic
         .{"constCast"},
         .{"ctz"},
-        .{"cUndef"},
+
         // .{"cVaArg"},
         // .{"cVaCopy"},
         // .{"cVaEnd"},
