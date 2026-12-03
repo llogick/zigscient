@@ -12,7 +12,7 @@ const Air = Compilation.Air;
 
 const lsp = @import("ls-kit").lsp;
 
-const Asta = @import("Asta.zig");
+const DocumentScope = @import("DocumentScope.zig");
 const ZigDoc = @import("ZigDoc.zig");
 const DocumentStore = @import("DocumentStore.zig");
 const tree_util = @import("offsets.zig");
@@ -34,7 +34,7 @@ active: Zcu.Active,
 pub fn init(ds: *DocumentStore, zdoc: *ZigDoc, node: Ast.Node.Index) ErrSet!?Aira {
     if (ds.config.disable_aira) return null;
     const doc_scope = try zdoc.getDocumentScope();
-    const fn_scope = Asta.innermostScopeAtIndexWithTag(
+    const fn_scope = DocumentScope.innermostScopeAtIndexWithTag(
         doc_scope,
         zdoc.tree.tokens.items(.start)[zdoc.tree.firstToken(node)],
         .initOne(.function),

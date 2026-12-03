@@ -789,7 +789,7 @@ fn completeError(builder: *Builder, token_index: std.zig.Ast.TokenIndex) Asta.Er
 
     if (token_tags[token_index - 1] == .keyword_return) {
         const doc_scope = try handle.getDocumentScope();
-        const fn_scope = Asta.innermostScopeAtIndexWithTag(doc_scope, token_starts[token_index], .initOne(.function)).unwrap() orelse return null;
+        const fn_scope = DocumentScope.innermostScopeAtIndexWithTag(doc_scope, token_starts[token_index], .initOne(.function)).unwrap() orelse return null;
         const fn_node = doc_scope.getScopeAstNode(fn_scope).?;
         const fn_type = try builder.asta.resolveTypeOfNode(.of(fn_node, handle)) orelse return null;
         const ret_type = try builder.asta.resolveReturnType(fn_type) orelse return null;

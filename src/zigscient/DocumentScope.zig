@@ -1392,3 +1392,67 @@ pub fn getScopeChildScopesConst(
         return @ptrCast(doc_scope.extra.items[other.start..other.end]);
     }
 }
+
+pub const EnclosingScopeIterator = struct {
+    document_scope: *const DocumentScope,
+    current_scope: Scope.OptionalIndex,
+    source_index: usize,
+
+    pub fn next(self: *EnclosingScopeIterator) Scope.OptionalIndex {
+        const current_scope = self.current_scope.unwrap() orelse return .none;
+        const scopes = self.document_scope.getScopeChildScopesConst(current_scope);
+        const scope_locs = self.document_scope.scopes.items(.loc);
+        const result = self.current_scope;
+
+        const Context = struct {
+            scope_locs: []const DocumentScope.Scope.SmallLoc,
+            source_index: usize,
+
+            fn compare(ctx: @This(), scope_index: Scope.Index) std.math.Order {
+                const child_scope = ctx.scope_locs[@backingInt(scope_index)];
+                if (ctx.source_index < child_scope.start) return .lt;
+                if (child_scope.end < ctx.source_index) return .gt;
+                return .eq;
+            }
+        };
+
+        self.current_scope = if (std.sort.binarySearch(
+            Scope.Index,
+            scopes,
+            Context{ .scope_locs = scope_locs, .source_index = self.source_index },
+            Context.compare,
+        )) |scope_index| scopes[scope_index].toOptional() else .none;
+
+        return result;
+    }
+};
+
+pub fn iterateEnclosingScopes(document_scope: *const DocumentScope, source_index: usize) EnclosingScopeIterator {
+    return .{
+        .document_scope = document_scope,
+        .current_scope = .root,
+        .source_index = source_index,
+    };
+}
+
+pub fn innermostScopeAtIndex(
+    document_scope: DocumentScope,
+    source_index: usize,
+) Scope.Index {
+    return innermostScopeAtIndexWithTag(document_scope, source_index, .full).unwrap().?;
+}
+
+pub fn innermostScopeAtIndexWithTag(
+    document_scope: DocumentScope,
+    source_index: usize,
+    tag_filter: std.EnumSet(Scope.Tag),
+) Scope.OptionalIndex {
+    var scope_iterator = iterateEnclosingScopes(&document_scope, source_index);
+    var scope_index: Scope.OptionalIndex = .none;
+    while (scope_iterator.next().unwrap()) |inner_scope| {
+        const scope_tag = document_scope.getScopeTag(inner_scope);
+        if (!tag_filter.contains(scope_tag)) continue;
+        scope_index = inner_scope.toOptional();
+    }
+    return scope_index;
+}

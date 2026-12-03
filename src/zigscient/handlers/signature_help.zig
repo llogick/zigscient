@@ -6,6 +6,7 @@ const Token = std.zig.Token;
 
 const Asta = @import("../Asta.zig");
 const DocumentStore = @import("../DocumentStore.zig");
+const DocumentScope = @import("../DocumentScope.zig");
 const types = @import("lsp").types;
 const ast = @import("../ast.zig");
 const offsets = @import("../offsets.zig");
@@ -76,7 +77,7 @@ pub fn getSignatureInfo(
     markup_kind: types.MarkupKind,
 ) Asta.Error!?types.SignatureHelp.Signature {
     const document_scope = try handle.getDocumentScope();
-    const innermost_block_scope = Asta.innermostScopeAtIndexWithTag(document_scope, absolute_index, .init(.{
+    const innermost_block_scope = DocumentScope.innermostScopeAtIndexWithTag(document_scope, absolute_index, .init(.{
         .block = true,
         .container = true,
         .function = true,

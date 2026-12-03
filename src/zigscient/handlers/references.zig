@@ -5,6 +5,7 @@ const Ast = std.zig.Ast;
 
 const Server = @import("../Server.zig");
 const DocumentStore = @import("../DocumentStore.zig");
+const DocumentScope = @import("../DocumentScope.zig");
 const Asta = @import("../Asta.zig");
 const lsp = @import("lsp");
 const types = lsp.types;
@@ -294,7 +295,7 @@ fn symbolReferences(
 
     const doc_scope = try decl_handle.handle.getDocumentScope();
     const source_index = decl_handle.handle.tree.tokenStart(decl_handle.nameToken());
-    const scope_index = Asta.innermostScopeAtIndexWithTag(doc_scope, source_index, .init(.{
+    const scope_index = DocumentScope.innermostScopeAtIndexWithTag(doc_scope, source_index, .init(.{
         .block = true,
         .container = true,
         .function = false,
