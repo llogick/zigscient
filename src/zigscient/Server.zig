@@ -21,8 +21,7 @@ const tracy = @import("tracy");
 const InternPool = ls_kit.asta.InternPool;
 const DiagnosticsCollection = ls_kit.DiagnosticsCollection;
 const request_ids = @import("request_ids.zig");
-const handlers = @import("handlers.zig");
-const documents = @import("documents.zig");
+const registry = @import("registry.zig");
 const lifecycle = @import("lifecycle.zig");
 const jsonrpc = @import("transport.zig");
 
@@ -280,88 +279,20 @@ pub fn createDocumentStoreConfig(config_manager: *const settings_handler.Manager
     };
 }
 
-const SupportedRequests = union(enum) {
-    initialize: types.InitializeParams,
-    shutdown,
-    @"textDocument/willSaveWaitUntil": types.TextDocument.WillSaveParams,
-    @"textDocument/semanticTokens/full": types.semantic_tokens.Params,
-    @"textDocument/semanticTokens/range": types.semantic_tokens.Params.Range,
-    @"textDocument/inlayHint": types.InlayHint.Params,
-    @"textDocument/completion": types.completion.Params,
-    @"textDocument/signatureHelp": types.SignatureHelp.Params,
-    @"textDocument/definition": types.Definition.Params,
-    @"textDocument/typeDefinition": types.type_definition.Params,
-    @"textDocument/implementation": types.implementation.Params,
-    @"textDocument/declaration": types.declaration.Params,
-    @"textDocument/hover": types.Hover.Params,
-    @"textDocument/documentSymbol": types.DocumentSymbol.Params,
-    @"textDocument/formatting": types.document_formatting.Params,
-    @"textDocument/rename": types.rename.Params,
-    @"textDocument/prepareRename": types.prepare_rename.Params,
-    @"textDocument/references": types.reference.Params,
-    @"textDocument/documentHighlight": types.DocumentHighlight.Params,
-    @"textDocument/codeAction": types.CodeAction.Params,
-    @"textDocument/foldingRange": types.FoldingRange.Params,
-    @"textDocument/selectionRange": types.SelectionRange.Params,
-    other: lsp.MethodWithParams,
-};
-
-const SupportedNotifications = union(enum) {
-    initialized: types.InitializedParams,
-    exit,
-    @"textDocument/didOpen": types.TextDocument.DidOpenParams,
-    @"textDocument/didChange": types.TextDocument.DidChangeParams,
-    @"textDocument/didSave": types.TextDocument.DidSaveParams,
-    @"textDocument/didClose": types.TextDocument.DidCloseParams,
-    @"workspace/didChangeWatchedFiles": types.workspace.did_change_watched_files.Params,
-    @"workspace/didChangeWorkspaceFolders": types.workspace.folders.DidChangeParams,
-    @"workspace/didChangeConfiguration": types.workspace.configuration.did_change.Params,
-    other: lsp.MethodWithParams,
-};
+const SupportedRequests = registry.Requests;
+const SupportedNotifications = registry.Notifications;
 
 const Message = lsp.Message(SupportedRequests, SupportedNotifications, .{});
 
 fn isBlockingMessage(msg: Message) bool {
     switch (msg) {
         .request => |request| switch (request.params) {
-            .initialize,
-            .shutdown,
-            => return true,
-            .@"textDocument/willSaveWaitUntil",
-            .@"textDocument/semanticTokens/full",
-            .@"textDocument/semanticTokens/range",
-            .@"textDocument/inlayHint",
-            .@"textDocument/completion",
-            .@"textDocument/signatureHelp",
-            .@"textDocument/definition",
-            .@"textDocument/typeDefinition",
-            .@"textDocument/implementation",
-            .@"textDocument/declaration",
-            .@"textDocument/hover",
-            .@"textDocument/documentSymbol",
-            .@"textDocument/formatting",
-            .@"textDocument/rename",
-            .@"textDocument/prepareRename",
-            .@"textDocument/references",
-            .@"textDocument/documentHighlight",
-            .@"textDocument/codeAction",
-            .@"textDocument/foldingRange",
-            .@"textDocument/selectionRange",
-            => return false,
             .other => return false,
+            inline else => |_, method| return comptime registry.request(@tagName(method)).blocking,
         },
         .notification => |notification| switch (notification.params) {
-            .initialized,
-            .exit,
-            .@"textDocument/didOpen",
-            .@"textDocument/didChange",
-            .@"textDocument/didSave",
-            .@"textDocument/didClose",
-            .@"workspace/didChangeWatchedFiles",
-            .@"workspace/didChangeWorkspaceFolders",
-            .@"workspace/didChangeConfiguration",
-            => return true,
             .other => return false,
+            inline else => |_, method| return comptime registry.notification(@tagName(method)).blocking,
         },
         .response => |response| return (response.id != null and response.id.? == .string and
             std.mem.eql(u8, response.id.?.string, request_ids.configuration)),
@@ -490,34 +421,8 @@ pub fn sendRequestSync(server: *Server, arena: std.mem.Allocator, comptime metho
     defer tracy_zone.end();
     tracy_zone.setName(method);
 
-    const Params = std.meta.Tag(SupportedRequests);
-    if (!@hasField(Params, method)) return null;
-
-    return switch (@field(Params, method)) {
-        .initialize => try lifecycle.initializeHandler(server, arena, params),
-        .shutdown => try lifecycle.shutdownHandler(server, arena, params),
-        .@"textDocument/willSaveWaitUntil" => try documents.willSaveWaitUntilHandler(server, arena, params),
-        .@"textDocument/semanticTokens/full" => try handlers.semanticTokensFullHandler(server, arena, params),
-        .@"textDocument/semanticTokens/range" => try handlers.semanticTokensRangeHandler(server, arena, params),
-        .@"textDocument/inlayHint" => try handlers.inlayHintHandler(server, arena, params),
-        .@"textDocument/completion" => try handlers.completionHandler(server, arena, params),
-        .@"textDocument/signatureHelp" => try handlers.signatureHelpHandler(server, arena, params),
-        .@"textDocument/definition" => try handlers.gotoDefinitionHandler(server, arena, params),
-        .@"textDocument/typeDefinition" => try handlers.gotoTypeDefinitionHandler(server, arena, params),
-        .@"textDocument/implementation" => try handlers.gotoImplementationHandler(server, arena, params),
-        .@"textDocument/declaration" => try handlers.gotoDeclarationHandler(server, arena, params),
-        .@"textDocument/hover" => try handlers.hoverHandler(server, arena, params),
-        .@"textDocument/documentSymbol" => try handlers.documentSymbolsHandler(server, arena, params),
-        .@"textDocument/formatting" => try handlers.formattingHandler(server, arena, params),
-        .@"textDocument/rename" => try handlers.renameHandler(server, arena, params),
-        .@"textDocument/prepareRename" => handlers.prepareRenameHandler(server, params),
-        .@"textDocument/references" => try handlers.referencesHandler(server, arena, params),
-        .@"textDocument/documentHighlight" => try handlers.documentHighlightHandler(server, arena, params),
-        .@"textDocument/codeAction" => try handlers.codeActionHandler(server, arena, params),
-        .@"textDocument/foldingRange" => try handlers.foldingRangeHandler(server, arena, params),
-        .@"textDocument/selectionRange" => try handlers.selectionRangeHandler(server, arena, params),
-        .other => return null,
-    };
+    const descriptor = comptime registry.request(method);
+    return @field(descriptor.Module, descriptor.func)(server, arena, params);
 }
 
 pub fn sendNotificationSync(server: *Server, arena: std.mem.Allocator, comptime method: []const u8, params: lsp.ParamsType(method)) Error!void {
@@ -526,21 +431,8 @@ pub fn sendNotificationSync(server: *Server, arena: std.mem.Allocator, comptime 
     defer tracy_zone.end();
     tracy_zone.setName(method);
 
-    const Params = std.meta.Tag(SupportedNotifications);
-    if (!@hasField(Params, method)) return;
-
-    return switch (@field(Params, method)) {
-        .initialized => try lifecycle.initializedHandler(server, arena, params),
-        .exit => try lifecycle.exitHandler(server, arena, params),
-        .@"textDocument/didOpen" => try documents.openDocumentHandler(server, arena, params),
-        .@"textDocument/didChange" => try documents.changeDocumentHandler(server, arena, params),
-        .@"textDocument/didSave" => try documents.saveDocumentHandler(server, arena, params),
-        .@"textDocument/didClose" => try documents.closeDocumentHandler(server, arena, params),
-        .@"workspace/didChangeWatchedFiles" => try lifecycle.didChangeWatchedFilesHandler(server, arena, params),
-        .@"workspace/didChangeWorkspaceFolders" => try lifecycle.didChangeWorkspaceFoldersHandler(server, arena, params),
-        .@"workspace/didChangeConfiguration" => try lifecycle.didChangeConfigurationHandler(server, arena, params),
-        .other => {},
-    };
+    const descriptor = comptime registry.notification(method);
+    return @field(descriptor.Module, descriptor.func)(server, arena, params);
 }
 
 fn processMessage(server: *Server, arena: std.mem.Allocator, message: Message) Error!?[]u8 {

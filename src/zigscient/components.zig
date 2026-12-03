@@ -11,6 +11,7 @@ pub const capabilities = @import("capabilities.zig");
 pub const handlers = @import("handlers.zig");
 pub const documents = @import("documents.zig");
 pub const lifecycle = @import("lifecycle.zig");
+pub const registry = @import("registry.zig");
 pub const transport = @import("transport.zig");
 pub const DocumentStore = @import("DocumentStore.zig");
 pub const DocumentScope = @import("DocumentScope.zig");

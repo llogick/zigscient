@@ -202,7 +202,7 @@ pub fn renameHandler(server: *Server, arena: std.mem.Allocator, request: types.r
     return if (response) |rep| rep.rename else null;
 }
 
-pub fn prepareRenameHandler(server: *Server, request: types.prepare_rename.Params) Error!?types.prepare_rename.Result {
+pub fn prepareRenameHandler(server: *Server, _: std.mem.Allocator, request: types.prepare_rename.Params) Error!?types.prepare_rename.Result {
     const handle = server.document_store.getHandle(request.textDocument.uri) orelse return null;
 
     const source_index = offsets.positionToIndex(handle.tree.source, request.position, server.offset_encoding);
