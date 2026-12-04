@@ -9,9 +9,22 @@ const std = @import("std");
 const ls_kit = @import("ls-kit");
 const lsp = ls_kit.lsp;
 
-const handlers = @import("handlers.zig");
 const documents = @import("documents.zig");
 const lifecycle = @import("lifecycle.zig");
+
+const code_actions = @import("features/code_actions.zig");
+const completions = @import("features/completions.zig");
+const document_symbol = @import("features/document_symbol.zig");
+const folding_range = @import("features/folding_range.zig");
+const formatting = @import("features/formatting.zig");
+const goto = @import("features/goto.zig");
+const hover = @import("features/hover.zig");
+const inlay_hints = @import("features/inlay_hints.zig");
+const references = @import("features/references.zig");
+const rename = @import("features/rename.zig");
+const selection_range = @import("features/selection_range.zig");
+const semantic_tokens = @import("features/semantic_tokens.zig");
+const signature_help = @import("features/signature_help.zig");
 
 pub const Kind = enum {
     request,
@@ -43,25 +56,25 @@ pub const all = [_]Method{
     .{ .name = "initialize", .kind = .request, .blocking = true, .Module = lifecycle, .func = "initializeHandler" },
     .{ .name = "shutdown", .kind = .request, .blocking = true, .Module = lifecycle, .func = "shutdownHandler" },
     .{ .name = "textDocument/willSaveWaitUntil", .kind = .request, .blocking = false, .Module = documents, .func = "willSaveWaitUntilHandler" },
-    .{ .name = "textDocument/semanticTokens/full", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "semanticTokensFullHandler" },
-    .{ .name = "textDocument/semanticTokens/range", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "semanticTokensRangeHandler" },
-    .{ .name = "textDocument/inlayHint", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "inlayHintHandler" },
-    .{ .name = "textDocument/completion", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "completionHandler" },
-    .{ .name = "textDocument/signatureHelp", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "signatureHelpHandler" },
-    .{ .name = "textDocument/definition", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "gotoDefinitionHandler" },
-    .{ .name = "textDocument/typeDefinition", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "gotoTypeDefinitionHandler" },
-    .{ .name = "textDocument/implementation", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "gotoImplementationHandler" },
-    .{ .name = "textDocument/declaration", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "gotoDeclarationHandler" },
-    .{ .name = "textDocument/hover", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "hoverHandler" },
-    .{ .name = "textDocument/documentSymbol", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "documentSymbolsHandler" },
-    .{ .name = "textDocument/formatting", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "formattingHandler" },
-    .{ .name = "textDocument/rename", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "renameHandler" },
-    .{ .name = "textDocument/prepareRename", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "prepareRenameHandler" },
-    .{ .name = "textDocument/references", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "referencesHandler" },
-    .{ .name = "textDocument/documentHighlight", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "documentHighlightHandler" },
-    .{ .name = "textDocument/codeAction", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "codeActionHandler" },
-    .{ .name = "textDocument/foldingRange", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "foldingRangeHandler" },
-    .{ .name = "textDocument/selectionRange", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "selectionRangeHandler" },
+    .{ .name = "textDocument/semanticTokens/full", .kind = .request, .blocking = false, .scope = .feature, .Module = semantic_tokens, .func = "semanticTokensFullHandler" },
+    .{ .name = "textDocument/semanticTokens/range", .kind = .request, .blocking = false, .scope = .feature, .Module = semantic_tokens, .func = "semanticTokensRangeHandler" },
+    .{ .name = "textDocument/inlayHint", .kind = .request, .blocking = false, .scope = .feature, .Module = inlay_hints, .func = "inlayHintHandler" },
+    .{ .name = "textDocument/completion", .kind = .request, .blocking = false, .scope = .feature, .Module = completions, .func = "completionHandler" },
+    .{ .name = "textDocument/signatureHelp", .kind = .request, .blocking = false, .scope = .feature, .Module = signature_help, .func = "signatureHelpHandler" },
+    .{ .name = "textDocument/definition", .kind = .request, .blocking = false, .scope = .feature, .Module = goto, .func = "gotoDefinitionHandler" },
+    .{ .name = "textDocument/typeDefinition", .kind = .request, .blocking = false, .scope = .feature, .Module = goto, .func = "gotoTypeDefinitionHandler" },
+    .{ .name = "textDocument/implementation", .kind = .request, .blocking = false, .scope = .feature, .Module = goto, .func = "gotoImplementationHandler" },
+    .{ .name = "textDocument/declaration", .kind = .request, .blocking = false, .scope = .feature, .Module = goto, .func = "gotoDeclarationHandler" },
+    .{ .name = "textDocument/hover", .kind = .request, .blocking = false, .scope = .feature, .Module = hover, .func = "hoverHandler" },
+    .{ .name = "textDocument/documentSymbol", .kind = .request, .blocking = false, .scope = .feature, .Module = document_symbol, .func = "documentSymbolsHandler" },
+    .{ .name = "textDocument/formatting", .kind = .request, .blocking = false, .scope = .feature, .Module = formatting, .func = "formattingHandler" },
+    .{ .name = "textDocument/rename", .kind = .request, .blocking = false, .scope = .feature, .Module = rename, .func = "renameHandler" },
+    .{ .name = "textDocument/prepareRename", .kind = .request, .blocking = false, .scope = .feature, .Module = rename, .func = "prepareRenameHandler" },
+    .{ .name = "textDocument/references", .kind = .request, .blocking = false, .scope = .feature, .Module = references, .func = "referencesHandler" },
+    .{ .name = "textDocument/documentHighlight", .kind = .request, .blocking = false, .scope = .feature, .Module = references, .func = "documentHighlightHandler" },
+    .{ .name = "textDocument/codeAction", .kind = .request, .blocking = false, .scope = .feature, .Module = code_actions, .func = "codeActionHandler" },
+    .{ .name = "textDocument/foldingRange", .kind = .request, .blocking = false, .scope = .feature, .Module = folding_range, .func = "foldingRangeHandler" },
+    .{ .name = "textDocument/selectionRange", .kind = .request, .blocking = false, .scope = .feature, .Module = selection_range, .func = "selectionRangeHandler" },
 
     // notifications
     .{ .name = "initialized", .kind = .notification, .blocking = true, .Module = lifecycle, .func = "initializedHandler" },
