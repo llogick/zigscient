@@ -4,7 +4,7 @@ const std = @import("std");
 const Ast = std.zig.Ast;
 const log = std.log.scoped(.completions);
 
-const Server = @import("../Server.zig");
+const FeatureContext = @import("../features/FeatureContext.zig");
 const DocumentStore = @import("../DocumentStore.zig");
 const types = @import("lsp").types;
 const Asta = @import("../Asta.zig");
@@ -20,7 +20,7 @@ const version_data = @import("version_data");
 const snippets = @import("../snippets.zig");
 
 const Builder = struct {
-    server: *Server,
+    ctx: FeatureContext,
     asta: *Asta,
     arena: std.mem.Allocator,
     orig_handle: *DocumentStore.Handle,
@@ -167,7 +167,7 @@ fn declToCompletion(builder: *Builder, decl_handle: Asta.DeclWithHandle) Asta.Er
 
     const documentation: types.Documentation = .{
         .markup_content = .{
-            .kind = if (builder.server.client_capabilities.completion_doc_supports_md) .markdown else .plaintext,
+            .kind = if (builder.ctx.client_capabilities.completion_doc_supports_md) .markdown else .plaintext,
             .value = try std.mem.join(builder.arena, "\n\n", doc_comments.items),
         },
     };
@@ -175,8 +175,8 @@ fn declToCompletion(builder: *Builder, decl_handle: Asta.DeclWithHandle) Asta.Er
     try builder.completions.ensureUnusedCapacity(builder.arena, 1);
 
     const compile_error_message = blk: {
-        if (!builder.server.client_capabilities.supports_completion_deprecated_old and
-            !builder.server.client_capabilities.supports_completion_deprecated_tag) break :blk null;
+        if (!builder.ctx.client_capabilities.supports_completion_deprecated_old and
+            !builder.ctx.client_capabilities.supports_completion_deprecated_tag) break :blk null;
 
         const resolved_ty = maybe_resolved_ty orelse break :blk null;
         if (resolved_ty.data != .compile_error) break :blk null;
@@ -254,7 +254,7 @@ fn declToCompletion(builder: *Builder, decl_handle: Asta.DeclWithHandle) Asta.Er
             } else null;
 
             const label_details: ?types.completion.Item.LabelDetails = blk: {
-                if (!builder.server.client_capabilities.label_details_support) break :blk null;
+                if (!builder.ctx.client_capabilities.label_details_support) break :blk null;
 
                 break :blk .{ .description = detail };
             };
@@ -264,14 +264,14 @@ fn declToCompletion(builder: *Builder, decl_handle: Asta.DeclWithHandle) Asta.Er
                 .kind = kind,
                 .documentation = if (compile_error_message) |message| .{
                     .markup_content = .{
-                        .kind = if (builder.server.client_capabilities.completion_doc_supports_md) .markdown else .plaintext,
+                        .kind = if (builder.ctx.client_capabilities.completion_doc_supports_md) .markdown else .plaintext,
                         .value = message,
                     },
                 } else documentation,
                 .detail = detail,
                 .labelDetails = label_details,
-                .deprecated = if (compile_error_message != null and builder.server.client_capabilities.supports_completion_deprecated_old) true else null,
-                .tags = if (compile_error_message != null and builder.server.client_capabilities.supports_completion_deprecated_tag) &.{.Deprecated} else null,
+                .deprecated = if (compile_error_message != null and builder.ctx.client_capabilities.supports_completion_deprecated_old) true else null,
+                .tags = if (compile_error_message != null and builder.ctx.client_capabilities.supports_completion_deprecated_tag) &.{.Deprecated} else null,
             });
         },
         .label => {
@@ -301,7 +301,7 @@ fn functionTypeCompletion(
 
     const info = func_ty.data.function;
 
-    const config = &builder.server.config_manager.config;
+    const config = builder.ctx.config;
 
     const has_self_param = if (parent_container_ty) |container_ty| blk: {
         if (container_ty.is_type_val) break :blk false;
@@ -353,7 +353,7 @@ fn functionTypeCompletion(
         .Function;
 
     const label_details: ?types.completion.Item.LabelDetails = blk: {
-        if (!builder.server.client_capabilities.label_details_support) break :blk null;
+        if (!builder.ctx.client_capabilities.label_details_support) break :blk null;
 
         const detail = try builder.asta.stringifyFunction(.{
             .info = info,
@@ -465,7 +465,7 @@ fn createTextEdit(builder: *Builder, edit: types.completion.Item.InsertReplaceEd
     std.debug.assert(edit.replace.start.line == edit.replace.end.line); // text edit range must be a single line
     std.debug.assert(offsets.orderPosition(edit.insert.start, edit.replace.start) == .eq); // insert and replace text edits must start at the same position
     std.debug.assert(edit.insert.end.character <= edit.replace.end.character); // insert text edit must be a prefix of the replace text edit
-    if (builder.server.client_capabilities.supports_completion_insert_replace_support) {
+    if (builder.ctx.client_capabilities.supports_completion_insert_replace_support) {
         return .{ .insert_replace_edit = edit };
     } else {
         return .{ .text_edit = .{ .newText = edit.newText, .range = edit.insert } };
@@ -544,8 +544,8 @@ fn prepareFunctionCompletion(builder: *Builder) PrepareFunctionCompletionResult 
         format = .snippet;
     }
 
-    const insert_range = offsets.locToRange(source, insert_loc, builder.server.offset_encoding);
-    const replace_range = offsets.locToRange(source, replace_loc, builder.server.offset_encoding);
+    const insert_range = offsets.locToRange(source, insert_loc, builder.ctx.offset_encoding);
+    const replace_range = offsets.locToRange(source, replace_loc, builder.ctx.offset_encoding);
 
     builder.cached_prepare_function_completion_result = .{ insert_range, replace_range, format };
     return builder.cached_prepare_function_completion_result.?;
@@ -555,7 +555,7 @@ fn completeBuiltin(builder: *Builder) error{OutOfMemory}!void {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
-    const config = &builder.server.config_manager.config;
+    const config = builder.ctx.config;
     const use_placeholders = builder.use_snippets and config.enable_argument_placeholders;
 
     const insert_range, const replace_range, const new_text_format = prepareFunctionCompletion(builder);
@@ -602,7 +602,7 @@ fn completeBuiltin(builder: *Builder) error{OutOfMemory}!void {
             .textEdit = createTextEdit(builder, .{ .newText = new_text[1..], .insert = insert_range, .replace = replace_range }),
             .documentation = .{
                 .markup_content = .{
-                    .kind = if (builder.server.client_capabilities.completion_doc_supports_md) .markdown else .plaintext,
+                    .kind = if (builder.ctx.client_capabilities.completion_doc_supports_md) .markdown else .plaintext,
                     .value = builtin.documentation,
                 },
             },
@@ -840,9 +840,9 @@ fn completeError(builder: *Builder, token_index: std.zig.Ast.TokenIndex) Asta.Er
 ///  - `.embedfile_string_literal`
 ///  - `.string_literal`
 fn completeFileSystemStringLiteral(builder: *Builder, pos_context: Asta.PositionContext) Asta.Error!void {
-    const io = builder.server.io;
+    const io = builder.ctx.io;
 
-    const store = &builder.server.document_store;
+    const store = builder.ctx.document_store;
     const source = builder.orig_handle.tree.source;
 
     if (pos_context == .string_literal and !DocumentStore.isBuildFile(builder.orig_handle.uri)) return;
@@ -868,8 +868,8 @@ fn completeFileSystemStringLiteral(builder: *Builder, pos_context: Asta.Position
     const insert_loc: offsets.Loc = .{ .start = after_separator_index, .end = builder.source_index };
     const replace_loc: offsets.Loc = .{ .start = after_separator_index, .end = next_separator_index orelse string_content_loc.end };
 
-    const insert_range = offsets.locToRange(source, insert_loc, builder.server.offset_encoding);
-    const replace_range = offsets.locToRange(source, replace_loc, builder.server.offset_encoding);
+    const insert_range = offsets.locToRange(source, insert_loc, builder.ctx.offset_encoding);
+    const replace_range = offsets.locToRange(source, replace_loc, builder.ctx.offset_encoding);
 
     if (pos_context == .import_string_literal) {
         try builder.completions.ensureUnusedCapacity(builder.arena, 2);
@@ -894,7 +894,7 @@ fn completeFileSystemStringLiteral(builder: *Builder, pos_context: Asta.Position
             // no build system modules
         } else if (DocumentStore.isBuildFile(builder.orig_handle.uri)) blk: {
             const handle = builder.orig_handle;
-            const self = builder.server;
+            const self = builder.ctx;
             const arena = builder.arena;
             const zdoc_path = URI.toFsPath(arena, handle.uri) catch break :blk;
             const zon_path = try arena.print("{s}.zon", .{zdoc_path});
@@ -902,7 +902,7 @@ fn completeFileSystemStringLiteral(builder: *Builder, pos_context: Asta.Position
                 error.Canceled => return error.Canceled,
                 else => break :blk,
             };
-            const zon_src = try DocumentStore.readFile(&self.document_store, URI.fromPath(arena, zon_path) catch break :blk) orelse break :blk;
+            const zon_src = try DocumentStore.readFile(self.document_store, URI.fromPath(arena, zon_path) catch break :blk) orelse break :blk;
             defer self.allocator.free(zon_src);
             const zon_ast = try std.zig.Ast.parse(arena, zon_src, .{ .mode = .zon });
             if (zon_ast.errors.len != 0) break :blk;
@@ -945,7 +945,7 @@ fn completeFileSystemStringLiteral(builder: *Builder, pos_context: Asta.Position
             }
         }
 
-        const string_content_range = offsets.locToRange(source, .{ .start = insert_loc.start, .end = string_content_loc.end }, builder.server.offset_encoding);
+        const string_content_range = offsets.locToRange(source, .{ .start = insert_loc.start, .end = string_content_loc.end }, builder.ctx.offset_encoding);
 
         // completions on module replace the entire string literal
         for (builder.completions.items) |*item| {
@@ -1017,22 +1017,22 @@ fn completeFileSystemStringLiteral(builder: *Builder, pos_context: Asta.Position
 }
 
 pub fn completionAtIndex(
-    server: *Server,
+    ctx: FeatureContext,
     asta: *Asta,
-    arena: std.mem.Allocator,
     handle: *DocumentStore.Handle,
     source_index: usize,
 ) Asta.Error!?types.completion.List {
+    const arena = ctx.arena;
     std.debug.assert(source_index <= handle.tree.source.len);
 
     var builder: Builder = .{
-        .server = server,
+        .ctx = ctx,
         .asta = asta,
         .arena = arena,
         .orig_handle = handle,
         .source_index = source_index,
         .completions = .empty,
-        .use_snippets = server.config_manager.config.enable_snippets and server.client_capabilities.supports_snippets,
+        .use_snippets = ctx.config.enable_snippets and ctx.client_capabilities.supports_snippets,
     };
     const source = handle.tree.source;
 
@@ -1067,8 +1067,8 @@ pub fn completionAtIndex(
     if (completions.len == 0) return null;
 
     const identifier_loc = prepareCompletionLoc(&handle.tree, source_index);
-    const insert_range = offsets.locToRange(source, .{ .start = identifier_loc.start, .end = source_index }, server.offset_encoding);
-    const replace_range = offsets.locToRange(source, .{ .start = identifier_loc.start, .end = identifier_loc.end }, server.offset_encoding);
+    const insert_range = offsets.locToRange(source, .{ .start = identifier_loc.start, .end = source_index }, ctx.offset_encoding);
+    const replace_range = offsets.locToRange(source, .{ .start = identifier_loc.start, .end = identifier_loc.end }, ctx.offset_encoding);
 
     for (completions) |*item| {
         if (item.textEdit == null) {
@@ -1079,8 +1079,8 @@ pub fn completionAtIndex(
         item.filterText = item.filterText orelse item.label;
 
         if (item.detail) |det| {
-            if (det.len > server.client_capabilities.max_detail_length) {
-                item.detail = det[0..server.client_capabilities.max_detail_length];
+            if (det.len > ctx.client_capabilities.max_detail_length) {
+                item.detail = det[0..ctx.client_capabilities.max_detail_length];
             }
         }
 
@@ -1131,7 +1131,7 @@ fn globalSetCompletions(builder: *Builder, kind: enum { error_set, enum_set }) A
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
-    const store = &builder.server.document_store;
+    const store = builder.ctx.document_store;
 
     var dependencies: std.ArrayList(DocumentStore.Uri) = .empty;
     try dependencies.append(builder.arena, builder.orig_handle.uri);
@@ -1782,11 +1782,11 @@ fn collectErrorSetTypeFields(
         const handle = builder.orig_handle;
         const tree = handle.tree;
         const source = tree.source;
-        const server = builder.server;
+        const ctx = builder.ctx;
         var identifier_loc = prepareCompletionLoc(&handle.tree, source_index);
         identifier_loc.start = identifier_loc.start - @intFromBool(!kw_error_present and offsets.sourceIndexToTokenIndex(&tree, source_index).pickPreferred(&.{.period}, &tree) != null);
-        const insert_range = offsets.locToRange(source, identifier_loc, server.offset_encoding);
-        const replace_range = offsets.locToRange(source, identifier_loc, server.offset_encoding);
+        const insert_range = offsets.locToRange(source, identifier_loc, ctx.offset_encoding);
+        const replace_range = offsets.locToRange(source, identifier_loc, ctx.offset_encoding);
 
         try builder.completions.append(builder.arena, .{
             .label = label,

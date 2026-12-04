@@ -18,6 +18,14 @@ pub const Kind = enum {
     notification,
 };
 
+/// What the dispatcher passes to the method implementation.
+pub const Scope = enum {
+    /// Lifecycle and document synchronization methods operate on the server.
+    server,
+    /// Read-only feature methods operate on a request-scoped `FeatureContext`.
+    feature,
+};
+
 pub const Method = struct {
     name: []const u8,
     kind: Kind,
@@ -25,6 +33,7 @@ pub const Method = struct {
     /// one. Requests that mutate server state are blocking; read-only feature
     /// requests are allowed to run concurrently.
     blocking: bool,
+    scope: Scope = .server,
     Module: type,
     func: []const u8,
 };
@@ -34,25 +43,25 @@ pub const all = [_]Method{
     .{ .name = "initialize", .kind = .request, .blocking = true, .Module = lifecycle, .func = "initializeHandler" },
     .{ .name = "shutdown", .kind = .request, .blocking = true, .Module = lifecycle, .func = "shutdownHandler" },
     .{ .name = "textDocument/willSaveWaitUntil", .kind = .request, .blocking = false, .Module = documents, .func = "willSaveWaitUntilHandler" },
-    .{ .name = "textDocument/semanticTokens/full", .kind = .request, .blocking = false, .Module = handlers, .func = "semanticTokensFullHandler" },
-    .{ .name = "textDocument/semanticTokens/range", .kind = .request, .blocking = false, .Module = handlers, .func = "semanticTokensRangeHandler" },
-    .{ .name = "textDocument/inlayHint", .kind = .request, .blocking = false, .Module = handlers, .func = "inlayHintHandler" },
-    .{ .name = "textDocument/completion", .kind = .request, .blocking = false, .Module = handlers, .func = "completionHandler" },
-    .{ .name = "textDocument/signatureHelp", .kind = .request, .blocking = false, .Module = handlers, .func = "signatureHelpHandler" },
-    .{ .name = "textDocument/definition", .kind = .request, .blocking = false, .Module = handlers, .func = "gotoDefinitionHandler" },
-    .{ .name = "textDocument/typeDefinition", .kind = .request, .blocking = false, .Module = handlers, .func = "gotoTypeDefinitionHandler" },
-    .{ .name = "textDocument/implementation", .kind = .request, .blocking = false, .Module = handlers, .func = "gotoImplementationHandler" },
-    .{ .name = "textDocument/declaration", .kind = .request, .blocking = false, .Module = handlers, .func = "gotoDeclarationHandler" },
-    .{ .name = "textDocument/hover", .kind = .request, .blocking = false, .Module = handlers, .func = "hoverHandler" },
-    .{ .name = "textDocument/documentSymbol", .kind = .request, .blocking = false, .Module = handlers, .func = "documentSymbolsHandler" },
-    .{ .name = "textDocument/formatting", .kind = .request, .blocking = false, .Module = handlers, .func = "formattingHandler" },
-    .{ .name = "textDocument/rename", .kind = .request, .blocking = false, .Module = handlers, .func = "renameHandler" },
-    .{ .name = "textDocument/prepareRename", .kind = .request, .blocking = false, .Module = handlers, .func = "prepareRenameHandler" },
-    .{ .name = "textDocument/references", .kind = .request, .blocking = false, .Module = handlers, .func = "referencesHandler" },
-    .{ .name = "textDocument/documentHighlight", .kind = .request, .blocking = false, .Module = handlers, .func = "documentHighlightHandler" },
-    .{ .name = "textDocument/codeAction", .kind = .request, .blocking = false, .Module = handlers, .func = "codeActionHandler" },
-    .{ .name = "textDocument/foldingRange", .kind = .request, .blocking = false, .Module = handlers, .func = "foldingRangeHandler" },
-    .{ .name = "textDocument/selectionRange", .kind = .request, .blocking = false, .Module = handlers, .func = "selectionRangeHandler" },
+    .{ .name = "textDocument/semanticTokens/full", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "semanticTokensFullHandler" },
+    .{ .name = "textDocument/semanticTokens/range", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "semanticTokensRangeHandler" },
+    .{ .name = "textDocument/inlayHint", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "inlayHintHandler" },
+    .{ .name = "textDocument/completion", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "completionHandler" },
+    .{ .name = "textDocument/signatureHelp", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "signatureHelpHandler" },
+    .{ .name = "textDocument/definition", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "gotoDefinitionHandler" },
+    .{ .name = "textDocument/typeDefinition", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "gotoTypeDefinitionHandler" },
+    .{ .name = "textDocument/implementation", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "gotoImplementationHandler" },
+    .{ .name = "textDocument/declaration", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "gotoDeclarationHandler" },
+    .{ .name = "textDocument/hover", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "hoverHandler" },
+    .{ .name = "textDocument/documentSymbol", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "documentSymbolsHandler" },
+    .{ .name = "textDocument/formatting", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "formattingHandler" },
+    .{ .name = "textDocument/rename", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "renameHandler" },
+    .{ .name = "textDocument/prepareRename", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "prepareRenameHandler" },
+    .{ .name = "textDocument/references", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "referencesHandler" },
+    .{ .name = "textDocument/documentHighlight", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "documentHighlightHandler" },
+    .{ .name = "textDocument/codeAction", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "codeActionHandler" },
+    .{ .name = "textDocument/foldingRange", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "foldingRangeHandler" },
+    .{ .name = "textDocument/selectionRange", .kind = .request, .blocking = false, .scope = .feature, .Module = handlers, .func = "selectionRangeHandler" },
 
     // notifications
     .{ .name = "initialized", .kind = .notification, .blocking = true, .Module = lifecycle, .func = "initializedHandler" },

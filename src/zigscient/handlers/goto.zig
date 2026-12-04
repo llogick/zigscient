@@ -7,7 +7,8 @@
 const std = @import("std");
 const log = std.log.scoped(.goto);
 
-const Server = @import("../Server.zig");
+const FeatureContext = @import("../features/FeatureContext.zig");
+const FeatureError = FeatureContext.Error;
 const lsp = @import("lsp");
 const types = lsp.types;
 const offsets = @import("../offsets.zig");
@@ -244,26 +245,26 @@ fn gotoDefinitionString(
 }
 
 pub fn gotoHandler(
-    server: *Server,
-    arena: std.mem.Allocator,
+    ctx: FeatureContext,
     kind: GotoKind,
     request: types.Definition.Params,
-) Server.Error!?types.Definition.Result {
-    const handle = server.document_store.getHandle(request.textDocument.uri) orelse return null;
+) FeatureError!?types.Definition.Result {
+    const arena = ctx.arena;
+    const handle = ctx.document_store.getHandle(request.textDocument.uri) orelse return null;
     if (handle.tree.mode == .zon) return null;
 
-    var asta = server.initAsta(arena, handle);
+    var asta = ctx.initAstaWithArena(arena, handle);
     defer asta.deinit();
 
-    const source_index = offsets.positionToIndex(handle.tree.source, request.position, server.offset_encoding);
+    const source_index = offsets.positionToIndex(handle.tree.source, request.position, ctx.offset_encoding);
     const pos_context = try Asta.getPositionContext(arena, &handle.tree, source_index, true);
 
     const response = switch (pos_context) {
-        .builtin => |loc| try gotoDefinitionBuiltin(&asta, handle, loc, server.offset_encoding),
-        .var_access, .test_doctest_name => try gotoDefinitionGlobal(&asta, handle, source_index, kind, server.offset_encoding),
+        .builtin => |loc| try gotoDefinitionBuiltin(&asta, handle, loc, ctx.offset_encoding),
+        .var_access, .test_doctest_name => try gotoDefinitionGlobal(&asta, handle, source_index, kind, ctx.offset_encoding),
         .field_access => |loc| blk: {
-            const links = try gotoDefinitionFieldAccess(&asta, arena, handle, source_index, loc, kind, server.offset_encoding) orelse return null;
-            if (server.client_capabilities.supports_textDocument_definition_linkSupport) {
+            const links = try gotoDefinitionFieldAccess(&asta, arena, handle, source_index, loc, kind, ctx.offset_encoding) orelse return null;
+            if (ctx.client_capabilities.supports_textDocument_definition_linkSupport) {
                 return .{ .definition_links = links };
             }
             switch (links.len) {
@@ -274,13 +275,13 @@ pub fn gotoHandler(
         },
         .import_string_literal,
         .embedfile_string_literal,
-        => try gotoDefinitionString(&server.document_store, arena, pos_context, handle, server.offset_encoding),
-        .label_access, .label_decl => |loc| try gotoDefinitionLabel(&asta, handle, source_index, loc, kind, server.offset_encoding),
-        .enum_literal => try gotoDefinitionEnumLiteral(&asta, handle, source_index, kind, server.offset_encoding),
+        => try gotoDefinitionString(ctx.document_store, arena, pos_context, handle, ctx.offset_encoding),
+        .label_access, .label_decl => |loc| try gotoDefinitionLabel(&asta, handle, source_index, loc, kind, ctx.offset_encoding),
+        .enum_literal => try gotoDefinitionEnumLiteral(&asta, handle, source_index, kind, ctx.offset_encoding),
         else => null,
     } orelse return null;
 
-    if (server.client_capabilities.supports_textDocument_definition_linkSupport) {
+    if (ctx.client_capabilities.supports_textDocument_definition_linkSupport) {
         return .{
             .definition_links = try arena.dupe(types.Definition.Link, &.{response}),
         };

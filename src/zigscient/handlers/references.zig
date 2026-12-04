@@ -3,7 +3,8 @@
 const std = @import("std");
 const Ast = std.zig.Ast;
 
-const Server = @import("../Server.zig");
+const FeatureContext = @import("../features/FeatureContext.zig");
+const FeatureError = FeatureContext.Error;
 const DocumentStore = @import("../DocumentStore.zig");
 const DocumentScope = @import("../DocumentScope.zig");
 const Asta = @import("../Asta.zig");
@@ -652,17 +653,18 @@ pub const GeneralReferencesResponse = union {
     highlight: []types.DocumentHighlight,
 };
 
-pub fn referencesHandler(server: *Server, arena: std.mem.Allocator, request: GeneralReferencesRequest) Server.Error!?GeneralReferencesResponse {
+pub fn referencesHandler(ctx: FeatureContext, request: GeneralReferencesRequest) FeatureError!?GeneralReferencesResponse {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
-    const handle = server.document_store.getHandle(request.uri()) orelse return null;
+    const arena = ctx.arena;
+    const handle = ctx.document_store.getHandle(request.uri()) orelse return null;
     if (handle.tree.mode == .zon) return null;
 
-    const source_index = offsets.positionToIndex(handle.tree.source, request.position(), server.offset_encoding);
-    const pos_context = try Asta.getPositionContext(server.allocator, &handle.tree, source_index, true);
+    const source_index = offsets.positionToIndex(handle.tree.source, request.position(), ctx.offset_encoding);
+    const pos_context = try Asta.getPositionContext(ctx.allocator, &handle.tree, source_index, true);
 
-    var asta = server.initAsta(arena, handle);
+    var asta = ctx.initAstaWithArena(arena, handle);
     defer asta.deinit();
 
     const include_decl = switch (request) {
@@ -676,7 +678,7 @@ pub fn referencesHandler(server: *Server, arena: std.mem.Allocator, request: Gen
             break :locs try controlFlowReferences(
                 arena,
                 .{ .token = offsets.sourceIndexToTokenIndex(&handle.tree, source_index).preferLeft(), .handle = handle },
-                server.offset_encoding,
+                ctx.offset_encoding,
                 include_decl,
             );
         }
@@ -702,15 +704,15 @@ pub fn referencesHandler(server: *Server, arena: std.mem.Allocator, request: Gen
         } orelse return null;
 
         break :locs switch (decl.decl) {
-            .label => try labelReferences(arena, decl, server.offset_encoding, include_decl),
+            .label => try labelReferences(arena, decl, ctx.offset_encoding, include_decl),
             else => try symbolReferences(
                 arena,
                 &asta,
                 request,
                 decl,
-                server.offset_encoding,
+                ctx.offset_encoding,
                 include_decl,
-                server.config_manager.config.skip_std_references,
+                ctx.config.skip_std_references,
                 handle,
             ),
         };

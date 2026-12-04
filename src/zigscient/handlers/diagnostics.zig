@@ -5,7 +5,7 @@ const builtin = @import("builtin");
 const Ast = std.zig.Ast;
 const log = std.log.scoped(.diag);
 
-const Server = @import("../Server.zig");
+const FeatureContext = @import("../features/FeatureContext.zig");
 const DocumentStore = @import("../DocumentStore.zig");
 const lsp = @import("lsp");
 const types = lsp.types;
@@ -20,7 +20,7 @@ const DiagnosticsCollection = @import("../DiagnosticsCollection.zig");
 const Zir = std.zig.Zir;
 
 pub fn generateDiagnostics(
-    server: *Server,
+    ctx: FeatureContext,
     handle: *DocumentStore.Handle,
 ) Asta.Error!void {
     const tracy_zone = tracy.trace(@src());
@@ -30,21 +30,21 @@ pub fn generateDiagnostics(
         const tracy_zone2 = tracy.traceNamed(@src(), "ast-check");
         defer tracy_zone2.end();
 
-        var error_bundle = try getAstCheckDiagnostics(server, handle);
+        var error_bundle = try getAstCheckDiagnostics(ctx, handle);
         if (handle.getChangePending() == true) {
             // log.err("!genDiag  : ignoring AstCheck diags", .{});
-            error_bundle.deinit(server.allocator);
+            error_bundle.deinit(ctx.allocator);
             return;
         }
-        errdefer error_bundle.deinit(server.allocator);
+        errdefer error_bundle.deinit(ctx.allocator);
 
-        try server.diagnostics_collection.pushSingleDocumentDiagnostics(
+        try ctx.diagnostics_collection.pushSingleDocumentDiagnostics(
             .parse,
             handle.uri,
             .{ .error_bundle = error_bundle },
         );
     } else {
-        var wip: std.zig.ErrorBundle.Wip = try .init(server.allocator);
+        var wip: std.zig.ErrorBundle.Wip = try .init(ctx.allocator);
         defer wip.deinit();
 
         try collectParseDiagnostics(&handle.tree, &wip);
@@ -53,53 +53,53 @@ pub fn generateDiagnostics(
             return;
         }
         var error_bundle = try wip.toOwnedBundle("");
-        errdefer error_bundle.deinit(server.allocator);
+        errdefer error_bundle.deinit(ctx.allocator);
 
-        try server.diagnostics_collection.pushSingleDocumentDiagnostics(
+        try ctx.diagnostics_collection.pushSingleDocumentDiagnostics(
             .parse,
             handle.uri,
             .{ .error_bundle = error_bundle },
         );
     }
 
-    return generateOptionalDiagnostics(server, handle);
+    return generateOptionalDiagnostics(ctx, handle);
 }
 
 pub fn generateOptionalDiagnostics(
-    server: *Server,
+    ctx: FeatureContext,
     handle: *DocumentStore.Handle,
 ) Asta.Error!void {
-    const config = &server.config_manager.config;
+    const config = ctx.config;
     {
-        var arena_allocator: std.heap.ArenaAllocator = .init(server.diagnostics_collection.allocator);
+        var arena_allocator: std.heap.ArenaAllocator = .init(ctx.diagnostics_collection.allocator);
         errdefer arena_allocator.deinit();
         const arena = arena_allocator.allocator();
 
         var diagnostics: std.ArrayList(types.Diagnostic) = .empty;
 
         if (handle.tree.mode == .zig) {
-            var asta = server.initAsta(arena, handle);
+            var asta = ctx.initAstaWithArena(arena, handle);
             defer asta.deinit();
-            try code_actions.collectAutoDiscardDiagnostics(&asta, handle, arena, &diagnostics, server.offset_encoding);
+            try code_actions.collectAutoDiscardDiagnostics(&asta, handle, arena, &diagnostics, ctx.offset_encoding);
         }
 
         if (config.warn_style and handle.tree.mode == .zig) {
-            try collectWarnStyleDiagnostics(&handle.tree, arena, &diagnostics, server.offset_encoding);
+            try collectWarnStyleDiagnostics(&handle.tree, arena, &diagnostics, ctx.offset_encoding);
         }
 
         if (config.highlight_global_var_declarations and handle.tree.mode == .zig) {
-            try collectGlobalVarDiagnostics(&handle.tree, arena, &diagnostics, server.offset_encoding);
+            try collectGlobalVarDiagnostics(&handle.tree, arena, &diagnostics, ctx.offset_encoding);
         }
 
-        try server.diagnostics_collection.pushSingleDocumentDiagnostics(
+        try ctx.diagnostics_collection.pushSingleDocumentDiagnostics(
             .parse,
             handle.uri,
             .{ .lsp = .{ .arena = arena_allocator.state, .diagnostics = diagnostics.items } },
         );
     }
 
-    std.debug.assert(server.client_capabilities.supports_publish_diagnostics);
-    server.diagnostics_collection.publishDiagnostics() catch |err| switch (err) {
+    std.debug.assert(ctx.client_capabilities.supports_publish_diagnostics);
+    ctx.diagnostics_collection.publishDiagnostics() catch |err| switch (err) {
         error.Canceled => return error.Canceled,
         else => log.err("failed to publish diagnostics: {}", .{err}),
     };
@@ -280,7 +280,7 @@ fn collectGlobalVarDiagnostics(
 }
 
 /// caller owns the returned ErrorBundle
-pub fn getAstCheckDiagnostics(server: *Server, handle: *DocumentStore.Handle) error{ Canceled, OutOfMemory }!std.zig.ErrorBundle {
+pub fn getAstCheckDiagnostics(ctx: FeatureContext, handle: *DocumentStore.Handle) error{ Canceled, OutOfMemory }!std.zig.ErrorBundle {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
@@ -291,7 +291,7 @@ pub fn getAstCheckDiagnostics(server: *Server, handle: *DocumentStore.Handle) er
             const zir = try handle.getZir();
             if (!zir.hasCompileErrors()) return .empty;
 
-            var eb: std.zig.ErrorBundle.Wip = try .init(server.allocator);
+            var eb: std.zig.ErrorBundle.Wip = try .init(ctx.allocator);
             defer eb.deinit();
             try eb.addZirErrorMessages(zir, handle.tree, handle.tree.source, "");
             return try eb.toOwnedBundle("");
@@ -300,7 +300,7 @@ pub fn getAstCheckDiagnostics(server: *Server, handle: *DocumentStore.Handle) er
             const zoir = try handle.getZoir();
             if (!zoir.hasCompileErrors()) return .empty;
 
-            var eb: std.zig.ErrorBundle.Wip = try .init(server.allocator);
+            var eb: std.zig.ErrorBundle.Wip = try .init(ctx.allocator);
             defer eb.deinit();
             try eb.addZoirErrorMessages(zoir, handle.tree, handle.tree.source, "");
             return try eb.toOwnedBundle("");

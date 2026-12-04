@@ -9,6 +9,7 @@ pub const Settings = @import("Settings.zig");
 pub const Server = @import("Server.zig");
 pub const capabilities = @import("capabilities.zig");
 pub const handlers = @import("handlers.zig");
+pub const FeatureContext = @import("features/FeatureContext.zig");
 pub const documents = @import("documents.zig");
 pub const lifecycle = @import("lifecycle.zig");
 pub const registry = @import("registry.zig");

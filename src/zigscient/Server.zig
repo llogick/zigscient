@@ -22,6 +22,7 @@ const InternPool = ls_kit.asta.InternPool;
 const DiagnosticsCollection = ls_kit.DiagnosticsCollection;
 const request_ids = @import("request_ids.zig");
 const registry = @import("registry.zig");
+const FeatureContext = @import("features/FeatureContext.zig");
 const lifecycle = @import("lifecycle.zig");
 const jsonrpc = @import("transport.zig");
 
@@ -52,41 +53,7 @@ client_capabilities: capabilities.ClientCapabilities = .{},
 diagnostics_collection: DiagnosticsCollection,
 workspaces: std.ArrayList(Workspace) = .empty,
 
-pub const Error = error{
-    ParseError,
-    InvalidRequest,
-    MethodNotFound,
-    InvalidParams,
-    InternalError,
-    /// Error code indicating that a server received a notification or
-    /// request before the server has received the `initialize` request.
-    ServerNotInitialized,
-    /// A request failed but it was syntactically correct, e.g the
-    /// method name was known and the parameters were valid. The error
-    /// message should contain human readable information about why
-    /// the request failed.
-    ///
-    /// @since 3.17.0
-    RequestFailed,
-    /// The server cancelled the request. This error code should
-    /// only be used for requests that explicitly support being
-    /// server cancellable.
-    ///
-    /// @since 3.17.0
-    ServerCancelled,
-    /// The server detected that the content of a document got
-    /// modified outside normal conditions. A server should
-    /// NOT send this error code if it detects a content change
-    /// in it unprocessed messages. The result even computed
-    /// on an older state might still be useful for the client.
-    ///
-    /// If a client decides that a result is not of any use anymore
-    /// the client should cancel the request.
-    ContentModified,
-    /// The client has canceled a request and a server as detected
-    /// the cancel.
-    RequestCancelled,
-} || std.mem.Allocator.Error || std.Io.Cancelable;
+pub const Error = FeatureContext.Error;
 
 pub const Status = enum {
     /// the server has not received a `initialize` request
@@ -103,14 +70,23 @@ pub const Status = enum {
     exiting_failure,
 };
 
+/// Builds the request-scoped view handed to feature implementations.
+pub fn featureContext(server: *Server, arena: std.mem.Allocator) FeatureContext {
+    return .{
+        .io = server.io,
+        .allocator = server.allocator,
+        .arena = arena,
+        .document_store = &server.document_store,
+        .ip = &server.ip,
+        .config = &server.config_manager.config,
+        .client_capabilities = &server.client_capabilities,
+        .offset_encoding = server.offset_encoding,
+        .diagnostics_collection = &server.diagnostics_collection,
+    };
+}
+
 pub fn initAsta(server: *Server, arena: std.mem.Allocator, handle: ?*DocumentStore.Handle) Asta {
-    return .init(
-        server.allocator,
-        arena,
-        &server.document_store,
-        &server.ip,
-        handle,
-    );
+    return server.featureContext(arena).initAsta(handle);
 }
 
 /// If `force_autofix` is enabled, implement autofix without relying on a `source.fixall` code action.
@@ -135,11 +111,12 @@ pub fn autofix(server: *Server, arena: std.mem.Allocator, handle: *DocumentStore
     if (handle.tree.errors.len != 0) return .empty;
     if (handle.tree.mode == .zon) return .empty;
 
-    var error_bundle = try diagnostics_gen.getAstCheckDiagnostics(server, handle);
+    const ctx = server.featureContext(arena);
+    var error_bundle = try diagnostics_gen.getAstCheckDiagnostics(ctx, handle);
     defer error_bundle.deinit(server.allocator);
     if (error_bundle.errorMessageCount() == 0) return .empty;
 
-    var asta = server.initAsta(arena, handle);
+    var asta = ctx.initAsta(handle);
     defer asta.deinit();
 
     var builder: code_actions.Builder = .{
@@ -165,6 +142,7 @@ pub fn generateDiagnostics(server: *Server, handle: *DocumentStore.Handle) void 
     if (!server.client_capabilities.supports_publish_diagnostics) return;
     const do = struct {
         fn do(param_server: *Server, param_handle: *DocumentStore.Handle) std.Io.Cancelable!void {
+            const ctx = param_server.featureContext(param_server.allocator);
             if (param_handle.getChangePending() == true) {
                 // log.err("!genDiag  : early exit", .{});
                 return;
@@ -239,7 +217,7 @@ pub fn generateDiagnostics(server: *Server, handle: *DocumentStore.Handle) void 
                     if (token) |t| param_server.document_store.notifyProgressEnd(t, .failure);
                     break :proj_diags;
                 };
-                diagnostics_gen.generateOptionalDiagnostics(param_server, param_handle) catch |err| switch (err) {
+                diagnostics_gen.generateOptionalDiagnostics(ctx, param_handle) catch |err| switch (err) {
                     error.Canceled => return error.Canceled,
                     error.OutOfMemory => {
                         log.err("generateDiagnostics: out of memory generating optional diagnostics", .{});
@@ -251,7 +229,7 @@ pub fn generateDiagnostics(server: *Server, handle: *DocumentStore.Handle) void 
                 return;
             }
 
-            diagnostics_gen.generateDiagnostics(param_server, param_handle) catch |err| switch (err) {
+            diagnostics_gen.generateDiagnostics(ctx, param_handle) catch |err| switch (err) {
                 error.Canceled => return error.Canceled,
                 error.OutOfMemory => {
                     log.err("generateDiagnostics: out of memory generating diagnostics", .{});
@@ -422,6 +400,9 @@ pub fn sendRequestSync(server: *Server, arena: std.mem.Allocator, comptime metho
     tracy_zone.setName(method);
 
     const descriptor = comptime registry.request(method);
+    if (comptime descriptor.scope == .feature) {
+        return @field(descriptor.Module, descriptor.func)(server.featureContext(arena), params);
+    }
     return @field(descriptor.Module, descriptor.func)(server, arena, params);
 }
 
