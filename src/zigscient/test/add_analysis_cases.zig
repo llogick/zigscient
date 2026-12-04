@@ -11,7 +11,7 @@ pub fn addCases(
     test_filters: []const []const u8,
 ) void {
     const cases_dir = b.path("src/zigscient/test/analysis");
-    const cases_path_from_root = b.root.root_dir.join(b.allocator, &.{"src/zigscient/test/analysis"}) catch @panic("OOM");
+    const cases_path_from_root = b.root().root_dir.join(b.allocator, &.{"src/zigscient/test/analysis"}) catch @panic("OOM");
 
     const check_exe = b.addExecutable(.{
         .name = "analysis_check",
@@ -20,7 +20,7 @@ pub fn addCases(
             .target = target,
             .optimize = optimize,
             .imports = &.{
-                .{ .name = "ls-kit", .module = b.modules.get("ls-kit").? },
+                .{ .name = "ls-kit", .module = b.package.modules.get("ls-kit").? },
             },
         }),
     });

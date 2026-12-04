@@ -22,7 +22,7 @@ pub const BuildConfig = struct {
         name: []const u8,
         path: []const u8,
     };
-    pub const AvailableOption = @FieldType(@FieldType(std.Build, "available_options_map").KV, "value");
+    pub const AvailableOption = @FieldType(@FieldType(std.Build.Package, "available_options_map").KV, "value");
 };
 
 pub const ServerToClient = struct {

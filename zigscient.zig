@@ -208,7 +208,7 @@ pub fn getVersion(b: *std.Build, opt_version_string: ?[]const u8) !std.SemanticV
     // Ensure git version changes get picked up.
     git: {
         const io = b.graph.io;
-        const git_file = b.root.openFile(io, ".git", .{ .allow_directory = false }) catch |err| switch (err) {
+        const git_file = b.root().openFile(io, ".git", .{ .allow_directory = false }) catch |err| switch (err) {
             error.IsDir => {
                 b.dependOnFileMetadata(b.path(".git/logs/HEAD"));
                 break :git;
@@ -361,7 +361,7 @@ fn createLsKitModule(
         ls_kit_module.linkSystemLibrary("advapi32", .{});
     }
 
-    b.modules.put(b.graph.arena, "ls-kit", ls_kit_module) catch @panic("OOM");
+    b.package.modules.put(b.graph.arena, "ls-kit", ls_kit_module) catch @panic("OOM");
 
     return ls_kit_module;
 }
@@ -455,5 +455,5 @@ pub fn pruneTopLevelSteps(b: *std.Build) void {
         "test-stack-traces",
         "objdump",
         "maker",
-    }) |tls_name| _ = b.top_level_steps.orderedRemove(tls_name);
+    }) |tls_name| _ = b.package.top_level_steps.orderedRemove(tls_name);
 }
