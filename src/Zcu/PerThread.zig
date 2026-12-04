@@ -727,6 +727,10 @@ pub fn updateFile(
                 comp.mutex.lockUncancelable(io);
                 defer comp.mutex.unlock(io);
                 try zcu.failed_files.putNoClobber(gpa, file_index, null);
+            } else {
+                assert(!file.is_builtin);
+                file.unloadTree(gpa);
+                file.unloadSource(gpa);
             }
             if (zir.loweringFailed()) {
                 file.status = .astgen_failure;
@@ -741,6 +745,9 @@ pub fn updateFile(
                 defer comp.mutex.unlock(io);
                 try zcu.failed_files.putNoClobber(gpa, file_index, null);
             } else {
+                file.unloadTree(gpa);
+                file.unloadSource(gpa);
+
                 file.status = .success;
             }
         },
