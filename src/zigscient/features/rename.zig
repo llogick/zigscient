@@ -7,10 +7,10 @@ const offsets = @import("../offsets.zig");
 
 const FeatureContext = @import("FeatureContext.zig");
 const Error = FeatureContext.Error;
-const references = @import("../handlers/references.zig");
+const references = @import("references.zig");
 
 pub fn renameHandler(ctx: FeatureContext, request: types.rename.Params) Error!?types.WorkspaceEdit {
-    const response = try references.referencesHandler(ctx, .{ .rename = request });
+    const response = try references.generalReferencesHandler(ctx, .{ .rename = request });
     return if (response) |rep| rep.rename else null;
 }
 

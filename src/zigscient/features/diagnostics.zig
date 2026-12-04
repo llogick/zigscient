@@ -5,7 +5,7 @@ const builtin = @import("builtin");
 const Ast = std.zig.Ast;
 const log = std.log.scoped(.diag);
 
-const FeatureContext = @import("../features/FeatureContext.zig");
+const FeatureContext = @import("FeatureContext.zig");
 const DocumentStore = @import("../DocumentStore.zig");
 const lsp = @import("lsp");
 const types = lsp.types;
