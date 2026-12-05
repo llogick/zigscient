@@ -5,27 +5,27 @@
     "type": "object",
     "properties": {
         "enable_snippets": {
-            "description": "Enables snippet completions when the client also supports them",
+            "description": "Enable snippet completions when the client also supports snippets. Snippets are used for things like keyword/boilerplate insertions and function-call argument placeholders.",
             "type": "boolean",
             "default": true
         },
         "enable_argument_placeholders": {
-            "description": "Whether to enable function argument placeholder completions",
+            "description": "Enable argument placeholders in function-call snippet completions. When a function is inserted as a snippet, each argument becomes a named tab-stop placeholder (e.g. `foo(name: value)` style). Works together with snippet completions.",
             "type": "boolean",
             "default": true
         },
         "completion_label_details": {
-            "description": "Whether to show the function signature in completion results. May improve readability in some editors when disabled",
+            "description": "Show the full function signature (parameter names and types) as the detail of completion items. Disable to show only a compact one-line detail (or none).",
             "type": "boolean",
             "default": true
         },
         "enable_build_on_save": {
-            "description": "Whether to enable build-on-save diagnostics. Will be automatically enabled if the `build.zig` has declared a 'check' step.\n\nFor more infromation, checkout the [Build-On-Save](https://zigtools.org/zls/guides/build-on-save/) Guide.",
+            "description": "Enable build-on-save diagnostics.\n\nWhen unset (the default), build-on-save is enabled and the `check` step of `build.zig` is run if it is declared (otherwise the default `install` step is used). Set to `true` to always run build-on-save or `false` to disable it.\n\nFor more information, see the [Build-On-Save](https://zigtools.org/zls/guides/build-on-save/) guide.",
             "type": "boolean",
             "default": null
         },
         "build_on_save_args": {
-            "description": "Specify which arguments should be passed to Zig when running build-on-save.\n\nIf the `build.zig` has declared a 'check' step, it will be preferred over the default 'install' step.",
+            "description": "Extra arguments to pass to `zig` when running build-on-save. They are appended to the default build invocation.",
             "type": "array",
             "items": {
                 "type": "string"
@@ -33,7 +33,7 @@
             "default": []
         },
         "semantic_tokens": {
-            "description": "Set level of semantic tokens. `partial` only includes information that requires semantic analysis.",
+            "description": "Set the level of semantic-token highlighting. `none` disables semantic tokens, `partial` only includes information that requires semantic analysis, and `full` (the default) includes everything.",
             "type": "string",
             "enum": [
                 "none",
@@ -43,97 +43,97 @@
             "default": "full"
         },
         "inlay_hints_show_variable_type_hints": {
-            "description": "Enable inlay hints for variable types",
+            "description": "Enable inlay hints for the inferred type of un-annotated variables (e.g. `var x = 0;`) and similar expressions such as catch/switch payloads and for-capture loop variables.",
             "type": "boolean",
             "default": true
         },
         "inlay_hints_show_struct_literal_field_type": {
-            "description": "Enable inlay hints for fields in struct and union literals",
+            "description": "Enable inlay hints for the resolved type of field values in struct and union literals.",
             "type": "boolean",
             "default": true
         },
         "inlay_hints_show_parameter_name": {
-            "description": "Enable inlay hints for parameter names",
+            "description": "Enable inlay hints for parameter names at function-call sites.",
             "type": "boolean",
             "default": true
         },
         "inlay_hints_show_builtin": {
-            "description": "Enable inlay hints for builtin functions",
+            "description": "Enable inlay hints for parameter names in calls to builtin functions. Requires `inlay_hints_show_parameter_name` to be enabled.",
             "type": "boolean",
             "default": true
         },
         "inlay_hints_exclude_single_argument": {
-            "description": "Don't show inlay hints for single argument calls",
+            "description": "Don't show inlay hints for calls that pass exactly one argument.",
             "type": "boolean",
             "default": true
         },
         "inlay_hints_hide_redundant_param_names": {
-            "description": "Hides inlay hints when parameter name matches the identifier (e.g. `foo: foo`)",
+            "description": "Hide inlay hints when the parameter name matches the argument's main token (e.g. `foo: foo`).",
             "type": "boolean",
             "default": false
         },
         "inlay_hints_hide_redundant_param_names_last_token": {
-            "description": "Hides inlay hints when parameter name matches the last token of a parameter node (e.g. `foo: bar.foo`, `foo: &foo`)",
+            "description": "Hide inlay hints when the parameter name matches the last token of the argument expression (e.g. `foo: bar.foo`, `foo: &foo`).",
             "type": "boolean",
             "default": false
         },
         "force_autofix": {
-            "description": "Work around editors that do not support 'source.fixall' code actions on save. This option may delivered a substandard user experience. Please refer to the installation guide to see which editors natively support code actions on save.",
+            "description": "Work around editors that do not support 'source.fixall' code actions on save. This may deliver a substandard user experience; see the installation guide to learn which editors natively support code actions on save.",
             "type": "boolean",
             "default": false
         },
         "warn_style": {
-            "description": "Enables warnings for style guideline mismatches",
+            "description": "Enable style diagnostics (currently: `./` is not needed in `@import` strings).",
             "type": "boolean",
             "default": false
         },
         "highlight_global_var_declarations": {
-            "description": "Whether to highlight global var declarations",
+            "description": "Emit a hint diagnostic at top-level `var` declarations.",
             "type": "boolean",
             "default": false
         },
         "skip_std_references": {
-            "description": "When true, skips searching for references in the standard library. Improves lookup speed for functions in user's code. Renaming and go-to-definition will continue to work as is",
+            "description": "Skip searching for references in the standard library. This speeds up reference lookups for code in your project; renaming and go-to-definition continue to work as before.",
             "type": "boolean",
             "default": false
         },
         "prefer_ast_check_as_child_process": {
-            "description": "Favor using `zig ast-check` instead of the builtin one",
+            "description": "Favor running `zig ast-check` as a child process over the built-in in-process check.",
             "type": "boolean",
             "default": true
         },
         "builtin_path": {
-            "description": "Override the path to 'builtin' module. Automatically resolved if unset.",
+            "description": "Override the path to the `builtin` module. Automatically resolved if unset.",
             "type": "string",
             "default": null
         },
         "zig_lib_path": {
-            "description": "Override the Zig library path. Will be automatically resolved using the 'zig_exe_path'.",
+            "description": "Override the Zig library path. Automatically resolved from the `zig_exe_path` (via `zig env`) if unset.",
             "type": "string",
             "default": null
         },
         "zig_exe_path": {
-            "description": "Specify the path to the Zig executable (not the directory). If unset, zig is looked up in `PATH`. e.g. `/path/to/zig-templeos-armless-1.0.0/zig`.",
+            "description": "Path to the Zig executable (not the directory), e.g. `/path/to/zig/zig`. If unset, `zig` is looked up in `PATH`.",
             "type": "string",
             "default": null
         },
         "global_cache_path": {
-            "description": "Path to a directory that will be used as zig's cache. Will default to `${KnownFolders.Cache}/zls`.",
+            "description": "Directory used as Zig's cache. Defaults to `${KnownFolders.Cache}/zig`.",
             "type": "string",
             "default": null
         },
         "disable_notifications": {
-            "description": "Disable LSP Notifications",
+            "description": "Disable notification and work-done-progress messages sent to the client.",
             "type": "boolean",
             "default": false
         },
         "disable_compilations": {
-            "description": "Disable the integrated incremental compilations functionality. NOTE: It's highly recommended that the server be restarted.",
+            "description": "Disable the integrated incremental compilation functionality. NOTE: It's highly recommended that the server be restarted after changing this.",
             "type": "boolean",
             "default": false
         },
         "disable_aira": {
-            "description": "Disable the AIR Analyzer (AIRA)",
+            "description": "Disable the AIR-based analyzer (AIRA) used to resolve types and fields in hover and completion.",
             "type": "boolean",
             "default": false
         }
