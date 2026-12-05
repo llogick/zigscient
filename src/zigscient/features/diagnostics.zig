@@ -577,8 +577,8 @@ pub const BuildOnSave = struct {
     worker: std.Io.Future(void),
     worker_state: *WorkerState,
 
-    const shared = @import("../build_runner/shared.zig");
-    const ServerToClient = shared.ServerToClient;
+    const shared = @import("../build_system_support/protocol.zig");
+    const ServerToClient = shared.BuildSystemServerToClient;
 
     const WorkerState = struct {
         mutex: std.Io.Mutex,

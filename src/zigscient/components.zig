@@ -50,6 +50,6 @@ comptime {
     const std = @import("std");
     std.testing.refAllDecls(@This());
 
-    std.testing.refAllDecls(@import("build_runner/check.zig"));
-    std.testing.refAllDecls(@import("build_runner/shared.zig"));
+    std.testing.refAllDecls(@import("build_system_support/version_support.zig"));
+    std.testing.refAllDecls(@import("build_system_support/protocol.zig"));
 }

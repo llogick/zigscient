@@ -326,7 +326,7 @@ pub const Manager = struct {
                 manager.bss_check = .failure_self_exe_path_null;
                 break :bss_check;
             }
-            manager.bss_check = if (@import("../build_runner/check.zig").isBuildRunnerSupported(zig_info.version)) .success else .failure_unsupported_zig_version;
+            manager.bss_check = if (@import("../build_system_support/version_support.zig").isBuildSystemSupported(zig_info.version)) .success else .failure_unsupported_zig_version;
         }
 
         if (settings.builtin_path == null) blk: {
@@ -770,9 +770,9 @@ const Server = @import("../Server.zig");
 const jsonrpc = @import("../transport.zig");
 const DocumentStore = @import("../DocumentStore.zig");
 const build_options = @import("build_options");
-const build_runner_shared = @import("../build_runner/shared.zig");
+const build_system_support = @import("../build_system_support/protocol.zig");
 const autofix = @import("../features/autofix.zig");
-const BuildOnSaveSupport = build_runner_shared.BuildOnSaveSupport;
+const BuildOnSaveSupport = build_system_support.BuildOnSaveSupport;
 
 pub fn resolveSettings(server: *Server) error{ Canceled, OutOfMemory }!void {
     var result = try server.settings_manager.resolveSettings(server.allocator);

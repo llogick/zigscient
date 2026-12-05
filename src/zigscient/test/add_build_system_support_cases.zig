@@ -1,5 +1,5 @@
-//! This file is imported by `../build.zig` to add build runner tests to the build system.
-//! See the `./build_runner_cases` subdirectory.
+//! This file is imported by `../zigscient.zig` to add build system support tests to the build system.
+//! See the `./build_system_support_cases` subdirectory.
 
 const std = @import("std");
 
@@ -8,16 +8,16 @@ pub fn addCases(
     test_step: *std.Build.Step,
     test_filters: []const []const u8,
 ) void {
-    const cases_dir = b.path("src/lsp_server/tests/build_runner_cases");
-    const cases_path_from_root = b.pathFromRoot("src/lsp_server/tests/build_runner_cases");
+    const cases_dir = b.path("src/zigscient/test/build_system_support_cases");
+    const cases_path_from_root = b.pathFromRoot("src/zigscient/test/build_system_support_cases");
 
     const check_exe = b.addExecutable(.{
-        .name = "build_runner_check",
+        .name = "build_system_support_check",
         .root_module = b.createModule(.{
-            .root_source_file = b.path("src/lsp_server/tests/build_runner_check.zig"),
+            .root_source_file = b.path("src/zigscient/test/build_system_support_check.zig"),
             .target = b.graph.host,
             .imports = &.{
-                .{ .name = "lsp-server", .module = b.modules.get("lsp-server").? },
+                .{ .name = "ls-kit", .module = b.package.modules.get("ls-kit").? },
             },
         }),
     });
@@ -44,13 +44,13 @@ pub fn addCases(
         const build_config_json_path = b.fmt("{s}/{s}.json", .{ cases_path_from_root, std.fs.path.stem(entry.name) });
         const expected_build_config_json = cases_dir.path(b, build_config_json_path);
 
-        const build_cmd = std.Build.Step.Run.create(b, b.fmt("run build runner ({s})", .{entry.name}));
+        const build_cmd = std.Build.Step.Run.create(b, b.fmt("run build system support ({s})", .{entry.name}));
         build_cmd.addFileArg(.{ .cwd_relative = b.graph.zig_exe });
         build_cmd.addArg("build");
         build_cmd.addArg("--build-file");
         build_cmd.addFileArg(build_file);
         build_cmd.addArg("--build-runner");
-        build_cmd.addFileArg(b.path("src/lsp_server/build_runner/build_runner.zig"));
+        build_cmd.addFileArg(b.path("src/zigscient/build_system_support/build_runner.zig"));
         build_cmd.addArg("--cache-dir");
         build_cmd.addDirectoryArg(.{ .cwd_relative = b.fmt("{f}", .{b.cache_root}) });
         build_cmd.addArg("--global-cache-dir");

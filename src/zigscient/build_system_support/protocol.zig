@@ -1,11 +1,11 @@
-//! Contains shared code between ZLS and it's custom build runner
+//! Contains shared code between ZLS and its custom build system runner
 
 const std = @import("std");
 const builtin = @import("builtin");
 const native_endian = builtin.target.cpu.arch.endian();
 const need_bswap = native_endian != .little;
 
-pub const BuildConfig = struct {
+pub const BuildSystemConfig = struct {
     roots_info_file: []const u8,
     // deps_build_roots: []NamePathPair,
     roots: []RootEntry,
@@ -25,7 +25,7 @@ pub const BuildConfig = struct {
     pub const AvailableOption = @FieldType(@FieldType(std.Build.Package, "available_options_map").KV, "value");
 };
 
-pub const ServerToClient = struct {
+pub const BuildSystemServerToClient = struct {
     pub const Header = extern struct {
         tag: Tag,
         bytes_len: u32,
@@ -80,6 +80,9 @@ pub const BuildOnSaveSupport = union(enum) {
     /// std.build.Watch requires `AT_HANDLE_FID` which is Linux 6.5+
     /// https://github.com/ziglang/zig/issues/20720
     pub const minimum_linux_version: std.SemanticVersion = .{ .major = 6, .minor = 5, .patch = 0 };
+
+    /// Minimum supported Zig version, taken from `build_options`.
+    pub const minimum_zig_version: std.SemanticVersion = std.SemanticVersion.parse(@import("build_options").minimum_runtime_zig_version_string) catch unreachable;
 
     /// Returns true if is comptime known that build on save is supported.
     pub inline fn isSupportedComptime() bool {

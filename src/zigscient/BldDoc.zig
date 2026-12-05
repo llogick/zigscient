@@ -13,7 +13,7 @@ pub const Configuration = struct {
     mutex: std.Io.Mutex = .init,
     loader_state: LoaderState = .ready,
     version: u32 = 0,
-    config: ?std.json.Parsed(Config) = null,
+    config: ?std.json.Parsed(BuildSystemConfig) = null,
     cfg_file_path: ?[]const u8 = null,
     roots: Roots = .init,
 
@@ -218,7 +218,7 @@ pub fn runTailor(build_file: *BldDoc, ds: *DocumentStore) !void {
         // We ignore unknown fields so people can roll
         // their own build runners in libraries with
         // the only requirement being general adherence
-        // to the BuildConfig type
+        // to the BuildSystemConfig type
         .ignore_unknown_fields = true,
         .allocate = .alloc_always,
     };
@@ -426,7 +426,7 @@ const ls_kit = @import("ls-kit");
 const std = @import("std");
 const uri_util = @import("uri.zig");
 const BuildOptions = @import("BuildOptions.zig");
-const Config = @import("build_runner/shared.zig").BuildConfig;
+const BuildSystemConfig = @import("build_system_support/protocol.zig").BuildSystemConfig;
 const DocumentStore = @import("DocumentStore.zig");
 const DiagnosticsCollection = @import("DiagnosticsCollection.zig");
 const tracy = @import("tracy");

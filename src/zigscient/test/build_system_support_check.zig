@@ -1,6 +1,6 @@
 //! This file implements a standalone executable that is used by
-//! `add_build_runner_cases.zig` to run build runner tests.
-//! See the `./build_runner_cases` subdirectory.
+//! `add_build_system_support_cases.zig` to run build system support tests.
+//! See the `./build_system_support_cases` subdirectory.
 
 const std = @import("std");
 const ls_kit = @import("ls-kit");
