@@ -238,7 +238,7 @@ pub fn loop(server: *Server) LoopError!void {
                     handle.setChangePending(true);
                 }
             }
-            try server.document_store.tailor_run_group.await(server.io);
+            try server.document_store.maker_run_group.await(server.io);
             try server.wait_group.await(server.io);
             server.wait_group = .init;
             try server.processMessageReportError(arena_allocator.state, message);

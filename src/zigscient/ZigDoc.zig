@@ -725,8 +725,8 @@ pub fn handleRootIdComment(zig_doc: *ZigDoc, ds: *DocumentStore, send_notificati
     const outcome = scanAndApplyRootIdComment(zig_doc, config, &send_noti);
     if (outcome == .already_applied) return;
 
-    if (ds.settings.bss_check == .success and config.roots.tailor_run_state == .pending)
-        ds.tailor_run_group.async(ds.io, BldDoc.triggerTailorRun, .{ build_file, ds });
+    if (ds.settings.bss_check == .success and config.roots.maker_run_state == .pending)
+        ds.maker_run_group.async(ds.io, BldDoc.triggerMakerRun, .{ build_file, ds });
 
     if (!send_noti or ds.settings.disable_notifications) return;
 
@@ -740,7 +740,7 @@ pub fn handleRootIdComment(zig_doc: *ZigDoc, ds: *DocumentStore, send_notificati
 /// Returns:
 /// - `.already_applied` when the comment is already applied — the caller should return immediately.
 /// - `.done` otherwise (including on bail-out), after which the caller should continue with
-///   the tailor run and notification logic.
+///   the maker run and notification logic.
 fn scanAndApplyRootIdComment(
     zig_doc: *ZigDoc,
     config: *BldDoc.Configuration,
@@ -772,7 +772,7 @@ fn scanAndApplyRootIdComment(
         }
         if (config.roots.index == roots_index and config.roots.explicitly_selected) return .already_applied;
         config.roots.index = roots_index;
-        config.roots.tailor_run_state = .pending;
+        config.roots.maker_run_state = .pending;
         config.roots.explicitly_selected = true;
         send_noti.* = true;
     }

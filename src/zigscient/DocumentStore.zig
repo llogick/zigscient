@@ -34,7 +34,7 @@ workspaces: *std.ArrayList(Server.Workspace),
 settings: ResolvedSettings,
 mutex: std.Io.Mutex = .init,
 wait_group: if (supports_build_system) std.Io.Group else void = if (supports_build_system) .init else {},
-tailor_run_group: if (supports_build_system) std.Io.Group else void = if (supports_build_system) .init else {},
+maker_run_group: if (supports_build_system) std.Io.Group else void = if (supports_build_system) .init else {},
 handles: std.StringArrayHashMapUnmanaged(*Handle) = .empty,
 build_files: if (supports_build_system) std.StringArrayHashMapUnmanaged(*BldDoc) else void = if (supports_build_system) .empty else {},
 diagnostics_collection: *DiagnosticsCollection,
@@ -50,7 +50,7 @@ progress_notifications: [@typeInfo(ProgressNotificationIndex).@"enum".field_name
         .title = "Retrieving Configuration",
     },
     .{
-        .id = request_ids.progress_prefix ++ "tailor",
+        .id = request_ids.progress_prefix ++ "maker",
         .title = "Preparing Build",
     },
     .{
@@ -61,7 +61,7 @@ progress_notifications: [@typeInfo(ProgressNotificationIndex).@"enum".field_name
 // Keep in sync with the `progress_notifications` field
 const ProgressNotificationIndex = enum {
     config_progress,
-    tlr_progress,
+    maker_progress,
     compilation_progress,
 };
 
@@ -101,7 +101,7 @@ pub const ResolvedSettings = struct {
 pub fn deinit(self: *DocumentStore) void {
     if (supports_build_system) {
         self.wait_group.cancel(self.io);
-        self.tailor_run_group.cancel(self.io);
+        self.maker_run_group.cancel(self.io);
     }
 
     for (self.handles.keys(), self.handles.values()) |uri, handle| {
@@ -664,7 +664,7 @@ fn loadBuildConfiguration(
             },
         ) catch |err| {
             const jargs = try std.mem.join(arena, " ", args.items);
-            log.err("Failed to run the IntegratedMaker: {t}\nCMD: {s}", .{ err, jargs });
+            log.err("Failed to run the integrated Maker: {t}\nCMD: {s}", .{ err, jargs });
             return error.RunFailed;
         };
     };

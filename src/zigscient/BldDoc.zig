@@ -1,4 +1,6 @@
-//! Holds a build.zig's Configuration and Build(Compilation)
+//! A build.zig document: its build-system configuration and the lazily-created Compilation.
+
+pub const FlatUri = []const u8;
 
 /// FlatUri path to a `build.zig`
 flat_uri: FlatUri,
@@ -27,7 +29,7 @@ pub const Roots = struct {
     index: u32 = 0,
     /// Whether the compile step was explicitly selected with $ls root_id
     explicitly_selected: bool = false,
-    tailor_run_state: enum {
+    maker_run_state: enum {
         pending,
         success,
         failure,
@@ -88,14 +90,17 @@ pub fn getConfiguration(self: *BldDoc, io: std.Io) *Configuration {
     return &self.configuration;
 }
 
+/// Returns true if the build configuration was loaded; collects the URIs of the
+/// packages from the configuration into `package_uris`.
+///
 /// Usage example:
 /// ```zig
-/// const package_uris: std.ArrayList([]const u8) = .empty;
+/// const package_uris: std.ArrayList(FlatUri) = .empty;
 /// defer {
-///     for (package_uris) |uri| allocator.free(uri);
+///     for (package_uris.items) |uri| allocator.free(uri);
 ///     package_uris.deinit(allocator);
 /// }
-/// const success = try build_file.collectBuildConfigPackageUris(allocator, &package_uris);
+/// const success = try build_file.collectBuildConfigPackageUris(io, allocator, &package_uris);
 /// ```
 pub fn collectBuildConfigPackageUris(
     self: *BldDoc,
@@ -117,8 +122,10 @@ pub fn collectBuildConfigPackageUris(
     return true;
 }
 
-pub fn triggerTailorRun(self: *BldDoc, ds: *DocumentStore) std.Io.Cancelable!void {
-    self.runTailor(ds) catch |err| switch (err) {
+/// Spawns the integrated Maker to extract compile step info for the selected root.
+/// Logs and swallows errors; the workspace reads `roots.maker_run_state` for the outcome.
+pub fn triggerMakerRun(self: *BldDoc, ds: *DocumentStore) std.Io.Cancelable!void {
+    self.runMaker(ds) catch |err| switch (err) {
         error.Canceled => |e| return e,
         error.RootId0TestStepNotExplicitlySelected => {
             log.warn("Skipped extracting compile step info: {q} : compile step index 0 is a test and not explicitly selected with '// $ls root_id 0'", .{self.flat_uri});
@@ -129,7 +136,9 @@ pub fn triggerTailorRun(self: *BldDoc, ds: *DocumentStore) std.Io.Cancelable!voi
     };
 }
 
-pub fn runTailor(build_file: *BldDoc, ds: *DocumentStore) !void {
+/// Spawns the integrated Maker (`self_file_path maker build`) and refreshes the
+/// compile-step `args` and `mods` of the selected root from its output.
+pub fn runMaker(build_file: *BldDoc, ds: *DocumentStore) !void {
     if (!std.process.can_spawn) return;
     if (ds.settings.bss_check != .success) return;
 
@@ -139,8 +148,8 @@ pub fn runTailor(build_file: *BldDoc, ds: *DocumentStore) !void {
     const config = build_file.getConfiguration(io);
     defer config.release(io);
 
-    if (config.roots.tailor_run_state != .pending) return;
-    errdefer config.roots.tailor_run_state = .failure;
+    if (config.roots.maker_run_state != .pending) return;
+    errdefer config.roots.maker_run_state = .failure;
 
     const map = config.roots.map;
     if (!(config.roots.index < map.count())) return error.RequestedRootIndexOOB;
@@ -174,7 +183,7 @@ pub fn runTailor(build_file: *BldDoc, ds: *DocumentStore) !void {
         try arena.print("{s}{}", .{ ls_kit.Maker.step_index_arg_prefix, step_index }),
     });
 
-    var token = ds.notifyProgressStart(.tlr_progress, build_file.flat_uri);
+    var token = ds.notifyProgressStart(.maker_progress, build_file.flat_uri);
     defer if (token) |t| {
         ds.notifyProgressEnd(t, .success);
         token = null;
@@ -184,7 +193,7 @@ pub fn runTailor(build_file: *BldDoc, ds: *DocumentStore) !void {
         token = null;
     };
 
-    const tailor_run_result = blk: {
+    const maker_run_result = blk: {
         const tracy_zone2 = tracy.trace(@src());
         defer tracy_zone2.end();
         break :blk try std.process.run(
@@ -198,7 +207,7 @@ pub fn runTailor(build_file: *BldDoc, ds: *DocumentStore) !void {
         );
     };
 
-    const is_ok = switch (tailor_run_result.term) {
+    const is_ok = switch (maker_run_result.term) {
         .exited => |exit_code| exit_code == 0,
         else => false,
     };
@@ -208,7 +217,7 @@ pub fn runTailor(build_file: *BldDoc, ds: *DocumentStore) !void {
 
         log.err(
             "Failed to compile {q} from {q}\nDIR: {s}\nCMD: {s}\nERR:\n{s}",
-            .{ map.values()[config.roots.index].name, build_file.flat_uri, cwd, joined, tailor_run_result.stderr },
+            .{ map.values()[config.roots.index].name, build_file.flat_uri, cwd, joined, maker_run_result.stderr },
         );
 
         return error.RunFailed;
@@ -225,17 +234,17 @@ pub fn runTailor(build_file: *BldDoc, ds: *DocumentStore) !void {
     const json = std.json.parseFromSlice(
         ls_kit.Maker.CompileStepsInfo,
         arena,
-        tailor_run_result.stdout[if (std.mem.findLast(u8, tailor_run_result.stdout, ls_kit.Maker.custom_json_data_prefix ++ "{")) |cjdi| cjdi + ls_kit.Maker.custom_json_data_prefix.len else 0..],
+        maker_run_result.stdout[if (std.mem.findLast(u8, maker_run_result.stdout, ls_kit.Maker.custom_json_data_prefix ++ "{")) |cjdi| cjdi + ls_kit.Maker.custom_json_data_prefix.len else 0..],
         parse_options,
     ) catch {
-        log.err("Unexpected IntegratedMaker output:\n{s}", .{tailor_run_result.stdout});
+        log.err("Unexpected Maker output:\n{s}", .{maker_run_result.stdout});
         return error.InvalidBuildConfig;
     };
     defer json.deinit();
 
     for (json.value.compile_steps_info) |csi| {
         const cs = config.roots.map.getPtr(@backingInt(csi.index)) orelse {
-            log.debug("runTailor: received data for an inactive compile step index: {}", .{csi.index});
+            log.debug("runMaker: received data for an inactive compile step index: {}", .{csi.index});
             continue;
         };
 
@@ -261,7 +270,7 @@ pub fn runTailor(build_file: *BldDoc, ds: *DocumentStore) !void {
         }
     }
 
-    config.roots.tailor_run_state = .success;
+    config.roots.maker_run_state = .success;
 
     for (ds.workspaces.items) |wrkspc_item| {
         if (std.mem.eql(u8, build_file.flat_uri, wrkspc_item.build_file_uri orelse continue)) {
@@ -292,7 +301,7 @@ fn destroyCompilation(self: *BldDoc, ds: *DocumentStore, do_retain_capacity: boo
         comp.destroy();
     }
     if (self.build.state) |state| {
-        ds.diagnostics_collection.clearErrorBundle(self.build.state.?.diag_tag);
+        ds.diagnostics_collection.clearErrorBundle(state.diag_tag);
         state.deinit(ds.allocator);
         self.build.state = null;
     }
@@ -428,12 +437,9 @@ const uri_util = @import("uri.zig");
 const BuildOptions = @import("BuildOptions.zig");
 const BuildSystemConfig = @import("build_system_support/protocol.zig").BuildSystemConfig;
 const DocumentStore = @import("DocumentStore.zig");
-const DiagnosticsCollection = @import("DiagnosticsCollection.zig");
 const tracy = @import("tracy");
 
 const log = std.log.scoped(.ls_bdoc);
-
-pub const FlatUri = []const u8;
 
 /// Compiler and Compilation declarations
 pub const compiler = @import("compiler");
