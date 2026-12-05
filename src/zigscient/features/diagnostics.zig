@@ -16,6 +16,7 @@ const URI = @import("../uri.zig");
 const code_actions = @import("code_actions.zig");
 const tracy = @import("tracy");
 const DiagnosticsCollection = @import("../DiagnosticsCollection.zig");
+const compiler = @import("compiler");
 
 const Zir = std.zig.Zir;
 
@@ -102,6 +103,104 @@ pub fn generateOptionalDiagnostics(
     ctx.diagnostics_collection.publishDiagnostics() catch |err| switch (err) {
         error.Canceled => return error.Canceled,
         else => log.err("failed to publish diagnostics: {}", .{err}),
+    };
+}
+
+/// Generates diagnostics for `handle`, including the project/compilation
+/// diagnostics when the document belongs to a build.
+pub fn generateProjectDiagnostics(
+    ctx: FeatureContext,
+    handle: *DocumentStore.Handle,
+) std.Io.Cancelable!void {
+    if (handle.getChangePending() == true) return;
+
+    if (!DocumentStore.isBuildFile(handle.uri) and handle.tree.errors.len == 0) proj_diags: {
+        const build = build: {
+            if (handle.computed_data.build) |build| break :build build;
+            if (handle.closest_build_file_uri) |build_file_uri| {
+                const build_file = ctx.document_store.getBuildFile(build_file_uri) orelse break :proj_diags;
+                break :build &build_file.build;
+            }
+            break :proj_diags;
+        };
+
+        try build.mutex.lock(ctx.io);
+        defer build.mutex.unlock(ctx.io);
+
+        const comp = build.compilation orelse break :proj_diags;
+        const project_root_path = build.state.?.project_root_path orelse {
+            log.err("compilation_state.project_root_path is null", .{});
+            break :proj_diags;
+        };
+
+        const token = ctx.document_store.notifyProgressStart(.compilation_progress, project_root_path);
+        errdefer if (token) |t| ctx.document_store.notifyProgressEnd(t, .failure);
+
+        comp.file_system_inputs.?.clearRetainingCapacity();
+        compiler.Compilation.Zcu.PerThread.Id.recursive_depth = 1;
+        compiler.Compilation.Zcu.PerThread.Id.recursive_tid = .main;
+        comp.update(.none) catch |err| switch (err) {
+            error.Canceled => return error.Canceled,
+            error.OutOfMemory => {
+                log.err("generateDiagnostics: out of memory updating compilation", .{});
+                if (token) |t| ctx.document_store.notifyProgressEnd(t, .failure);
+                break :proj_diags;
+            },
+            else => break :proj_diags,
+        };
+
+        build.has_completed_once = true;
+
+        var error_bundle = comp.getAllErrorsAlloc() catch {
+            log.err("generateDiagnostics: out of memory collecting errors", .{});
+            if (token) |t| ctx.document_store.notifyProgressEnd(t, .failure);
+            break :proj_diags;
+        };
+        defer error_bundle.deinit(ctx.document_store.allocator);
+
+        ctx.diagnostics_collection.clearDiagnosticsTagForHandle(.parse, handle.uri);
+
+        build.state.?.diag_rev_id += 1;
+
+        ctx.diagnostics_collection.pushErrorBundle(
+            build.state.?.diag_tag,
+            build.state.?.diag_rev_id,
+            project_root_path,
+            error_bundle,
+        ) catch {
+            log.err("generateDiagnostics: out of memory pushing error bundle", .{});
+            if (token) |t| ctx.document_store.notifyProgressEnd(t, .failure);
+            break :proj_diags;
+        };
+        ctx.diagnostics_collection.collectNotVisibleErrMessages(
+            ctx.document_store,
+            build.state.?.diag_tag,
+            build.state.?.diag_rev_id,
+            project_root_path,
+            error_bundle,
+        ) catch {
+            log.err("generateDiagnostics: out of memory collecting not-visible error messages", .{});
+            if (token) |t| ctx.document_store.notifyProgressEnd(t, .failure);
+            break :proj_diags;
+        };
+        generateOptionalDiagnostics(ctx, handle) catch |err| switch (err) {
+            error.Canceled => return error.Canceled,
+            error.OutOfMemory => {
+                log.err("generateDiagnostics: out of memory generating optional diagnostics", .{});
+                if (token) |t| ctx.document_store.notifyProgressEnd(t, .failure);
+                return;
+            },
+        };
+        if (token) |t| ctx.document_store.notifyProgressEnd(t, .success);
+        return;
+    }
+
+    generateDiagnostics(ctx, handle) catch |err| switch (err) {
+        error.Canceled => return error.Canceled,
+        error.OutOfMemory => {
+            log.err("generateProjectDiagnostics: out of memory generating diagnostics", .{});
+            return;
+        },
     };
 }
 

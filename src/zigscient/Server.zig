@@ -30,8 +30,6 @@ const diagnostics_gen = ls_kit.diagnostics;
 
 pub const Workspace = @import("Workspace.zig");
 
-const compiler = @import("compiler");
-
 const log = std.log.scoped(.ls_server);
 
 // public fields
@@ -93,99 +91,7 @@ pub fn generateDiagnostics(server: *Server, handle: *DocumentStore.Handle) void 
     const do = struct {
         fn do(param_server: *Server, param_handle: *DocumentStore.Handle) std.Io.Cancelable!void {
             const ctx = param_server.featureContext(param_server.allocator);
-            if (param_handle.getChangePending() == true) {
-                // log.err("!genDiag  : early exit", .{});
-                return;
-            }
-
-            if (!DocumentStore.isBuildFile(param_handle.uri) and param_handle.tree.errors.len == 0) proj_diags: {
-                const build = build: {
-                    if (param_handle.computed_data.build) |build| break :build build;
-                    if (param_handle.closest_build_file_uri) |build_file_uri| {
-                        const build_file = param_server.document_store.getBuildFile(build_file_uri) orelse break :proj_diags;
-                        break :build &build_file.build;
-                    }
-                    break :proj_diags;
-                };
-
-                try build.mutex.lock(param_server.io);
-                defer build.mutex.unlock(param_server.io);
-
-                const comp = build.compilation orelse break :proj_diags;
-                const project_root_path = build.state.?.project_root_path orelse {
-                    log.err("compilation_state.project_root_path is null", .{});
-                    break :proj_diags;
-                };
-
-                const token = param_server.document_store.notifyProgressStart(.compilation_progress, project_root_path);
-                errdefer if (token) |t| param_server.document_store.notifyProgressEnd(t, .failure);
-
-                comp.file_system_inputs.?.clearRetainingCapacity();
-                compiler.Compilation.Zcu.PerThread.Id.recursive_depth = 1;
-                compiler.Compilation.Zcu.PerThread.Id.recursive_tid = .main;
-                comp.update(.none) catch |err| switch (err) {
-                    error.Canceled => return error.Canceled,
-                    error.OutOfMemory => {
-                        log.err("generateDiagnostics: out of memory updating compilation", .{});
-                        if (token) |t| param_server.document_store.notifyProgressEnd(t, .failure);
-                        break :proj_diags;
-                    },
-                    else => break :proj_diags,
-                };
-
-                build.has_completed_once = true;
-
-                var error_bundle = comp.getAllErrorsAlloc() catch {
-                    log.err("generateDiagnostics: out of memory collecting errors", .{});
-                    if (token) |t| param_server.document_store.notifyProgressEnd(t, .failure);
-                    break :proj_diags;
-                };
-                defer error_bundle.deinit(param_server.document_store.allocator);
-
-                param_server.diagnostics_collection.clearDiagnosticsTagForHandle(.parse, param_handle.uri);
-
-                build.state.?.diag_rev_id += 1;
-
-                param_server.diagnostics_collection.pushErrorBundle(
-                    build.state.?.diag_tag,
-                    build.state.?.diag_rev_id,
-                    project_root_path,
-                    error_bundle,
-                ) catch {
-                    log.err("generateDiagnostics: out of memory pushing error bundle", .{});
-                    if (token) |t| param_server.document_store.notifyProgressEnd(t, .failure);
-                    break :proj_diags;
-                };
-                param_server.diagnostics_collection.collectNotVisibleErrMessages(
-                    &param_server.document_store,
-                    build.state.?.diag_tag,
-                    build.state.?.diag_rev_id,
-                    project_root_path,
-                    error_bundle,
-                ) catch {
-                    log.err("generateDiagnostics: out of memory collecting not-visible error messages", .{});
-                    if (token) |t| param_server.document_store.notifyProgressEnd(t, .failure);
-                    break :proj_diags;
-                };
-                diagnostics_gen.generateOptionalDiagnostics(ctx, param_handle) catch |err| switch (err) {
-                    error.Canceled => return error.Canceled,
-                    error.OutOfMemory => {
-                        log.err("generateDiagnostics: out of memory generating optional diagnostics", .{});
-                        if (token) |t| param_server.document_store.notifyProgressEnd(t, .failure);
-                        return;
-                    },
-                };
-                if (token) |t| param_server.document_store.notifyProgressEnd(t, .success);
-                return;
-            }
-
-            diagnostics_gen.generateDiagnostics(ctx, param_handle) catch |err| switch (err) {
-                error.Canceled => return error.Canceled,
-                error.OutOfMemory => {
-                    log.err("generateDiagnostics: out of memory generating diagnostics", .{});
-                    return;
-                },
-            };
+            return diagnostics_gen.generateProjectDiagnostics(ctx, param_handle);
         }
     }.do;
     server.wait_group.async(server.io, do, .{ server, handle });
