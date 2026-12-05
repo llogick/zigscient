@@ -303,7 +303,7 @@ fn functionTypeCompletion(
 
     const info = func_ty.data.function;
 
-    const config = builder.ctx.config;
+    const settings = builder.ctx.settings;
 
     const has_self_param = if (parent_container_ty) |container_ty| blk: {
         if (container_ty.is_type_val) break :blk false;
@@ -318,7 +318,7 @@ fn functionTypeCompletion(
         .snippet => snippet: {
             std.debug.assert(builder.use_snippets);
 
-            if (config.enable_argument_placeholders) {
+            if (settings.enable_argument_placeholders) {
                 break :snippet try builder.asta.stringifyFunction(.{
                     .info = info,
                     .include_fn_keyword = false,
@@ -362,7 +362,7 @@ fn functionTypeCompletion(
             .include_fn_keyword = false,
             .include_name = false,
             .skip_first_param = has_self_param,
-            .parameters = if (config.completion_label_details)
+            .parameters = if (settings.completion_label_details)
                 .{ .show = .{
                     .include_modifiers = true,
                     .include_names = true,
@@ -557,8 +557,8 @@ fn completeBuiltin(builder: *Builder) error{OutOfMemory}!void {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
-    const config = builder.ctx.config;
-    const use_placeholders = builder.use_snippets and config.enable_argument_placeholders;
+    const settings = builder.ctx.settings;
+    const use_placeholders = builder.use_snippets and settings.enable_argument_placeholders;
 
     const insert_range, const replace_range, const new_text_format = prepareFunctionCompletion(builder);
 
@@ -875,7 +875,7 @@ fn completeFileSystemStringLiteral(builder: *Builder, pos_context: Asta.Position
 
     if (pos_context == .import_string_literal) {
         try builder.completions.ensureUnusedCapacity(builder.arena, 2);
-        if (store.config.zig_lib_dir) |zig_lib_dir| {
+        if (store.settings.zig_lib_dir) |zig_lib_dir| {
             builder.completions.appendAssumeCapacity(.{
                 .label = "std",
                 .kind = .Module,
@@ -883,7 +883,7 @@ fn completeFileSystemStringLiteral(builder: *Builder, pos_context: Asta.Position
                 .sortText = "1",
             });
         }
-        if (store.config.builtin_path) |builtin_path| {
+        if (store.settings.builtin_path) |builtin_path| {
             builder.completions.appendAssumeCapacity(.{
                 .label = "builtin",
                 .kind = .Module,
@@ -1034,7 +1034,7 @@ pub fn completionAtIndex(
         .orig_handle = handle,
         .source_index = source_index,
         .completions = .empty,
-        .use_snippets = ctx.config.enable_snippets and ctx.client_capabilities.supports_snippets,
+        .use_snippets = ctx.settings.enable_snippets and ctx.client_capabilities.supports_snippets,
     };
     const source = handle.tree.source;
 

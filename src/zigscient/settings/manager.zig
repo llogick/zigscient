@@ -1,6 +1,6 @@
-//! Reads and resolves configuration options: loads `zls.json`, keeps the
-//! per-source (frontend, initialize, configuration) configuration in memory,
-//! resolves and validates it, and reports what changed.
+//! Reads and resolves settings: loads `zls.json`, keeps the
+//! per-source (frontend, initialize, configuration) settings in memory,
+//! resolves and validates them, and reports what changed.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -17,10 +17,10 @@ pub const Manager = struct {
     io: std.Io,
     allocator: std.mem.Allocator,
     environ_map: *std.process.Environ.Map,
-    config: Default,
+    settings: Default,
     self_file_path: ?[]const u8,
     zig_info: ?struct {
-        /// Same as `Manager.config.zig_exe_path.?`
+        /// Same as `Manager.settings.zig_exe_path.?`
         path: []const u8,
         version: std.SemanticVersion,
         env: zig_util.ZigEnv,
@@ -35,8 +35,8 @@ pub const Manager = struct {
     bss_check: BssCheckState,
     impl: struct {
         is_dirty: bool,
-        configs: std.EnumArray(Tag, UnresolvedConfig),
-        /// Every changed configuration will increase the amount of memory
+        settings: std.EnumArray(Tag, UnresolvedSettings),
+        /// Every changed setting will increase the amount of memory
         /// allocated by the arena. This is unlikely to cause high memory
         /// consumption since the user is probably not going set settings
         /// often in one session.
@@ -71,10 +71,10 @@ pub const Manager = struct {
                 .wasi => try std.process.Preopens.init(arena_allocator.allocator()),
                 else => {},
             },
-            .config = .{},
+            .settings = .{},
             .impl = .{
                 .is_dirty = true,
-                .configs = .initFill(.{}),
+                .settings = .initFill(.{}),
                 .arena = arena_allocator.state,
             },
         };
@@ -91,9 +91,9 @@ pub const Manager = struct {
         manager.* = undefined;
     }
 
-    /// Defines independent configuration option providers. Ordered in increasing priority.
+    /// Defines independent settings providers. Ordered in increasing priority.
     pub const Tag = enum {
-        /// Configuration provided when the server has been created (`main.zig`).
+        /// Settings provided when the server has been created (`main.zig`).
         frontend,
         /// `initializationOptions` during `initialize`
         lsp_initialization,
@@ -104,17 +104,17 @@ pub const Manager = struct {
     pub fn loadValues(
         settman: *Manager,
         server: *Server,
-        maybe_config_path: ?[]const u8,
+        maybe_settings_path: ?[]const u8,
     ) error{ Canceled, OutOfMemory }!void {
         const tracy_zone = tracy.trace(@src());
         defer tracy_zone.end();
 
         var arena: std.heap.ArenaAllocator = .init(settman.allocator);
         defer arena.deinit();
-        var config: Default = .{};
+        var settings: Default = .{};
 
         blk: {
-            var result = if (maybe_config_path) |settings_file_path|
+            var result = if (maybe_settings_path) |settings_file_path|
                 try loadFromFile(settman.io, settman.allocator, settings_file_path)
             else
                 try loadFromSystem(settman.io, settman.allocator, settman.environ_map);
@@ -123,20 +123,20 @@ pub const Manager = struct {
             switch (result) {
                 .success => |*ok| {
                     log.info("$ Loaded {q}.", .{ok.path});
-                    config = ok.values;
+                    settings = ok.values;
                     arena.state = ok.arena;
                     ok.arena = .{};
                 },
                 .failure => |payload| {
                     const message = try payload.toMessage(settman.allocator) orelse break :blk;
                     defer settman.allocator.free(message);
-                    jsonrpc.showMessage(server, .Error, "Failed to load configuration options:\n{s}", .{message});
+                    jsonrpc.showMessage(server, .Error, "Failed to load settings:\n{s}", .{message});
                 },
                 .not_found => {},
             }
         }
 
-        if (config.global_cache_path == null) blk: {
+        if (settings.global_cache_path == null) blk: {
             if (builtin.target.os.tag == .wasi) {
                 // will default to `/cache`
                 break :blk;
@@ -148,57 +148,57 @@ pub const Manager = struct {
             };
             defer settman.allocator.free(cache_dir_path);
 
-            config.global_cache_path = try std.fs.path.join(arena.allocator(), &.{ cache_dir_path, "zig" });
+            settings.global_cache_path = try std.fs.path.join(arena.allocator(), &.{ cache_dir_path, "zig" });
         }
 
-        try server.config_manager.setConfiguration2(.frontend, &config);
+        try server.settings_manager.setSettingsFromDefault(.frontend, &settings);
     }
 
-    /// Does not resolve or validate config options until `resolveConfiguration` has been called.
-    pub fn setConfiguration(
+    /// Does not resolve or validate settings until `resolveSettings` has been called.
+    pub fn setSettings(
         manager: *Manager,
         tag: Tag,
-        config: *const UnresolvedConfig,
+        settings: *const UnresolvedSettings,
     ) error{OutOfMemory}!void {
         var arena_allocator: std.heap.ArenaAllocator = manager.impl.arena.promote(manager.allocator);
         defer manager.impl.arena = arena_allocator.state;
 
-        var duped: UnresolvedConfig = .{};
-        inline for (comptime std.meta.fieldNames(UnresolvedConfig), comptime std.meta.fieldTypes(UnresolvedConfig)) |field_name, field_type| {
-            @field(duped, field_name) = try option.dupe(field_type, @field(config, field_name), arena_allocator.allocator());
+        var duped: UnresolvedSettings = .{};
+        inline for (comptime std.meta.fieldNames(UnresolvedSettings), comptime std.meta.fieldTypes(UnresolvedSettings)) |field_name, field_type| {
+            @field(duped, field_name) = try option.dupe(field_type, @field(settings, field_name), arena_allocator.allocator());
         }
-        manager.impl.configs.set(tag, duped);
+        manager.impl.settings.set(tag, duped);
         manager.impl.is_dirty = true;
     }
 
-    /// Does not resolve or validate config options until `resolveConfiguration` has been called.
-    pub fn setConfiguration2(
+    /// Does not resolve or validate settings until `resolveSettings` has been called.
+    pub fn setSettingsFromDefault(
         manager: *Manager,
         tag: Tag,
-        config: *const Default,
+        settings: *const Default,
     ) error{OutOfMemory}!void {
-        var cfg: UnresolvedConfig = .{};
+        var cfg: UnresolvedSettings = .{};
         inline for (comptime std.meta.fieldNames(Default)) |field_name| {
-            @field(cfg, field_name) = @field(config, field_name);
+            @field(cfg, field_name) = @field(settings, field_name);
         }
-        try manager.setConfiguration(tag, &cfg);
+        try manager.setSettings(tag, &cfg);
     }
 
-    pub const ResolveConfigurationResult = struct {
+    pub const ResolveSettingsResult = struct {
         did_change: DidChange,
         messages: [][]const u8,
 
-        pub fn deinit(result: *ResolveConfigurationResult, allocator: std.mem.Allocator) void {
+        pub fn deinit(result: *ResolveSettingsResult, allocator: std.mem.Allocator) void {
             for (result.messages) |msg| allocator.free(msg);
             allocator.free(result.messages);
             result.* = undefined;
         }
     };
 
-    pub fn resolveConfiguration(
+    pub fn resolveSettings(
         manager: *Manager,
         result_allocator: std.mem.Allocator,
-    ) error{ Canceled, OutOfMemory }!ResolveConfigurationResult {
+    ) error{ Canceled, OutOfMemory }!ResolveSettingsResult {
         if (!manager.impl.is_dirty) {
             return .{
                 .did_change = .{},
@@ -212,14 +212,14 @@ pub const Manager = struct {
 
         const io = manager.io;
 
-        var config: Default = .{
+        var settings: Default = .{
             .zig_lib_path = if (builtin.os.tag == .wasi) "/lib" else null,
             .global_cache_path = if (builtin.os.tag == .wasi) "/cache" else null,
         };
-        for (manager.impl.configs.values) |unresolved_config| {
-            inline for (comptime std.meta.fieldNames(UnresolvedConfig)) |field_name| {
-                if (@field(unresolved_config, field_name)) |new_value| {
-                    @field(config, field_name) = new_value;
+        for (manager.impl.settings.values) |unresolved_settings| {
+            inline for (comptime std.meta.fieldNames(UnresolvedSettings)) |field_name| {
+                if (@field(unresolved_settings, field_name)) |new_value| {
+                    @field(settings, field_name) = new_value;
                 }
             }
         }
@@ -230,16 +230,16 @@ pub const Manager = struct {
             messages.deinit(result_allocator);
         }
 
-        try validateConfiguration(io, result_allocator, &config, &messages);
+        try validateSettings(io, result_allocator, &settings, &messages);
 
-        if (config.zig_exe_path == null) blk: {
+        if (settings.zig_exe_path == null) blk: {
             if (!std.process.can_spawn) break :blk;
             const zig_exe_path = try zig_util.findZig(io, manager.allocator, manager.environ_map) orelse break :blk;
             defer manager.allocator.free(zig_exe_path);
-            config.zig_exe_path = try arena.dupe(u8, zig_exe_path);
+            settings.zig_exe_path = try arena.dupe(u8, zig_exe_path);
         }
 
-        if (config.zig_exe_path) |exe_path| unresolved_zig: {
+        if (settings.zig_exe_path) |exe_path| unresolved_zig: {
             if (!std.process.can_spawn) break :unresolved_zig;
 
             const zig_env = try zig_util.getZigEnv(io, manager.allocator, arena, exe_path) orelse break :unresolved_zig;
@@ -256,13 +256,13 @@ pub const Manager = struct {
             };
         }
 
-        if (config.zig_lib_path == null) blk: {
+        if (settings.zig_lib_path == null) blk: {
             if (!std.process.can_spawn) break :blk;
             const zig_info = manager.zig_info orelse break :blk;
             const zig_lib_dir = zig_info.env.lib_dir orelse break :blk;
 
             if (std.fs.path.isAbsolute(zig_lib_dir)) {
-                config.zig_lib_path = try arena.dupe(u8, zig_lib_dir);
+                settings.zig_lib_path = try arena.dupe(u8, zig_lib_dir);
             } else {
                 const cwd = std.process.currentPathAlloc(io, manager.allocator) catch |err| switch (err) {
                     error.OutOfMemory => return error.OutOfMemory,
@@ -272,12 +272,12 @@ pub const Manager = struct {
                     },
                 };
                 defer manager.allocator.free(cwd);
-                config.zig_lib_path = try std.fs.path.join(arena, &.{ cwd, zig_lib_dir });
+                settings.zig_lib_path = try std.fs.path.join(arena, &.{ cwd, zig_lib_dir });
             }
         }
 
         for (
-            [_]*?[]const u8{ &config.zig_lib_path, &config.global_cache_path },
+            [_]*?[]const u8{ &settings.zig_lib_path, &settings.global_cache_path },
             [_]*?std.Build.Cache.Directory{ &manager.zig_lib_dir, &manager.global_cache_dir },
             [_]enum { open, create }{ .open, .create },
             [_][]const u8{ "zig library", "global cache" },
@@ -329,7 +329,7 @@ pub const Manager = struct {
             manager.bss_check = if (@import("../build_runner/check.zig").isBuildRunnerSupported(zig_info.version)) .success else .failure_unsupported_zig_version;
         }
 
-        if (config.builtin_path == null) blk: {
+        if (settings.builtin_path == null) blk: {
             if (!std.process.can_spawn) break :blk;
             const zig_info = manager.zig_info orelse break :blk;
             const global_cache_dir = manager.global_cache_dir orelse break :blk;
@@ -369,14 +369,14 @@ pub const Manager = struct {
                 },
             };
 
-            config.builtin_path = try global_cache_dir.join(arena, &.{"default_builtin_source.zig"});
+            settings.builtin_path = try global_cache_dir.join(arena, &.{"default_builtin_source.zig"});
         }
 
         var did_change: DidChange = .{};
 
         inline for (comptime std.meta.fieldNames(Default), comptime std.meta.fieldTypes(Default)) |field_name, field_type| {
-            const old_value = &@field(manager.config, field_name);
-            const new_value = @field(config, field_name);
+            const old_value = &@field(manager.settings, field_name);
+            const new_value = @field(settings, field_name);
 
             const is_eql = option.eql(field_type, old_value.*, new_value);
             @field(did_change, field_name) = !is_eql;
@@ -393,20 +393,20 @@ pub const Manager = struct {
         };
     }
 
-    fn validateConfiguration(
+    fn validateSettings(
         io: std.Io,
         allocator: std.mem.Allocator,
-        config: *Default,
+        settings: *Default,
         messages: *std.ArrayList([]const u8),
     ) error{ Canceled, OutOfMemory }!void {
         if (builtin.os.tag == .wasi) return;
 
-        var values: [file_system_config_options.len]*?[]const u8 = undefined;
-        inline for (file_system_config_options, &values) |file_config, *value| {
-            value.* = &@field(config, file_config.name);
+        var values: [file_system_settings.len]*?[]const u8 = undefined;
+        inline for (file_system_settings, &values) |file_setting, *value| {
+            value.* = &@field(settings, file_setting.name);
         }
 
-        for (file_system_config_options, &values) |file_config, value| {
+        for (file_system_settings, &values) |file_setting, value| {
             const is_ok = if (value.*) |path| ok: {
                 // Convert `""` to `null`
                 if (path.len == 0) {
@@ -419,23 +419,23 @@ pub const Manager = struct {
                     try messages.ensureUnusedCapacity(allocator, 1);
                     messages.appendAssumeCapacity(try std.fmt.allocPrint(
                         allocator,
-                        "config option '{s}': expected absolute path but got '{s}'",
-                        .{ file_config.name, path },
+                        "setting '{s}': expected absolute path but got '{s}'",
+                        .{ file_setting.name, path },
                     ));
                     break :ok false;
                 }
 
-                switch (file_config.kind) {
+                switch (file_setting.kind) {
                     .file => {
                         const file = std.Io.Dir.openFileAbsolute(io, path, .{}) catch |err| switch (err) {
                             error.Canceled => return error.Canceled,
                             else => {
-                                if (file_config.is_accessible) {
+                                if (file_setting.is_accessible) {
                                     try messages.ensureUnusedCapacity(allocator, 1);
                                     messages.appendAssumeCapacity(try std.fmt.allocPrint(
                                         allocator,
-                                        "config option '{s}': invalid file path '{s}': {}",
-                                        .{ file_config.name, path, err },
+                                        "setting '{s}': invalid file path '{s}': {}",
+                                        .{ file_setting.name, path, err },
                                     ));
                                     break :ok false;
                                 }
@@ -450,8 +450,8 @@ pub const Manager = struct {
                                 try messages.ensureUnusedCapacity(allocator, 1);
                                 messages.appendAssumeCapacity(try std.fmt.allocPrint(
                                     allocator,
-                                    "config option '{s}': failed to access '{s}': {}",
-                                    .{ file_config.name, path, err },
+                                    "setting '{s}': failed to access '{s}': {}",
+                                    .{ file_setting.name, path, err },
                                 ));
                                 break :ok true;
                             },
@@ -461,8 +461,8 @@ pub const Manager = struct {
                                 try messages.ensureUnusedCapacity(allocator, 1);
                                 messages.appendAssumeCapacity(try std.fmt.allocPrint(
                                     allocator,
-                                    "config option '{s}': expected file path but '{s}' is a directory",
-                                    .{ file_config.name, path },
+                                    "setting '{s}': expected file path but '{s}' is a directory",
+                                    .{ file_setting.name, path },
                                 ));
                                 break :ok false;
                             },
@@ -477,12 +477,12 @@ pub const Manager = struct {
                         var dir = std.Io.Dir.openDirAbsolute(io, path, .{}) catch |err| switch (err) {
                             error.Canceled => return error.Canceled,
                             else => {
-                                if (file_config.is_accessible) {
+                                if (file_setting.is_accessible) {
                                     try messages.ensureUnusedCapacity(allocator, 1);
                                     messages.appendAssumeCapacity(try std.fmt.allocPrint(
                                         allocator,
-                                        "config option '{s}': invalid directory path '{s}': {}",
-                                        .{ file_config.name, path, err },
+                                        "setting '{s}': invalid directory path '{s}': {}",
+                                        .{ file_setting.name, path, err },
                                     ));
                                     break :ok false;
                                 }
@@ -502,8 +502,8 @@ pub const Manager = struct {
                                 try messages.ensureUnusedCapacity(allocator, 1);
                                 messages.appendAssumeCapacity(try std.fmt.allocPrint(
                                     allocator,
-                                    "config option '{s}': expected directory path but '{s}' is a file",
-                                    .{ file_config.name, path },
+                                    "setting '{s}': expected directory path but '{s}' is a file",
+                                    .{ file_setting.name, path },
                                 ));
                                 break :ok false;
                             },
@@ -524,7 +524,7 @@ pub const Manager = struct {
     }
 };
 
-/// Helper functions to manage a single config option.
+/// Helper functions to manage a single setting.
 pub const option = struct {
     fn free(comptime T: type, value: T, allocator: std.mem.Allocator) void {
         const val = switch (@typeInfo(T)) {
@@ -588,14 +588,14 @@ pub const option = struct {
     }
 };
 
-pub const FileConfigInfo = struct {
+pub const FileSettingInfo = struct {
     name: []const u8,
     kind: enum { file, directory },
     is_accessible: bool,
 };
 
-/// A list of config options that represent file system paths.
-pub const file_system_config_options: []const FileConfigInfo = &.{
+/// A list of settings that represent file system paths.
+pub const file_system_settings: []const FileSettingInfo = &.{
     .{ .name = "zig_exe_path", .kind = .file, .is_accessible = true },
     .{ .name = "builtin_path", .kind = .file, .is_accessible = true },
     .{ .name = "zig_lib_path", .kind = .directory, .is_accessible = true },
@@ -607,13 +607,13 @@ comptime {
         @setEvalBranchQuota(2_000);
         if (std.mem.find(u8, field_name, "path") == null) continue;
 
-        for (file_system_config_options) |file_config| {
-            if (std.mem.eql(u8, file_config.name, field_name)) continue :skip;
+        for (file_system_settings) |file_setting| {
+            if (std.mem.eql(u8, file_setting.name, field_name)) continue :skip;
         }
 
         @compileError(std.fmt.comptimePrint(
-            \\config option '{s}' contains the word 'path'.
-            \\Please add config option validation checks below if necessary.
+            \\setting '{s}' contains the word 'path'.
+            \\Please add setting validation checks below if necessary.
             \\If not necessary, just add a check above to ignore this error.
             \\
         , .{field_name}));
@@ -621,7 +621,7 @@ comptime {
 }
 
 /// The same struct as `Default` but every field is optional.
-pub const UnresolvedConfig = blk: {
+pub const UnresolvedSettings = blk: {
     const struct_info: std.lang.Type.Struct = @typeInfo(Default).@"struct";
     var field_types: [struct_info.field_names.len]type = undefined;
     var field_attrs: [struct_info.field_names.len]std.lang.Type.Struct.FieldAttributes = undefined;
@@ -647,7 +647,7 @@ const Result = union(enum) {
     success: struct {
         values: Default,
         arena: std.heap.ArenaAllocator.State,
-        /// file path of the config.json
+        /// path of the settings file
         path: []const u8,
     },
     failure: struct {
@@ -668,9 +668,9 @@ const Result = union(enum) {
 
     pub fn deinit(self: *Result, allocator: std.mem.Allocator) void {
         switch (self.*) {
-            .success => |*config_with_path| {
-                config_with_path.arena.promote(allocator).deinit();
-                allocator.free(config_with_path.path);
+            .success => |*settings_with_path| {
+                settings_with_path.arena.promote(allocator).deinit();
+                allocator.free(settings_with_path.path);
             },
             .failure => |*payload| {
                 if (payload.error_bundle) |*error_bundle| error_bundle.deinit(allocator);
@@ -685,7 +685,7 @@ fn loadFromFile(io: std.Io, allocator: std.mem.Allocator, file_path: []const u8)
         error.FileNotFound => return .not_found,
         error.Canceled, error.OutOfMemory => |e| return e,
         else => {
-            log.warn("Error while reading configuration file: {}", .{err});
+            log.warn("Error while reading settings file: {}", .{err});
             return .{ .failure = .{ .error_bundle = null } };
         },
     };
@@ -705,7 +705,7 @@ fn loadFromFile(io: std.Io, allocator: std.mem.Allocator, file_path: []const u8)
     errdefer arena_allocator.deinit();
 
     @setEvalBranchQuota(10000);
-    const config = std.json.parseFromTokenSourceLeaky(
+    const settings = std.json.parseFromTokenSourceLeaky(
         Default,
         arena_allocator.allocator(),
         &scanner,
@@ -734,7 +734,7 @@ fn loadFromFile(io: std.Io, allocator: std.mem.Allocator, file_path: []const u8)
     };
 
     return .{ .success = .{
-        .values = config,
+        .values = settings,
         .arena = arena_allocator.state,
         .path = try allocator.dupe(u8, file_path),
     } };
@@ -753,10 +753,10 @@ pub fn loadFromSystem(io: std.Io, allocator: std.mem.Allocator, environ_map: *co
             "zls",
             "",
         }) |sub| {
-            const config_path = try std.fs.path.join(allocator, &.{ folder_path, sub, "zls.json" });
-            defer allocator.free(config_path);
+            const settings_file_path = try std.fs.path.join(allocator, &.{ folder_path, sub, "zls.json" });
+            defer allocator.free(settings_file_path);
 
-            const result = try loadFromFile(io, allocator, config_path);
+            const result = try loadFromFile(io, allocator, settings_file_path);
             switch (result) {
                 .success, .failure => return result,
                 .not_found => continue,
@@ -774,8 +774,8 @@ const build_runner_shared = @import("../build_runner/shared.zig");
 const autofix = @import("../features/autofix.zig");
 const BuildOnSaveSupport = build_runner_shared.BuildOnSaveSupport;
 
-pub fn resolveConfiguration(server: *Server) error{ Canceled, OutOfMemory }!void {
-    var result = try server.config_manager.resolveConfiguration(server.allocator);
+pub fn resolveSettings(server: *Server) error{ Canceled, OutOfMemory }!void {
+    var result = try server.settings_manager.resolveSettings(server.allocator);
     defer result.deinit(server.allocator);
 
     for (result.messages) |msg| {
@@ -784,7 +784,7 @@ pub fn resolveConfiguration(server: *Server) error{ Canceled, OutOfMemory }!void
 
     inline for (comptime std.meta.fieldNames(Default)) |field_name| {
         if (@field(result.did_change, field_name)) {
-            const new_value = @field(server.config_manager.config, field_name);
+            const new_value = @field(server.settings_manager.settings, field_name);
             log.info("$ {s} -> [{f}]", .{ field_name, std.json.fmt(new_value, .{}) });
         }
     }
@@ -796,7 +796,7 @@ pub fn resolveConfiguration(server: *Server) error{ Canceled, OutOfMemory }!void
     const new_force_autofix: bool = result.did_change.force_autofix;
     const disable_compilations_did_change: bool = result.did_change.disable_compilations;
 
-    server.document_store.config = Server.createDocumentStoreConfig(server.config_manager);
+    server.document_store.settings = Server.createResolvedSettings(server.settings_manager);
 
     // if (BuildOnSaveSupport.isSupportedComptime() and
     //     // If the client supports the `workspace/configuration` request, defer
@@ -850,7 +850,7 @@ pub fn resolveConfiguration(server: *Server) error{ Canceled, OutOfMemory }!void
     }
 
     // <---------------------------------------------------------->
-    //  don't modify config options after here, only show messages
+    //  don't modify settings after here, only show messages
     // <---------------------------------------------------------->
 
     check: {
@@ -858,9 +858,9 @@ pub fn resolveConfiguration(server: *Server) error{ Canceled, OutOfMemory }!void
         if (server.status != .initialized) break :check;
 
         // TODO there should a way to suppress this message
-        if (server.config_manager.zig_info == null) {
+        if (server.settings_manager.zig_info == null) {
             jsonrpc.showMessage(server, .Warning, "zig executable could not be found", .{});
-        } else if (server.config_manager.zig_lib_dir == null) {
+        } else if (server.settings_manager.zig_lib_dir == null) {
             jsonrpc.showMessage(server, .Warning, "zig standard library directory could not be resolved", .{});
         }
     }
@@ -868,7 +868,7 @@ pub fn resolveConfiguration(server: *Server) error{ Canceled, OutOfMemory }!void
     check: {
         if (server.status != .initialized) break :check;
 
-        switch (server.config_manager.bss_check) {
+        switch (server.settings_manager.bss_check) {
             .pending, .success => break :check,
             .failure_self_exe_path_null => {
                 jsonrpc.showMessage(
@@ -879,7 +879,7 @@ pub fn resolveConfiguration(server: *Server) error{ Canceled, OutOfMemory }!void
                 );
             },
             .failure_unsupported_zig_version => {
-                const zig_version = server.config_manager.zig_info.?.version;
+                const zig_version = server.settings_manager.zig_info.?.version;
 
                 jsonrpc.showMessage(
                     server,
@@ -891,22 +891,22 @@ pub fn resolveConfiguration(server: *Server) error{ Canceled, OutOfMemory }!void
         }
     }
 
-    if (server.config_manager.config.enable_build_on_save orelse false) {
+    if (server.settings_manager.settings.enable_build_on_save orelse false) {
         if (!BuildOnSaveSupport.isSupportedComptime()) {
             // This message is not very helpful but it relatively uncommon to happen anyway.
             log.info("'enable_build_on_save' is ignored because build-on-save is not supported by this build of the server.", .{});
-        } else if (server.status == .initialized and (server.config_manager.config.zig_exe_path == null or server.config_manager.zig_lib_dir == null)) {
+        } else if (server.status == .initialized and (server.settings_manager.settings.zig_exe_path == null or server.settings_manager.zig_lib_dir == null)) {
             log.warn("'enable_build_on_save' is ignored because Zig could not be found", .{});
         } else if (server.status == .initialized and !server.client_capabilities.supports_publish_diagnostics) {
             log.warn("'enable_build_on_save' is ignored because it is not supported by {s}", .{server.client_capabilities.client_name orelse "your editor"});
-        } else if (server.status == .initialized and server.config_manager.bss_check != .success) {
+        } else if (server.status == .initialized and server.settings_manager.bss_check != .success) {
             log.warn("'enable_build_on_save' is ignored because the Build System check failed", .{});
-        } else if (server.status == .initialized and server.config_manager.zig_info != null) {
-            switch (BuildOnSaveSupport.isSupportedRuntime(server.config_manager.zig_info.?.version)) {
+        } else if (server.status == .initialized and server.settings_manager.zig_info != null) {
+            switch (BuildOnSaveSupport.isSupportedRuntime(server.settings_manager.zig_info.?.version)) {
                 .supported => {},
                 .invalid_linux_kernel_version => |*utsname_release| log.warn("Build-On-Save cannot run in watch mode because the Linux version '{s}' could not be parsed", .{std.mem.sliceTo(utsname_release, 0)}),
                 .unsupported_linux_kernel_version => |kernel_version| log.warn("Build-On-Save cannot run in watch mode because it is not supported by Linux '{f}' (requires at least {f})", .{ kernel_version, BuildOnSaveSupport.minimum_linux_version }),
-                .unsupported_zig_version => log.warn("Build-On-Save cannot run in watch mode because it is not supported on {t} by Zig {f} (requires at least {f})", .{ builtin.os.tag, server.config_manager.zig_info.?.version, BuildOnSaveSupport.minimum_zig_version }),
+                .unsupported_zig_version => log.warn("Build-On-Save cannot run in watch mode because it is not supported on {t} by Zig {f} (requires at least {f})", .{ builtin.os.tag, server.settings_manager.zig_info.?.version, BuildOnSaveSupport.minimum_zig_version }),
                 .unsupported_os => log.warn("Build-On-Save cannot run in watch mode because it is not supported on {t}", .{builtin.os.tag}),
             }
         }

@@ -78,7 +78,7 @@ pub const Options = struct {
 
             if (std.mem.eql(u8, arg, "--config-path")) {
                 const path = args_it.next() orelse {
-                    log.err("Expected configuration file path after --config-path argument.", .{});
+                    log.err("Expected settings file path after --config-path argument.", .{});
                     std.process.exit(1);
                 };
                 if (options.settings_file_path) |prev_fp| allocator.free(prev_fp);
@@ -130,7 +130,7 @@ const Env = struct {
     ///
     version: []const u8,
     minimum_runtime_zig_version: []const u8,
-    /// Path to a `zls.json` config file. Will be resolved by looking in the local configuration directory and then falling back to the global directory.
+    /// Path to a `zls.json` settings file. Will be resolved by looking in the local configuration directory and then falling back to the global directory.
     /// Can be null if no `zls.json` was found in the global/local config directory.
     settings_file_path: ?[]const u8,
     /// Path to a global configuration directory relative to which configuration files will be searched.
@@ -163,15 +163,15 @@ fn cmdEnv(
     };
     defer if (local_config_dir) |path| allocator.free(path);
 
-    var config_result = try ls_kit.settings.loadFromSystem(io, allocator, environ_map);
-    defer config_result.deinit(allocator);
+    var settings_result = try ls_kit.settings.loadFromSystem(io, allocator, environ_map);
+    defer settings_result.deinit(allocator);
 
-    const settings_file_path: ?[]const u8 = switch (config_result) {
-        .success => |config_with_path| config_with_path.path,
+    const settings_file_path: ?[]const u8 = switch (settings_result) {
+        .success => |settings_with_path| settings_with_path.path,
         .failure => |payload| blk: {
             const message = try payload.toMessage(allocator) orelse break :blk null;
             defer allocator.free(message);
-            log.err("Failed to load configuration options.", .{});
+            log.err("Failed to load settings.", .{});
             log.err("{s}", .{message});
             break :blk null;
         },

@@ -20,12 +20,12 @@ pub const Workaround = enum {
     on_save,
     /// No workaround implementation of autofix is possible.
     unavailable,
-    /// The `force_autofix` config option is disabled.
+    /// The `force_autofix` setting is disabled.
     none,
 };
 
 pub fn workaround(ctx: FeatureContext) Workaround {
-    if (!ctx.config.force_autofix) return .none;
+    if (!ctx.settings.force_autofix) return .none;
     if (ctx.client_capabilities.supports_will_save_wait_until) return .will_save_wait_until;
     if (ctx.client_capabilities.supports_apply_edits) return .on_save;
     return .unavailable;

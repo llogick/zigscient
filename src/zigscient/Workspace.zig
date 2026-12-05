@@ -54,20 +54,20 @@ pub fn refreshBuildOnSave(workspace: *Workspace, args: struct {
 }) error{ Canceled, OutOfMemory }!void {
     comptime std.debug.assert(BuildOnSaveSupport.isSupportedComptime());
 
-    const config = &args.server.config_manager.config;
+    const settings = &args.server.settings_manager.settings;
 
-    if (args.server.config_manager.zig_exe) |zig_exe| {
+    if (args.server.settings_manager.zig_exe) |zig_exe| {
         workspace.build_on_save_mode = switch (BuildOnSaveSupport.isSupportedRuntime(zig_exe.version)) {
             .supported => .watch,
             // If if build on save has been explicitly enabled, fallback to the implementation with manual updates
-            else => if (config.enable_build_on_save orelse false) .manual else null,
+            else => if (settings.enable_build_on_save orelse false) .manual else null,
         };
     } else {
         workspace.build_on_save_mode = null;
     }
 
     const build_on_save_supported = workspace.build_on_save_mode != null;
-    const build_on_save_wanted = config.enable_build_on_save orelse true;
+    const build_on_save_wanted = settings.enable_build_on_save orelse true;
     const enable = build_on_save_supported and build_on_save_wanted;
 
     if (workspace.build_on_save) |*build_on_save| {
@@ -79,9 +79,9 @@ pub fn refreshBuildOnSave(workspace: *Workspace, args: struct {
 
     if (!enable) return;
 
-    const zig_exe_path = config.zig_exe_path orelse return;
-    const zig_lib_path = config.zig_lib_path orelse return;
-    const build_runner_path = config.build_runner_path orelse return;
+    const zig_exe_path = settings.zig_exe_path orelse return;
+    const zig_lib_path = settings.zig_lib_path orelse return;
+    const build_runner_path = settings.build_runner_path orelse return;
 
     const workspace_path = uri_util.toFsPath(args.server.allocator, workspace.uri) catch |err| {
         log.err("failed to parse URI '{s}': {}", .{ workspace.uri, err });
@@ -94,8 +94,8 @@ pub fn refreshBuildOnSave(workspace: *Workspace, args: struct {
         .io = args.server.io,
         .allocator = args.server.allocator,
         .workspace_path = workspace_path,
-        .build_on_save_args = config.build_on_save_args,
-        .check_step_only = config.enable_build_on_save == null,
+        .build_on_save_args = settings.build_on_save_args,
+        .check_step_only = settings.enable_build_on_save == null,
         .zig_exe_path = zig_exe_path,
         .zig_lib_path = zig_lib_path,
         .build_runner_path = build_runner_path,

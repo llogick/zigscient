@@ -30,8 +30,8 @@ const DocumentStore = @This();
 io: std.Io,
 allocator: std.mem.Allocator,
 workspaces: *std.ArrayList(Server.Workspace),
-/// the DocumentStore assumes that `config` is not modified while calling one of its functions.
-config: Settings,
+/// the DocumentStore assumes that `settings` is not modified while calling one of its functions.
+settings: ResolvedSettings,
 mutex: std.Io.Mutex = .init,
 wait_group: if (supports_build_system) std.Io.Group else void = if (supports_build_system) .init else {},
 tailor_run_group: if (supports_build_system) std.Io.Group else void = if (supports_build_system) .init else {},
@@ -60,7 +60,7 @@ progress_notifications: [@typeInfo(ProgressNotificationIndex).@"enum".field_name
 },
 // Keep in sync with the `progress_notifications` field
 const ProgressNotificationIndex = enum {
-    cfg_progress,
+    config_progress,
     tlr_progress,
     compilation_progress,
 };
@@ -80,8 +80,8 @@ pub fn computeHash(bytes: []const u8) Hash {
     return hash;
 }
 
-// TODO this shouldn't be a thing -- just take a pointer to the Server's cfg
-pub const Settings = struct {
+// TODO this shouldn't be a thing -- just take a pointer to the Server's settings
+pub const ResolvedSettings = struct {
     self_file_path: ?[]const u8,
     zig_exe_path: ?[]const u8,
     zig_lib_dir: ?std.Build.Cache.Directory,
@@ -148,7 +148,7 @@ pub fn readFile(self: *DocumentStore, uri: Uri) error{ Canceled, OutOfMemory }!?
 
     const dir, const sub_path = blk: {
         if (builtin.target.cpu.arch.isWasm() and !builtin.link_libc) {
-            for (self.config.wasi_preopens.map.keys()[3..], 3..) |name, i| {
+            for (self.settings.wasi_preopens.map.keys()[3..], 3..) |name, i| {
                 const preopen_dir: std.Io.Dir = .{ .handle = @intCast(i) };
                 const preopen_path = std.mem.trimEnd(u8, name, "/");
 
@@ -315,10 +315,10 @@ pub fn refreshDocumentFromFileSystem(self: *DocumentStore, uri: Uri, should_dele
 pub fn invalidateBuildFile(self: *DocumentStore, build_file_uri: Uri) void {
     comptime std.debug.assert(supports_build_system);
 
-    if (self.config.bss_check != .success) return;
-    if (self.config.zig_exe_path == null) return;
-    if (self.config.global_cache_dir == null) return;
-    if (self.config.zig_lib_dir == null) return;
+    if (self.settings.bss_check != .success) return;
+    if (self.settings.zig_exe_path == null) return;
+    if (self.settings.global_cache_dir == null) return;
+    if (self.settings.zig_lib_dir == null) return;
 
     const build_file = self.getBuildFile(build_file_uri) orelse return;
 
@@ -347,7 +347,7 @@ pub fn notifyProgressStart(
     message: []const u8,
 ) ?lsp.types.ProgressToken {
     if (!self.lsp_capabilities.supports_work_done_progress) return null;
-    if (self.config.disable_notifications) return null;
+    if (self.settings.disable_notifications) return null;
 
     const transport = self.transport orelse return null;
     const pn = self.progress_notifications[@backingInt(progress_notification_id)];
@@ -404,7 +404,7 @@ pub fn notifyProgressEnd(
     status: EndStatus,
 ) void {
     if (!self.lsp_capabilities.supports_work_done_progress) return;
-    if (self.config.disable_notifications) return;
+    if (self.settings.disable_notifications) return;
 
     const transport = self.transport orelse return;
 
@@ -447,7 +447,7 @@ fn invalidateBuildFileWorker(self: *DocumentStore, build_file: *BldDoc) std.Io.C
         }
     }
 
-    var token = self.notifyProgressStart(.cfg_progress, build_file.flat_uri);
+    var token = self.notifyProgressStart(.config_progress, build_file.flat_uri);
     errdefer if (token) |t| self.notifyProgressEnd(t, .failure);
 
     while (true) {
@@ -623,10 +623,10 @@ fn loadBuildConfiguration(
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
-    std.debug.assert(self.config.bss_check == .success);
-    std.debug.assert(self.config.zig_exe_path != null);
-    std.debug.assert(self.config.global_cache_dir != null and self.config.global_cache_dir.?.path != null);
-    std.debug.assert(self.config.zig_lib_dir != null and self.config.zig_lib_dir.?.path != null);
+    std.debug.assert(self.settings.bss_check == .success);
+    std.debug.assert(self.settings.zig_exe_path != null);
+    std.debug.assert(self.settings.global_cache_dir != null and self.settings.global_cache_dir.?.path != null);
+    std.debug.assert(self.settings.zig_lib_dir != null and self.settings.zig_lib_dir.?.path != null);
 
     const io = self.io;
 
@@ -639,12 +639,12 @@ fn loadBuildConfiguration(
     var args: std.ArrayList([]const u8) = .empty;
 
     try args.appendSlice(arena, &.{
-        self.config.self_file_path.?,
+        self.settings.self_file_path.?,
         "maker",
         "build",
-        try arena.print("--zig-lib={s}", .{self.config.zig_lib_dir.?.path.?}),
-        try arena.print("--zig={s}", .{self.config.zig_exe_path.?}),
-        try arena.print("--global-cache={s}", .{self.config.global_cache_dir.?.path.?}),
+        try arena.print("--zig-lib={s}", .{self.settings.zig_lib_dir.?.path.?}),
+        try arena.print("--zig={s}", .{self.settings.zig_exe_path.?}),
+        try arena.print("--global-cache={s}", .{self.settings.global_cache_dir.?.path.?}),
         try arena.print("--seed=0x{x}", .{@import("compiler").randInt(io, u32)}),
         "--print-configuration-path",
     });
@@ -1190,7 +1190,7 @@ pub fn uriFromImportStr(self: *DocumentStore, allocator: std.mem.Allocator, hand
     defer tracy_zone.end();
 
     if (std.mem.eql(u8, import_str, "std")) {
-        const zig_lib_dir = self.config.zig_lib_dir orelse return null;
+        const zig_lib_dir = self.settings.zig_lib_dir orelse return null;
 
         const std_path = try zig_lib_dir.join(allocator, &.{ "std", "std.zig" });
         defer allocator.free(std_path);
@@ -1207,7 +1207,7 @@ pub fn uriFromImportStr(self: *DocumentStore, allocator: std.mem.Allocator, hand
                 }
             }
         }
-        if (self.config.builtin_path) |builtin_path| {
+        if (self.settings.builtin_path) |builtin_path| {
             return try URI.fromPath(allocator, builtin_path);
         }
         return null;

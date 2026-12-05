@@ -32,7 +32,7 @@ air: Air,
 active: Zcu.Active,
 
 pub fn init(ds: *DocumentStore, zdoc: *ZigDoc, node: Ast.Node.Index) ErrSet!?Aira {
-    if (ds.config.disable_aira) return null;
+    if (ds.settings.disable_aira) return null;
     const doc_scope = try zdoc.getDocumentScope();
     const fn_scope = DocumentScope.innermostScopeAtIndexWithTag(
         doc_scope,

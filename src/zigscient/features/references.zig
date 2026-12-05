@@ -712,7 +712,7 @@ pub fn generalReferencesHandler(ctx: FeatureContext, request: GeneralReferencesR
                 decl,
                 ctx.offset_encoding,
                 include_decl,
-                ctx.config.skip_std_references,
+                ctx.settings.skip_std_references,
                 handle,
             ),
         };

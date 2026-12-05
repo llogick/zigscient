@@ -1199,7 +1199,7 @@ pub fn writeSemanticTokens(
 }
 
 pub fn semanticTokensFullHandler(ctx: FeatureContext, request: types.semantic_tokens.Params) Error!?types.semantic_tokens.Result {
-    if (ctx.config.semantic_tokens == .none) return null;
+    if (ctx.settings.semantic_tokens == .none) return null;
 
     const handle = ctx.getHandle(request.textDocument.uri) orelse return null;
 
@@ -1218,13 +1218,13 @@ pub fn semanticTokensFullHandler(ctx: FeatureContext, request: types.semantic_to
         handle,
         null,
         ctx.offset_encoding,
-        ctx.config.semantic_tokens == .partial,
+        ctx.settings.semantic_tokens == .partial,
         ctx.client_capabilities.supports_semantic_tokens_overlapping,
     );
 }
 
 pub fn semanticTokensRangeHandler(ctx: FeatureContext, request: types.semantic_tokens.Params.Range) Error!?types.semantic_tokens.Result {
-    if (ctx.config.semantic_tokens == .none) return null;
+    if (ctx.settings.semantic_tokens == .none) return null;
 
     const handle = ctx.getHandle(request.textDocument.uri) orelse return null;
 
@@ -1245,7 +1245,7 @@ pub fn semanticTokensRangeHandler(ctx: FeatureContext, request: types.semantic_t
         handle,
         loc,
         ctx.offset_encoding,
-        ctx.config.semantic_tokens == .partial,
+        ctx.settings.semantic_tokens == .partial,
         ctx.client_capabilities.supports_semantic_tokens_overlapping,
     );
 }

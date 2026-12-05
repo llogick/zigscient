@@ -70,7 +70,7 @@ pub fn generateOptionalDiagnostics(
     ctx: FeatureContext,
     handle: *DocumentStore.Handle,
 ) Asta.Error!void {
-    const config = ctx.config;
+    const settings = ctx.settings;
     {
         var arena_allocator: std.heap.ArenaAllocator = .init(ctx.diagnostics_collection.allocator);
         errdefer arena_allocator.deinit();
@@ -84,11 +84,11 @@ pub fn generateOptionalDiagnostics(
             try code_actions.collectAutoDiscardDiagnostics(&asta, handle, arena, &diagnostics, ctx.offset_encoding);
         }
 
-        if (config.warn_style and handle.tree.mode == .zig) {
+        if (settings.warn_style and handle.tree.mode == .zig) {
             try collectWarnStyleDiagnostics(&handle.tree, arena, &diagnostics, ctx.offset_encoding);
         }
 
-        if (config.highlight_global_var_declarations and handle.tree.mode == .zig) {
+        if (settings.highlight_global_var_declarations and handle.tree.mode == .zig) {
             try collectGlobalVarDiagnostics(&handle.tree, arena, &diagnostics, ctx.offset_encoding);
         }
 

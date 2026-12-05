@@ -53,14 +53,14 @@ pub fn initializeHandler(server: *Server, arena: std.mem.Allocator, request: typ
     }
 
     if (request.initializationOptions) |initialization_options| {
-        if (std.json.parseFromValueLeaky(settings.UnresolvedConfig, arena, initialization_options, .{
+        if (std.json.parseFromValueLeaky(settings.UnresolvedSettings, arena, initialization_options, .{
             .ignore_unknown_fields = true,
-        })) |*new_cfg| {
-            try server.config_manager.setConfiguration(.lsp_initialization, new_cfg);
+        })) |*new_settings| {
+            try server.settings_manager.setSettings(.lsp_initialization, new_settings);
             if (server.client_capabilities.supports_configuration) {
-                // Do not resolve configuration until we received `workspace/configuration`.
+                // Do not resolve settings until we received `workspace/configuration`.
             } else {
-                try settings.resolveConfiguration(server);
+                try settings.resolveSettings(server);
             }
         } else |err| {
             log.err("failed to read initialization_options: {}", .{err});
@@ -99,14 +99,14 @@ pub fn initializedHandler(server: *Server, arena: std.mem.Allocator, notificatio
     }
 
     if (server.client_capabilities.supports_configuration) {
-        // We defer calling `settings.resolveConfiguration` until after workspace configuration has been received.
+        // We defer calling `settings.resolveSettings` until after workspace configuration has been received.
         try requestConfiguration(server);
     } else {
         // The client does not support the `workspace/configuration` (pull model) request
         // and it is unknown whether the client will use the
         // `workspace/didChangeConfiguration` (push model) notification instead.
-        // In case they don't, we resolve configuration early and re-resolve if push model is used.
-        try settings.resolveConfiguration(server);
+        // In case they don't, we resolve settings early and re-resolve if push model is used.
+        try settings.resolveSettings(server);
     }
 }
 
@@ -144,7 +144,7 @@ pub fn registerCapability(server: *Server, method: []const u8, registersOptions:
     server.allocator.free(json_message);
 }
 
-/// Request configuration options with the `workspace/configuration` request.
+/// Request settings with the `workspace/configuration` request.
 pub fn requestConfiguration(server: *Server) Error!void {
     const configuration_items: [1]types.workspace.configuration.Item = .{
         .{
@@ -189,7 +189,7 @@ pub fn handleConfiguration(server: *Server, json: std.json.Value) error{ Cancele
             break :blk null;
         },
     } orelse {
-        try settings.resolveConfiguration(server);
+        try settings.resolveSettings(server);
         return;
     };
 
@@ -197,14 +197,14 @@ pub fn handleConfiguration(server: *Server, json: std.json.Value) error{ Cancele
     defer arena_allocator.deinit();
     const arena = arena_allocator.allocator();
 
-    var new_config = std.json.parseFromValueLeaky(
-        settings.UnresolvedConfig,
+    var new_settings = std.json.parseFromValueLeaky(
+        settings.UnresolvedSettings,
         arena,
         result,
         .{ .ignore_unknown_fields = true },
     ) catch |err| {
         log.err("Failed to parse response from 'workspace/configuration': {}", .{err});
-        try settings.resolveConfiguration(server);
+        try settings.resolveSettings(server);
         return;
     };
 
@@ -218,14 +218,14 @@ pub fn handleConfiguration(server: *Server, json: std.json.Value) error{ Cancele
         };
     };
 
-    inline for (settings.file_system_config_options) |file_config| {
-        const field: *?[]const u8 = &@field(new_config, file_config.name);
+    inline for (settings.file_system_settings) |file_setting| {
+        const field: *?[]const u8 = &@field(new_settings, file_setting.name);
         if (field.*) |maybe_relative| resolve: {
             if (maybe_relative.len == 0) break :resolve;
             if (std.fs.path.isAbsolute(maybe_relative)) break :resolve;
 
             const root_dir = maybe_root_dir orelse {
-                log.err("relative path only supported for {s} with exactly one workspace", .{file_config.name});
+                log.err("relative path only supported for {s} with exactly one workspace", .{file_setting.name});
                 break;
             };
 
@@ -237,8 +237,8 @@ pub fn handleConfiguration(server: *Server, json: std.json.Value) error{ Cancele
         }
     }
 
-    try server.config_manager.setConfiguration(.lsp_configuration, &new_config);
-    try settings.resolveConfiguration(server);
+    try server.settings_manager.setSettings(.lsp_configuration, &new_settings);
+    try settings.resolveSettings(server);
 }
 
 pub fn addWorkspace(
@@ -328,8 +328,8 @@ pub fn didChangeConfigurationHandler(server: *Server, arena: std.mem.Allocator, 
             if (server.client_capabilities.supports_configuration and
                 server.client_capabilities.supports_workspace_did_change_configuration_dynamic_registration)
             {
-                // The client has informed us that the configuration options have
-                // changed. The will request them with `workspace/configuration`.
+                // The client has informed us that the settings have changed.
+                // The will request them with `workspace/configuration`.
                 try requestConfiguration(server);
             }
             return;
@@ -347,8 +347,8 @@ pub fn didChangeConfigurationHandler(server: *Server, arena: std.mem.Allocator, 
         else => notification.settings, // We will definitely fail to parse this
     };
 
-    const new_config = std.json.parseFromValueLeaky(
-        settings.UnresolvedConfig,
+    const new_settings = std.json.parseFromValueLeaky(
+        settings.UnresolvedSettings,
         arena,
         changed_settings,
         .{ .ignore_unknown_fields = true },
@@ -357,6 +357,6 @@ pub fn didChangeConfigurationHandler(server: *Server, arena: std.mem.Allocator, 
         return error.ParseError;
     };
 
-    try server.config_manager.setConfiguration(.lsp_configuration, &new_config);
-    try settings.resolveConfiguration(server);
+    try server.settings_manager.setSettings(.lsp_configuration, &new_settings);
+    try settings.resolveSettings(server);
 }

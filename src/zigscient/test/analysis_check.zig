@@ -100,7 +100,7 @@ pub fn main(init: std.process.Init) Error!void {
 
     var environ_map: std.process.Environ.Map = .init(std.testing.failing_allocator);
 
-    var config: ls_kit.DocumentStore.Settings = .{
+    var settings: ls_kit.DocumentStore.ResolvedSettings = .{
         .self_file_path = null,
         .zig_exe_path = zig_exe_path,
         .zig_lib_dir = zig_lib_dir,
@@ -118,18 +118,18 @@ pub fn main(init: std.process.Init) Error!void {
     };
 
     if (builtin.target.os.tag == .wasi) {
-        const zig_lib_dir_fd = config.wasi_preopens.get("/lib") orelse {
+        const zig_lib_dir_fd = settings.wasi_preopens.get("/lib") orelse {
             std.log.err("failed to resolve '/lib' WASI preopen", .{});
             std.process.exit(1);
         };
-        config.zig_lib_dir = .{ .handle = zig_lib_dir_fd.dir, .path = "/lib" };
+        settings.zig_lib_dir = .{ .handle = zig_lib_dir_fd.dir, .path = "/lib" };
     }
 
     var workspaces: std.ArrayList(ls_kit.Server.Workspace) = .empty;
     var document_store: ls_kit.DocumentStore = .{
         .io = io,
         .allocator = gpa,
-        .config = config,
+        .settings = settings,
         .diagnostics_collection = &diagnostics_collection,
         .workspaces = &workspaces,
     };

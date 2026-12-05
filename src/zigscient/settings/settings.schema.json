@@ -1,7 +1,7 @@
 {
     "$schema": "http://json-schema.org/draft-04/schema",
-    "title": "Config",
-    "description": "Configuration Options",
+    "title": "Settings",
+    "description": "Settings for Zigscient",
     "type": "object",
     "properties": {
         "enable_snippets": {

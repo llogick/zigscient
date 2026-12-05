@@ -197,12 +197,12 @@ pub fn main(init: InitMini) anyerror!u8 {
         .io = rtctx.io,
         .allocator = rtctx.gpa,
         .transport = jsonio,
-        .config_manager = &settman,
+        .settings_manager = &settman,
     });
     defer server.destroy();
 
     try settman.loadValues(server, cli_opts.settings_file_path);
-    try ls_kit.settings.resolveConfiguration(server);
+    try ls_kit.settings.resolveSettings(server);
 
     try server.loop();
 

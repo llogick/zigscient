@@ -8,7 +8,7 @@ const types = ls_kit.lsp.types;
 const io = std.testing.io;
 const allocator = std.testing.allocator;
 
-const default_config: ls_kit.settings.UnresolvedConfig = .{
+const default_settings: ls_kit.settings.UnresolvedSettings = .{
     .semantic_tokens = .full,
     .prefer_ast_check_as_child_process = false,
     .inlay_hints_exclude_single_argument = false,
@@ -20,46 +20,46 @@ pub const Context = struct {
     arena: std.heap.ArenaAllocator,
     file_id: u32 = 0,
 
-    var cached_config_arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
-    var cached_config_manager: ?ls_kit.settings.Manager = null;
+    var cached_settings_arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+    var cached_settings_manager: ?ls_kit.settings.Manager = null;
 
     pub fn init() !Context {
-        if (cached_config_manager == null) {
-            var config = default_config;
+        if (cached_settings_manager == null) {
+            var settings = default_settings;
             defer if (builtin.target.os.tag != .wasi) {
-                if (config.zig_exe_path) |zig_exe_path| allocator.free(zig_exe_path);
-                if (config.zig_lib_path) |zig_lib_path| allocator.free(zig_lib_path);
-                if (config.global_cache_path) |global_cache_path| allocator.free(global_cache_path);
+                if (settings.zig_exe_path) |zig_exe_path| allocator.free(zig_exe_path);
+                if (settings.zig_lib_path) |zig_lib_path| allocator.free(zig_lib_path);
+                if (settings.global_cache_path) |global_cache_path| allocator.free(global_cache_path);
             };
             if (builtin.target.os.tag != .wasi) {
                 const cwd = try std.process.currentPathAlloc(io, allocator);
                 defer allocator.free(cwd);
-                config.zig_exe_path = try std.fs.path.resolve(allocator, &.{ cwd, test_options.zig_exe_path });
-                config.zig_lib_path = try std.fs.path.resolve(allocator, &.{ cwd, test_options.zig_lib_path });
-                config.global_cache_path = try std.fs.path.resolve(allocator, &.{ cwd, test_options.global_cache_path });
+                settings.zig_exe_path = try std.fs.path.resolve(allocator, &.{ cwd, test_options.zig_exe_path });
+                settings.zig_lib_path = try std.fs.path.resolve(allocator, &.{ cwd, test_options.zig_lib_path });
+                settings.global_cache_path = try std.fs.path.resolve(allocator, &.{ cwd, test_options.global_cache_path });
             }
 
-            const environ_map = try cached_config_arena.allocator().create(std.process.Environ.Map);
+            const environ_map = try cached_settings_arena.allocator().create(std.process.Environ.Map);
             environ_map.* = .init(std.testing.failing_allocator);
-            var config_manager: ls_kit.settings.Manager = try .init(io, cached_config_arena.allocator(), environ_map, null);
-            try config_manager.setConfiguration(.frontend, &config);
-            _ = try config_manager.resolveConfiguration(cached_config_arena.allocator());
-            cached_config_manager = config_manager;
+            var settings_manager: ls_kit.settings.Manager = try .init(io, cached_settings_arena.allocator(), environ_map, null);
+            try settings_manager.setSettings(.frontend, &settings);
+            _ = try settings_manager.resolveSettings(cached_settings_arena.allocator());
+            cached_settings_manager = settings_manager;
         }
 
         const server: *ls_kit.Server = try .create(.{
             .io = io,
             .allocator = allocator,
             .transport = null,
-            .config_manager = &cached_config_manager.?,
+            .settings_manager = &cached_settings_manager.?,
         });
         errdefer server.destroy();
 
-        std.debug.assert(server.config_manager.zig_lib_dir != null);
-        std.debug.assert(server.document_store.config.zig_lib_dir != null);
+        std.debug.assert(server.settings_manager.zig_lib_dir != null);
+        std.debug.assert(server.document_store.settings.zig_lib_dir != null);
 
-        std.debug.assert(server.config_manager.global_cache_dir != null);
-        std.debug.assert(server.document_store.config.global_cache_dir != null);
+        std.debug.assert(server.settings_manager.global_cache_dir != null);
+        std.debug.assert(server.document_store.settings.global_cache_dir != null);
 
         var context: Context = .{
             .server = server,

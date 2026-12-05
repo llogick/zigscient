@@ -131,10 +131,10 @@ pub fn triggerTailorRun(self: *BldDoc, ds: *DocumentStore) std.Io.Cancelable!voi
 
 pub fn runTailor(build_file: *BldDoc, ds: *DocumentStore) !void {
     if (!std.process.can_spawn) return;
-    if (ds.config.bss_check != .success) return;
+    if (ds.settings.bss_check != .success) return;
 
     const io = ds.io;
-    const self_file_path = ds.config.self_file_path orelse return;
+    const self_file_path = ds.settings.self_file_path orelse return;
 
     const config = build_file.getConfiguration(io);
     defer config.release(io);
@@ -150,9 +150,9 @@ pub fn runTailor(build_file: *BldDoc, ds: *DocumentStore) !void {
         !config.roots.explicitly_selected)
         return error.RootId0TestStepNotExplicitlySelected;
 
-    std.debug.assert(ds.config.zig_exe_path != null);
-    std.debug.assert(ds.config.global_cache_dir != null);
-    std.debug.assert(ds.config.zig_lib_dir != null);
+    std.debug.assert(ds.settings.zig_exe_path != null);
+    std.debug.assert(ds.settings.global_cache_dir != null);
+    std.debug.assert(ds.settings.zig_lib_dir != null);
 
     var arena_state = std.heap.ArenaAllocator.init(ds.allocator);
     defer arena_state.deinit();
@@ -166,9 +166,9 @@ pub fn runTailor(build_file: *BldDoc, ds: *DocumentStore) !void {
         self_file_path,
         "maker",
         "build",
-        try arena.print("--zig-lib={s}", .{ds.config.zig_lib_dir.?.path.?}),
-        try arena.print("--zig={s}", .{ds.config.zig_exe_path.?}),
-        try arena.print("--global-cache={s}", .{ds.config.global_cache_dir.?.path.?}),
+        try arena.print("--zig-lib={s}", .{ds.settings.zig_lib_dir.?.path.?}),
+        try arena.print("--zig={s}", .{ds.settings.zig_exe_path.?}),
+        try arena.print("--global-cache={s}", .{ds.settings.global_cache_dir.?.path.?}),
         try arena.print("--seed=0x{x}", .{@import("compiler").randInt(io, u32)}),
         "--zigscient",
         try arena.print("{s}{}", .{ ls_kit.Maker.step_index_arg_prefix, step_index }),
@@ -279,8 +279,8 @@ pub fn triggerRedoCompilation(self: *BldDoc, ds: *DocumentStore) std.Io.Cancelab
 }
 
 fn redoCompilation(self: *BldDoc, ds: *DocumentStore) error{ Canceled, OutOfMemory }!void {
-    self.destroyCompilation(ds, !ds.config.disable_compilations);
-    if (ds.config.disable_compilations) return;
+    self.destroyCompilation(ds, !ds.settings.disable_compilations);
+    if (ds.settings.disable_compilations) return;
     try self.initCompilation(ds);
 }
 
@@ -302,7 +302,7 @@ fn destroyCompilation(self: *BldDoc, ds: *DocumentStore, do_retain_capacity: boo
 }
 
 fn initCompilation(self: *BldDoc, ds: *DocumentStore) error{ Canceled, OutOfMemory }!void {
-    if (ds.config.bss_check != .success) return;
+    if (ds.settings.bss_check != .success) return;
 
     const cfg = self.getConfiguration(ds.io);
     defer cfg.release(ds.io);
@@ -390,7 +390,7 @@ fn initCompilation(self: *BldDoc, ds: *DocumentStore) error{ Canceled, OutOfMemo
         cs_ptr.*.io,
         self.build.args,
         arg_mode,
-        ds.config.environ_map,
+        ds.settings.environ_map,
         self.build.state.?,
         ds,
         &self.build,

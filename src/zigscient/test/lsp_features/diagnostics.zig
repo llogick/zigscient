@@ -173,8 +173,8 @@ fn testDiagnostics(
         .source = source,
     });
 
-    context.server.config_manager.config.warn_style = options.warn_style;
-    context.server.config_manager.config.highlight_global_var_declarations = options.highlight_global_var_declarations;
+    context.server.settings_manager.settings.warn_style = options.warn_style;
+    context.server.settings_manager.settings.highlight_global_var_declarations = options.highlight_global_var_declarations;
     context.server.client_capabilities.supports_code_action_fixall = options.autofix;
     context.server.client_capabilities.supports_publish_diagnostics = true;
     try ls_kit.diagnostics.generateDiagnostics(

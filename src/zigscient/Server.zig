@@ -34,7 +34,7 @@ const log = std.log.scoped(.ls_server);
 // public fields
 io: std.Io,
 allocator: std.mem.Allocator,
-config_manager: *settings.Manager,
+settings_manager: *settings.Manager,
 document_store: DocumentStore,
 transport: ?*lsp.Transport = null,
 offset_encoding: offsets.Encoding = .@"utf-16",
@@ -74,7 +74,7 @@ pub fn featureContext(server: *Server, arena: std.mem.Allocator) FeatureContext 
         .arena = arena,
         .document_store = &server.document_store,
         .ip = &server.ip,
-        .config = &server.config_manager.config,
+        .settings = &server.settings_manager.settings,
         .client_capabilities = &server.client_capabilities,
         .offset_encoding = server.offset_encoding,
         .diagnostics_collection = &server.diagnostics_collection,
@@ -96,19 +96,19 @@ pub fn generateDiagnostics(server: *Server, handle: *DocumentStore.Handle) void 
     server.wait_group.async(server.io, do, .{ server, handle });
 }
 
-pub fn createDocumentStoreConfig(config_manager: *const settings.Manager) DocumentStore.Settings {
+pub fn createResolvedSettings(settings_manager: *const settings.Manager) DocumentStore.ResolvedSettings {
     return .{
-        .self_file_path = config_manager.self_file_path,
-        .zig_exe_path = config_manager.config.zig_exe_path,
-        .zig_lib_dir = config_manager.zig_lib_dir,
-        .builtin_path = config_manager.config.builtin_path,
-        .bss_check = config_manager.bss_check,
-        .environ_map = config_manager.environ_map,
-        .global_cache_dir = config_manager.global_cache_dir,
-        .wasi_preopens = config_manager.wasi_preopens,
-        .disable_notifications = config_manager.config.disable_notifications,
-        .disable_compilations = config_manager.config.disable_compilations,
-        .disable_aira = config_manager.config.disable_aira,
+        .self_file_path = settings_manager.self_file_path,
+        .zig_exe_path = settings_manager.settings.zig_exe_path,
+        .zig_lib_dir = settings_manager.zig_lib_dir,
+        .builtin_path = settings_manager.settings.builtin_path,
+        .bss_check = settings_manager.bss_check,
+        .environ_map = settings_manager.environ_map,
+        .global_cache_dir = settings_manager.global_cache_dir,
+        .wasi_preopens = settings_manager.wasi_preopens,
+        .disable_notifications = settings_manager.settings.disable_notifications,
+        .disable_compilations = settings_manager.settings.disable_compilations,
+        .disable_aira = settings_manager.settings.disable_aira,
     };
 }
 
@@ -139,7 +139,7 @@ pub const CreateOptions = struct {
     allocator: std.mem.Allocator,
     /// Must be set when running `loop`. Controls how the server will send and receive messages.
     transport: ?*lsp.Transport,
-    config_manager: *settings.Manager,
+    settings_manager: *settings.Manager,
 };
 
 pub fn create(options: CreateOptions) std.mem.Allocator.Error!*Server {
@@ -155,17 +155,17 @@ pub fn create(options: CreateOptions) std.mem.Allocator.Error!*Server {
     server.* = .{
         .io = io,
         .allocator = allocator,
-        .config_manager = options.config_manager,
+        .settings_manager = options.settings_manager,
         .document_store = .{
             .io = io,
             .allocator = allocator,
-            .config = undefined, // set below
+            .settings = undefined, // set below
             .workspaces = &server.workspaces,
             .diagnostics_collection = &server.diagnostics_collection,
         },
         .diagnostics_collection = .{ .io = io, .allocator = allocator },
     };
-    server.document_store.config = createDocumentStoreConfig(server.config_manager);
+    server.document_store.settings = createResolvedSettings(server.settings_manager);
 
     server.ip = try InternPool.init(io, allocator);
     errdefer server.ip.deinit(allocator);
@@ -404,7 +404,7 @@ fn handleResponse(server: *Server, response: lsp.JsonRPCMessage.Response) Error!
         .@"error" => |err| {
             log.err("Error response for '{s}': {}, {s}", .{ id, err.code, err.message });
             if (std.mem.eql(u8, id, request_ids.configuration)) {
-                try settings.resolveConfiguration(server);
+                try settings.resolveSettings(server);
             }
             return;
         },

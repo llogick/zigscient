@@ -152,7 +152,7 @@ pub const InlayHint = struct {
 const Builder = struct {
     arena: std.mem.Allocator,
     asta: *Asta,
-    config: *const Settings,
+    settings: *const Settings,
     handle: *DocumentStore.Handle,
     hints: std.ArrayList(InlayHint) = .empty,
     hover_kind: types.MarkupKind,
@@ -249,10 +249,10 @@ fn writeCallHint(
     for (parameters[0..min_len], arguments[0..min_len]) |param, arg| {
         const parameter_name = param.name orelse continue;
 
-        if (builder.config.inlay_hints_hide_redundant_param_names or builder.config.inlay_hints_hide_redundant_param_names_last_token) dont_skip: {
-            const arg_token = if (builder.config.inlay_hints_hide_redundant_param_names_last_token)
+        if (builder.settings.inlay_hints_hide_redundant_param_names or builder.settings.inlay_hints_hide_redundant_param_names_last_token) dont_skip: {
+            const arg_token = if (builder.settings.inlay_hints_hide_redundant_param_names_last_token)
                 ast.lastToken(&handle.tree, arg)
-            else if (builder.config.inlay_hints_hide_redundant_param_names)
+            else if (builder.settings.inlay_hints_hide_redundant_param_names)
                 handle.tree.nodeMainToken(arg)
             else
                 unreachable;
@@ -389,7 +389,7 @@ fn writeCallNodeHint(builder: *Builder, call: Ast.full.Call) Asta.Error!void {
     defer tracy_zone.end();
 
     if (call.ast.params.len == 0) return;
-    if (builder.config.inlay_hints_exclude_single_argument and call.ast.params.len == 1) return;
+    if (builder.settings.inlay_hints_exclude_single_argument and call.ast.params.len == 1) return;
 
     const handle = builder.handle;
     const tree = &handle.tree;
@@ -414,7 +414,7 @@ fn writeNodeInlayHint(
         .call,
         .call_comma,
         => {
-            if (!builder.config.inlay_hints_show_parameter_name) return;
+            if (!builder.settings.inlay_hints_show_parameter_name) return;
 
             var params: [1]Ast.Node.Index = undefined;
             const call = tree.fullCall(&params, node).?;
@@ -425,7 +425,7 @@ fn writeNodeInlayHint(
         .global_var_decl,
         .aligned_var_decl,
         => {
-            if (!builder.config.inlay_hints_show_variable_type_hints) return;
+            if (!builder.settings.inlay_hints_show_variable_type_hints) return;
             const var_decl = builder.handle.tree.fullVarDecl(node).?;
             if (var_decl.ast.type_node != .none) return;
 
@@ -436,7 +436,7 @@ fn writeNodeInlayHint(
             );
         },
         .assign_destructure => {
-            if (!builder.config.inlay_hints_show_variable_type_hints) return;
+            if (!builder.settings.inlay_hints_show_variable_type_hints) return;
             const assign_destructure = tree.assignDestructure(node);
             for (assign_destructure.ast.variables) |lhs_node| {
                 const var_decl = tree.fullVarDecl(lhs_node) orelse continue;
@@ -447,7 +447,7 @@ fn writeNodeInlayHint(
         .if_simple,
         .@"if",
         => {
-            if (!builder.config.inlay_hints_show_variable_type_hints) return;
+            if (!builder.settings.inlay_hints_show_variable_type_hints) return;
             const full_if = builder.handle.tree.fullIf(node).?;
             if (full_if.payload_token) |token| try inferAppendTypeStr(builder, token);
             if (full_if.error_token) |token| try inferAppendTypeStr(builder, token);
@@ -455,14 +455,14 @@ fn writeNodeInlayHint(
         .for_simple,
         .@"for",
         => {
-            if (!builder.config.inlay_hints_show_variable_type_hints) return;
+            if (!builder.settings.inlay_hints_show_variable_type_hints) return;
             try writeForCaptureHint(builder, node);
         },
         .while_simple,
         .while_cont,
         .@"while",
         => {
-            if (!builder.config.inlay_hints_show_variable_type_hints) return;
+            if (!builder.settings.inlay_hints_show_variable_type_hints) return;
             const full_while = builder.handle.tree.fullWhile(node).?;
             if (full_while.payload_token) |token| try inferAppendTypeStr(builder, token);
             if (full_while.error_token) |token| try inferAppendTypeStr(builder, token);
@@ -472,12 +472,12 @@ fn writeNodeInlayHint(
         .switch_case,
         .switch_case_inline,
         => {
-            if (!builder.config.inlay_hints_show_variable_type_hints) return;
+            if (!builder.settings.inlay_hints_show_variable_type_hints) return;
             const full_case = builder.handle.tree.fullSwitchCase(node).?;
             if (full_case.payload_token) |token| try inferAppendTypeStr(builder, token);
         },
         .@"catch" => {
-            if (!builder.config.inlay_hints_show_variable_type_hints) return;
+            if (!builder.settings.inlay_hints_show_variable_type_hints) return;
 
             const catch_token = tree.nodeMainToken(node) + 2;
             if (catch_token < tree.tokens.len and
@@ -492,7 +492,7 @@ fn writeNodeInlayHint(
         .builtin_call,
         .builtin_call_comma,
         => {
-            if (!builder.config.inlay_hints_show_parameter_name or !builder.config.inlay_hints_show_builtin) return;
+            if (!builder.settings.inlay_hints_show_parameter_name or !builder.settings.inlay_hints_show_builtin) return;
 
             const name = tree.tokenSlice(tree.nodeMainToken(node));
             if (name.len < 2 or excluded_builtins_set.has(name[1..])) return;
@@ -515,7 +515,7 @@ fn writeNodeInlayHint(
         .struct_init,
         .struct_init_comma,
         => {
-            if (!builder.config.inlay_hints_show_struct_literal_field_type) return;
+            if (!builder.settings.inlay_hints_show_struct_literal_field_type) return;
             var buffer: [2]Ast.Node.Index = undefined;
             const struct_init = tree.fullStructInit(&buffer, node).?;
             for (struct_init.ast.fields) |value_node| { // the node of `value` in `.name = value`
@@ -542,7 +542,7 @@ fn writeNodeInlayHint(
 /// only hints in the given loc are created
 pub fn writeRangeInlayHint(
     arena: std.mem.Allocator,
-    config: *const Settings,
+    settings: *const Settings,
     asta: *Asta,
     handle: *DocumentStore.Handle,
     loc: offsets.Loc,
@@ -552,7 +552,7 @@ pub fn writeRangeInlayHint(
     var builder: Builder = .{
         .arena = arena,
         .asta = asta,
-        .config = config,
+        .settings = settings,
         .handle = handle,
         .hover_kind = hover_kind,
     };
@@ -582,7 +582,7 @@ pub fn inlayHintHandler(ctx: FeatureContext, request: types.InlayHint.Params) Er
 
     return try writeRangeInlayHint(
         ctx.arena,
-        ctx.config,
+        ctx.settings,
         &asta,
         handle,
         loc,

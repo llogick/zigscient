@@ -605,9 +605,9 @@ pub fn handleRootIdComment(zig_doc: *ZigDoc, ds: *DocumentStore, send_notificati
         }
     }
 
-    if (ds.config.bss_check == .success and config.roots.tailor_run_state == .pending) ds.tailor_run_group.async(ds.io, BldDoc.triggerTailorRun, .{ build_file, ds });
+    if (ds.settings.bss_check == .success and config.roots.tailor_run_state == .pending) ds.tailor_run_group.async(ds.io, BldDoc.triggerTailorRun, .{ build_file, ds });
 
-    if (!send_noti or ds.config.disable_notifications) return;
+    if (!send_noti or ds.settings.disable_notifications) return;
 
     roots_index_msg: {
         if (!(config.roots.index < config.roots.map.count())) return;

@@ -4583,7 +4583,7 @@ fn resolveLangrefType(asta: *Asta, type_str: []const u8) Error!?Type {
 /// Look up `type_name` in 'zig_lib_dir/std/builtin.zig' and return it as an instance
 /// Useful for functionality related to builtin fns
 pub fn instanceStdLangType(asta: *Asta, type_name: []const u8) Error!?Type {
-    const zig_lib_dir = asta.store.config.zig_lib_dir orelse return null;
+    const zig_lib_dir = asta.store.settings.zig_lib_dir orelse return null;
     const builtin_path = try zig_lib_dir.join(asta.arena, &.{ "std", "lang.zig" });
     const builtin_uri = try URI.fromPath(asta.arena, builtin_path);
 
