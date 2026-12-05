@@ -227,6 +227,25 @@ test "slices, arrays, tuples" {
     }
 }
 
+test "unresolved containers" {
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
+    {
+        const T = struct { a: u32 };
+        const slice: []const T = @import("zon/slice-empty.zon");
+        try std.testing.expect(slice.len == 0);
+    }
+    {
+        const T = enum { a };
+        const slice: []const T = @import("zon/slice-empty.zon");
+        try std.testing.expect(slice.len == 0);
+    }
+    {
+        const T = union { a: u32 };
+        const slice: []const T = @import("zon/slice-empty.zon");
+        try std.testing.expect(slice.len == 0);
+    }
+}
+
 test "string literals" {
     if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
     try expectEqualSlices(u8, "abc", @import("zon/abc.zon"));

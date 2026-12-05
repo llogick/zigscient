@@ -226,7 +226,6 @@ fn checkTypeInner(
         .int,
         .float,
         .null,
-        .@"enum",
         .comptime_float,
         .comptime_int,
         .enum_literal,
@@ -292,6 +291,11 @@ fn checkTypeInner(
             for (struct_info.field_types.get(ip)) |field_type| {
                 try self.checkTypeInner(.fromInterned(field_type), null, visited);
             }
+        },
+        .@"enum" => {
+            const gop = try visited.getOrPut(sema.arena, ty.toIntern());
+            if (gop.found_existing) return;
+            try sema.ensureLayoutResolved(ty, self.import_src, .init);
         },
         .@"union" => {
             const gop = try visited.getOrPut(sema.arena, ty.toIntern());
