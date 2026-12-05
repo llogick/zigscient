@@ -10,7 +10,7 @@ const Asta = @import("../Asta.zig");
 const DiagnosticsCollection = @import("../DiagnosticsCollection.zig");
 const DocumentStore = @import("../DocumentStore.zig");
 const InternPool = @import("../asta/InternPool.zig");
-const Settings = @import("../Settings.zig");
+const Settings = @import("../settings/Default.zig");
 const capabilities = @import("../capabilities.zig");
 const offsets = @import("../offsets.zig");
 

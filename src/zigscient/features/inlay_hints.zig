@@ -13,7 +13,7 @@ const types = @import("lsp").types;
 const offsets = @import("../offsets.zig");
 const tracy = @import("tracy");
 const ast = @import("../ast.zig");
-const Settings = @import("../Settings.zig");
+const Settings = @import("../settings/Default.zig");
 
 const data = @import("version_data");
 

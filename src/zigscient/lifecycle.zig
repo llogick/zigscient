@@ -9,7 +9,7 @@ const Server = @import("Server.zig");
 const Error = Server.Error;
 const Workspace = @import("Workspace.zig");
 const capabilities = @import("capabilities.zig");
-const settings_handler = ls_kit.settings_handler;
+const settings = ls_kit.settings;
 const request_ids = @import("request_ids.zig");
 const transport = @import("transport.zig");
 const uri_util = ls_kit.uri_util;
@@ -53,14 +53,14 @@ pub fn initializeHandler(server: *Server, arena: std.mem.Allocator, request: typ
     }
 
     if (request.initializationOptions) |initialization_options| {
-        if (std.json.parseFromValueLeaky(settings_handler.UnresolvedConfig, arena, initialization_options, .{
+        if (std.json.parseFromValueLeaky(settings.UnresolvedConfig, arena, initialization_options, .{
             .ignore_unknown_fields = true,
         })) |*new_cfg| {
             try server.config_manager.setConfiguration(.lsp_initialization, new_cfg);
             if (server.client_capabilities.supports_configuration) {
                 // Do not resolve configuration until we received `workspace/configuration`.
             } else {
-                try settings_handler.resolveConfiguration(server);
+                try settings.resolveConfiguration(server);
             }
         } else |err| {
             log.err("failed to read initialization_options: {}", .{err});
@@ -99,14 +99,14 @@ pub fn initializedHandler(server: *Server, arena: std.mem.Allocator, notificatio
     }
 
     if (server.client_capabilities.supports_configuration) {
-        // We defer calling `settings_handler.resolveConfiguration` until after workspace configuration has been received.
+        // We defer calling `settings.resolveConfiguration` until after workspace configuration has been received.
         try requestConfiguration(server);
     } else {
         // The client does not support the `workspace/configuration` (pull model) request
         // and it is unknown whether the client will use the
         // `workspace/didChangeConfiguration` (push model) notification instead.
         // In case they don't, we resolve configuration early and re-resolve if push model is used.
-        try settings_handler.resolveConfiguration(server);
+        try settings.resolveConfiguration(server);
     }
 }
 
@@ -189,7 +189,7 @@ pub fn handleConfiguration(server: *Server, json: std.json.Value) error{ Cancele
             break :blk null;
         },
     } orelse {
-        try settings_handler.resolveConfiguration(server);
+        try settings.resolveConfiguration(server);
         return;
     };
 
@@ -198,13 +198,13 @@ pub fn handleConfiguration(server: *Server, json: std.json.Value) error{ Cancele
     const arena = arena_allocator.allocator();
 
     var new_config = std.json.parseFromValueLeaky(
-        settings_handler.UnresolvedConfig,
+        settings.UnresolvedConfig,
         arena,
         result,
         .{ .ignore_unknown_fields = true },
     ) catch |err| {
         log.err("Failed to parse response from 'workspace/configuration': {}", .{err});
-        try settings_handler.resolveConfiguration(server);
+        try settings.resolveConfiguration(server);
         return;
     };
 
@@ -218,7 +218,7 @@ pub fn handleConfiguration(server: *Server, json: std.json.Value) error{ Cancele
         };
     };
 
-    inline for (settings_handler.file_system_config_options) |file_config| {
+    inline for (settings.file_system_config_options) |file_config| {
         const field: *?[]const u8 = &@field(new_config, file_config.name);
         if (field.*) |maybe_relative| resolve: {
             if (maybe_relative.len == 0) break :resolve;
@@ -238,7 +238,7 @@ pub fn handleConfiguration(server: *Server, json: std.json.Value) error{ Cancele
     }
 
     try server.config_manager.setConfiguration(.lsp_configuration, &new_config);
-    try settings_handler.resolveConfiguration(server);
+    try settings.resolveConfiguration(server);
 }
 
 pub fn addWorkspace(
@@ -323,7 +323,7 @@ pub fn didChangeWorkspaceFoldersHandler(server: *Server, arena: std.mem.Allocato
 }
 
 pub fn didChangeConfigurationHandler(server: *Server, arena: std.mem.Allocator, notification: types.workspace.configuration.did_change.Params) Error!void {
-    const settings = switch (notification.settings) {
+    const changed_settings = switch (notification.settings) {
         .null => {
             if (server.client_capabilities.supports_configuration and
                 server.client_capabilities.supports_workspace_did_change_configuration_dynamic_registration)
@@ -348,9 +348,9 @@ pub fn didChangeConfigurationHandler(server: *Server, arena: std.mem.Allocator, 
     };
 
     const new_config = std.json.parseFromValueLeaky(
-        settings_handler.UnresolvedConfig,
+        settings.UnresolvedConfig,
         arena,
-        settings,
+        changed_settings,
         .{ .ignore_unknown_fields = true },
     ) catch |err| {
         log.err("failed to parse 'workspace/didChangeConfiguration' response: {}", .{err});
@@ -358,5 +358,5 @@ pub fn didChangeConfigurationHandler(server: *Server, arena: std.mem.Allocator, 
     };
 
     try server.config_manager.setConfiguration(.lsp_configuration, &new_config);
-    try settings_handler.resolveConfiguration(server);
+    try settings.resolveConfiguration(server);
 }

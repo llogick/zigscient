@@ -8,7 +8,7 @@ const types = ls_kit.lsp.types;
 const io = std.testing.io;
 const allocator = std.testing.allocator;
 
-const default_config: ls_kit.settings_handler.UnresolvedConfig = .{
+const default_config: ls_kit.settings.UnresolvedConfig = .{
     .semantic_tokens = .full,
     .prefer_ast_check_as_child_process = false,
     .inlay_hints_exclude_single_argument = false,
@@ -21,7 +21,7 @@ pub const Context = struct {
     file_id: u32 = 0,
 
     var cached_config_arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
-    var cached_config_manager: ?ls_kit.settings_handler.Manager = null;
+    var cached_config_manager: ?ls_kit.settings.Manager = null;
 
     pub fn init() !Context {
         if (cached_config_manager == null) {
@@ -41,7 +41,7 @@ pub const Context = struct {
 
             const environ_map = try cached_config_arena.allocator().create(std.process.Environ.Map);
             environ_map.* = .init(std.testing.failing_allocator);
-            var config_manager: ls_kit.settings_handler.Manager = try .init(io, cached_config_arena.allocator(), environ_map, null);
+            var config_manager: ls_kit.settings.Manager = try .init(io, cached_config_arena.allocator(), environ_map, null);
             try config_manager.setConfiguration(.frontend, &config);
             _ = try config_manager.resolveConfiguration(cached_config_arena.allocator());
             cached_config_manager = config_manager;

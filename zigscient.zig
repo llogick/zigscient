@@ -26,17 +26,17 @@ pub fn configure(
         break :blk test_options.createModule();
     };
 
-    const settings_util_exe = b.addExecutable(.{
-        .name = "zigscient_settings_util",
+    const settings_generate_exe = b.addExecutable(.{
+        .name = "zigscient_settings_generate",
         .root_module = b.createModule(.{
-            .root_source_file = b.path("src/zigscient/Settings_util.zig"),
+            .root_source_file = b.path("src/zigscient/settings/generate.zig"),
             .target = b.graph.host,
             .single_threaded = true,
         }),
     });
 
     const version_data_module = blk: {
-        const gen_version_data_cmd = b.addRunArtifact(settings_util_exe);
+        const gen_version_data_cmd = b.addRunArtifact(settings_generate_exe);
         gen_version_data_cmd.addArgs(&.{ "--langref-version", bzz.langref_version });
 
         gen_version_data_cmd.addArg("--langref-path");
@@ -51,16 +51,16 @@ pub fn configure(
     { // zig build gen
         const gen_step = b.step("gen", "Regenerate settings files");
 
-        const gen_cmd = b.addRunArtifact(settings_util_exe);
+        const gen_cmd = b.addRunArtifact(settings_generate_exe);
         // if (b.args) |args| {
         //     gen_cmd.addArgs(args);
         //     gen_step.dependOn(&gen_cmd.step);
         // } else {
         const update_source = b.addUpdateSourceFiles();
         gen_cmd.addArg("--generate-config");
-        update_source.addCopyFileToSource(gen_cmd.addOutputFileArg("Settings.zig"), "src/zigscient/Settings.zig");
+        update_source.addCopyFileToSource(gen_cmd.addOutputFileArg("Default.zig"), "src/zigscient/settings/Default.zig");
         gen_cmd.addArg("--generate-schema");
-        update_source.addCopyFileToSource(gen_cmd.addOutputFileArg("settings.schema.json"), "src/zigscient/settings.schema.json");
+        update_source.addCopyFileToSource(gen_cmd.addOutputFileArg("settings.schema.json"), "src/zigscient/settings/settings.schema.json");
         gen_step.dependOn(&update_source.step);
         // }
     }

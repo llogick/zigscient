@@ -1,10 +1,12 @@
-//! read and resolve configuration options.
+//! Reads and resolves configuration options: loads `zls.json`, keeps the
+//! per-source (frontend, initialize, configuration) configuration in memory,
+//! resolves and validates it, and reports what changed.
 
 const std = @import("std");
 const builtin = @import("builtin");
 
-const zig_util = @import("zig_util.zig");
-const Settings = @import("Settings.zig");
+const zig_util = @import("../zig_util.zig");
+const Default = @import("Default.zig");
 
 const known_folders = @import("known-folders");
 const tracy = @import("tracy");
@@ -15,7 +17,7 @@ pub const Manager = struct {
     io: std.Io,
     allocator: std.mem.Allocator,
     environ_map: *std.process.Environ.Map,
-    config: Settings,
+    config: Default,
     self_file_path: ?[]const u8,
     zig_info: ?struct {
         /// Same as `Manager.config.zig_exe_path.?`
@@ -109,7 +111,7 @@ pub const Manager = struct {
 
         var arena: std.heap.ArenaAllocator = .init(settman.allocator);
         defer arena.deinit();
-        var config: Settings = .{};
+        var config: Default = .{};
 
         blk: {
             var result = if (maybe_config_path) |settings_file_path|
@@ -173,10 +175,10 @@ pub const Manager = struct {
     pub fn setConfiguration2(
         manager: *Manager,
         tag: Tag,
-        config: *const Settings,
+        config: *const Default,
     ) error{OutOfMemory}!void {
         var cfg: UnresolvedConfig = .{};
-        inline for (comptime std.meta.fieldNames(Settings)) |field_name| {
+        inline for (comptime std.meta.fieldNames(Default)) |field_name| {
             @field(cfg, field_name) = @field(config, field_name);
         }
         try manager.setConfiguration(tag, &cfg);
@@ -210,7 +212,7 @@ pub const Manager = struct {
 
         const io = manager.io;
 
-        var config: Settings = .{
+        var config: Default = .{
             .zig_lib_path = if (builtin.os.tag == .wasi) "/lib" else null,
             .global_cache_path = if (builtin.os.tag == .wasi) "/cache" else null,
         };
@@ -324,7 +326,7 @@ pub const Manager = struct {
                 manager.bss_check = .failure_self_exe_path_null;
                 break :bss_check;
             }
-            manager.bss_check = if (@import("build_runner/check.zig").isBuildRunnerSupported(zig_info.version)) .success else .failure_unsupported_zig_version;
+            manager.bss_check = if (@import("../build_runner/check.zig").isBuildRunnerSupported(zig_info.version)) .success else .failure_unsupported_zig_version;
         }
 
         if (config.builtin_path == null) blk: {
@@ -372,7 +374,7 @@ pub const Manager = struct {
 
         var did_change: DidChange = .{};
 
-        inline for (comptime std.meta.fieldNames(Settings), comptime std.meta.fieldTypes(Settings)) |field_name, field_type| {
+        inline for (comptime std.meta.fieldNames(Default), comptime std.meta.fieldTypes(Default)) |field_name, field_type| {
             const old_value = &@field(manager.config, field_name);
             const new_value = @field(config, field_name);
 
@@ -394,7 +396,7 @@ pub const Manager = struct {
     fn validateConfiguration(
         io: std.Io,
         allocator: std.mem.Allocator,
-        config: *Settings,
+        config: *Default,
         messages: *std.ArrayList([]const u8),
     ) error{ Canceled, OutOfMemory }!void {
         if (builtin.os.tag == .wasi) return;
@@ -601,7 +603,7 @@ pub const file_system_config_options: []const FileConfigInfo = &.{
 };
 
 comptime {
-    skip: for (std.meta.fieldNames(Settings)) |field_name| {
+    skip: for (std.meta.fieldNames(Default)) |field_name| {
         @setEvalBranchQuota(2_000);
         if (std.mem.find(u8, field_name, "path") == null) continue;
 
@@ -618,23 +620,23 @@ comptime {
     }
 }
 
-/// The same struct as `Settings` but every field is optional.
+/// The same struct as `Default` but every field is optional.
 pub const UnresolvedConfig = blk: {
-    const struct_info: std.lang.Type.Struct = @typeInfo(Settings).@"struct";
+    const struct_info: std.lang.Type.Struct = @typeInfo(Default).@"struct";
     var field_types: [struct_info.field_names.len]type = undefined;
     var field_attrs: [struct_info.field_names.len]std.lang.Type.Struct.FieldAttributes = undefined;
     for (&field_types, &field_attrs, struct_info.field_types) |*ty, *attr, field_type| {
         ty.* = if (@typeInfo(field_type) != .optional) ?field_type else field_type;
         attr.* = .{ .default_value_ptr = &@as(ty.*, null) };
     }
-    break :blk @Struct(.auto, null, std.meta.fieldNames(Settings), &field_types, &field_attrs);
+    break :blk @Struct(.auto, null, std.meta.fieldNames(Default), &field_types, &field_attrs);
 };
 
-/// A packed struct where every field name is copied from `Settings` but the field type is `bool`.
+/// A packed struct where every field name is copied from `Default` but the field type is `bool`.
 pub const DidChange = @Struct(
     .@"bitpack",
     null,
-    std.meta.fieldNames(Settings),
+    std.meta.fieldNames(Default),
     &@splat(bool),
     &@splat(.{ .default_value_ptr = &false }),
 );
@@ -643,7 +645,7 @@ pub const DidChange = @Struct(
 
 const Result = union(enum) {
     success: struct {
-        values: Settings,
+        values: Default,
         arena: std.heap.ArenaAllocator.State,
         /// file path of the config.json
         path: []const u8,
@@ -704,7 +706,7 @@ fn loadFromFile(io: std.Io, allocator: std.mem.Allocator, file_path: []const u8)
 
     @setEvalBranchQuota(10000);
     const config = std.json.parseFromTokenSourceLeaky(
-        Settings,
+        Default,
         arena_allocator.allocator(),
         &scanner,
         parse_options,
@@ -764,12 +766,12 @@ pub fn loadFromSystem(io: std.Io, allocator: std.mem.Allocator, environ_map: *co
 
     return .not_found;
 }
-const Server = @import("Server.zig");
-const jsonrpc = @import("transport.zig");
-const DocumentStore = @import("DocumentStore.zig");
+const Server = @import("../Server.zig");
+const jsonrpc = @import("../transport.zig");
+const DocumentStore = @import("../DocumentStore.zig");
 const build_options = @import("build_options");
-const build_runner_shared = @import("build_runner/shared.zig");
-const autofix = @import("features/autofix.zig");
+const build_runner_shared = @import("../build_runner/shared.zig");
+const autofix = @import("../features/autofix.zig");
 const BuildOnSaveSupport = build_runner_shared.BuildOnSaveSupport;
 
 pub fn resolveConfiguration(server: *Server) error{ Canceled, OutOfMemory }!void {
@@ -780,7 +782,7 @@ pub fn resolveConfiguration(server: *Server) error{ Canceled, OutOfMemory }!void
         jsonrpc.showMessage(server, .Error, "{s}", .{msg});
     }
 
-    inline for (comptime std.meta.fieldNames(Settings)) |field_name| {
+    inline for (comptime std.meta.fieldNames(Default)) |field_name| {
         if (@field(result.did_change, field_name)) {
             const new_value = @field(server.config_manager.config, field_name);
             log.info("$ {s} -> [{f}]", .{ field_name, std.json.fmt(new_value, .{}) });

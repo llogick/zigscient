@@ -1,6 +1,6 @@
 //! `force_autofix` workaround and `source.fixAll` edit generation.
 //!
-//! Server-scoped callers (`documents.zig`, `settings_handler.zig`) build a
+//! Server-scoped callers (`documents.zig`, `settings/manager.zig`) build a
 //! request-scoped `FeatureContext` and call these functions. This module must
 //! not import `Server.zig`.
 

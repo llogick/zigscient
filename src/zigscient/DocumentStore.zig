@@ -86,7 +86,7 @@ pub const Settings = struct {
     zig_exe_path: ?[]const u8,
     zig_lib_dir: ?std.Build.Cache.Directory,
     builtin_path: ?[]const u8,
-    bss_check: ls_kit.settings_handler.Manager.BssCheckState,
+    bss_check: ls_kit.settings.Manager.BssCheckState,
     environ_map: *std.process.Environ.Map,
     global_cache_dir: ?std.Build.Cache.Directory,
     wasi_preopens: switch (builtin.os.tag) {

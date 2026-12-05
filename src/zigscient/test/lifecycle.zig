@@ -8,7 +8,7 @@ const allocator = std.testing.allocator;
 
 test "LSP Server lifecycle" {
     var environ_map: std.process.Environ.Map = .init(std.testing.failing_allocator);
-    var config_manager: ls_kit.settings_handler.Manager = try .init(io, allocator, &environ_map, null);
+    var config_manager: ls_kit.settings.Manager = try .init(io, allocator, &environ_map, null);
     defer config_manager.deinit();
 
     var arena_allocator: std.heap.ArenaAllocator = .init(allocator);

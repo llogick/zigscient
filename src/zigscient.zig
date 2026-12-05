@@ -190,7 +190,7 @@ pub fn main(init: InitMini) anyerror!u8 {
     log.info("{q}", .{cli_opts.argv0});
     log.info("", .{});
 
-    var settman: ls_kit.settings_handler.Manager = try .init(rtctx.io, rtctx.gpa, &env_map, self_file_path);
+    var settman: ls_kit.settings.Manager = try .init(rtctx.io, rtctx.gpa, &env_map, self_file_path);
     defer settman.deinit();
 
     const server: *ls_kit.Server = try .create(.{
@@ -202,7 +202,7 @@ pub fn main(init: InitMini) anyerror!u8 {
     defer server.destroy();
 
     try settman.loadValues(server, cli_opts.settings_file_path);
-    try ls_kit.settings_handler.resolveConfiguration(server);
+    try ls_kit.settings.resolveConfiguration(server);
 
     try server.loop();
 

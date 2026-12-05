@@ -5,7 +5,7 @@ pub const Logger = @import("Logger.zig");
 
 pub const Asta = @import("Asta.zig");
 pub const BuildOptions = @import("BuildOptions.zig");
-pub const Settings = @import("Settings.zig");
+pub const Settings = @import("settings/Default.zig");
 pub const Server = @import("Server.zig");
 pub const capabilities = @import("capabilities.zig");
 pub const FeatureContext = @import("features/FeatureContext.zig");
@@ -23,7 +23,7 @@ pub const Maker = @import("Maker");
 pub const ast = @import("ast.zig");
 pub const print_ast = @import("print_ast.zig");
 pub const asta = @import("asta/asta.zig");
-pub const settings_handler = @import("settings_handler.zig");
+pub const settings = @import("settings/manager.zig");
 pub const diff = @import("diff.zig");
 pub const offsets = @import("offsets.zig");
 pub const request_ids = @import("request_ids.zig");

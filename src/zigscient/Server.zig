@@ -12,8 +12,7 @@ const ls_kit = @import("ls-kit");
 const lsp = ls_kit.lsp;
 const types = lsp.types;
 const capabilities = ls_kit.capabilities;
-const Settings = ls_kit.Settings;
-const settings_handler = ls_kit.settings_handler;
+const settings = ls_kit.settings;
 const DocumentStore = ls_kit.DocumentStore;
 const Asta = ls_kit.Asta;
 const offsets = ls_kit.offsets;
@@ -35,7 +34,7 @@ const log = std.log.scoped(.ls_server);
 // public fields
 io: std.Io,
 allocator: std.mem.Allocator,
-config_manager: *settings_handler.Manager,
+config_manager: *settings.Manager,
 document_store: DocumentStore,
 transport: ?*lsp.Transport = null,
 offset_encoding: offsets.Encoding = .@"utf-16",
@@ -97,7 +96,7 @@ pub fn generateDiagnostics(server: *Server, handle: *DocumentStore.Handle) void 
     server.wait_group.async(server.io, do, .{ server, handle });
 }
 
-pub fn createDocumentStoreConfig(config_manager: *const settings_handler.Manager) DocumentStore.Settings {
+pub fn createDocumentStoreConfig(config_manager: *const settings.Manager) DocumentStore.Settings {
     return .{
         .self_file_path = config_manager.self_file_path,
         .zig_exe_path = config_manager.config.zig_exe_path,
@@ -140,7 +139,7 @@ pub const CreateOptions = struct {
     allocator: std.mem.Allocator,
     /// Must be set when running `loop`. Controls how the server will send and receive messages.
     transport: ?*lsp.Transport,
-    config_manager: *settings_handler.Manager,
+    config_manager: *settings.Manager,
 };
 
 pub fn create(options: CreateOptions) std.mem.Allocator.Error!*Server {
@@ -405,7 +404,7 @@ fn handleResponse(server: *Server, response: lsp.JsonRPCMessage.Response) Error!
         .@"error" => |err| {
             log.err("Error response for '{s}': {}, {s}", .{ id, err.code, err.message });
             if (std.mem.eql(u8, id, request_ids.configuration)) {
-                try settings_handler.resolveConfiguration(server);
+                try settings.resolveConfiguration(server);
             }
             return;
         },
