@@ -769,6 +769,7 @@ const jsonrpc = @import("transport.zig");
 const DocumentStore = @import("DocumentStore.zig");
 const build_options = @import("build_options");
 const build_runner_shared = @import("build_runner/shared.zig");
+const autofix = @import("features/autofix.zig");
 const BuildOnSaveSupport = build_runner_shared.BuildOnSaveSupport;
 
 pub fn resolveConfiguration(server: *Server) error{ Canceled, OutOfMemory }!void {
@@ -910,7 +911,7 @@ pub fn resolveConfiguration(server: *Server) error{ Canceled, OutOfMemory }!void
     }
 
     if (new_force_autofix) {
-        switch (server.autofixWorkaround()) {
+        switch (autofix.workaround(server.featureContext(server.allocator))) {
             .none => {},
             .unavailable => {
                 log.warn("`force_autofix` is ignored because it is not supported by {s}", .{server.client_capabilities.client_name orelse "your editor"});

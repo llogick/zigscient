@@ -26,7 +26,6 @@ const FeatureContext = @import("features/FeatureContext.zig");
 const lifecycle = @import("lifecycle.zig");
 const jsonrpc = @import("transport.zig");
 
-const code_actions = ls_kit.code_actions;
 const diagnostics_gen = ls_kit.diagnostics;
 
 pub const Workspace = @import("Workspace.zig");
@@ -87,55 +86,6 @@ pub fn featureContext(server: *Server, arena: std.mem.Allocator) FeatureContext 
 
 pub fn initAsta(server: *Server, arena: std.mem.Allocator, handle: ?*DocumentStore.Handle) Asta {
     return server.featureContext(arena).initAsta(handle);
-}
-
-/// If `force_autofix` is enabled, implement autofix without relying on a `source.fixall` code action.
-pub fn autofixWorkaround(server: *Server) enum {
-    /// Autofix is implemented using `textDocument/willSaveWaitUntil`.
-    will_save_wait_until,
-    /// Autofix is implemented by send a `workspace/applyEdit` request after receiving a `textDocument/didSave` notification.
-    on_save,
-    /// No workaround implementation of autofix is possible.
-    unavailable,
-    /// The `force_autofix` config option is disabled.
-    none,
-} {
-    if (!server.config_manager.config.force_autofix) return .none;
-    if (server.client_capabilities.supports_will_save_wait_until) return .will_save_wait_until;
-    if (server.client_capabilities.supports_apply_edits) return .on_save;
-    return .unavailable;
-}
-
-/// caller owns returned memory.
-pub fn autofix(server: *Server, arena: std.mem.Allocator, handle: *DocumentStore.Handle) error{ Canceled, OutOfMemory }!std.ArrayList(types.TextEdit) {
-    if (handle.tree.errors.len != 0) return .empty;
-    if (handle.tree.mode == .zon) return .empty;
-
-    const ctx = server.featureContext(arena);
-    var error_bundle = try diagnostics_gen.getAstCheckDiagnostics(ctx, handle);
-    defer error_bundle.deinit(server.allocator);
-    if (error_bundle.errorMessageCount() == 0) return .empty;
-
-    var asta = ctx.initAsta(handle);
-    defer asta.deinit();
-
-    var builder: code_actions.Builder = .{
-        .arena = arena,
-        .asta = &asta,
-        .handle = handle,
-        .offset_encoding = server.offset_encoding,
-        .only_kinds = .init(.{
-            .@"source.fixAll" = true,
-        }),
-    };
-
-    try builder.generateCodeAction(error_bundle);
-    for (builder.actions.items) |action| {
-        std.debug.assert(action.kind.?.eql(.@"source.fixAll")); // We request only source.fixall code actions
-    }
-
-    defer builder.fixall_text_edits = .empty;
-    return builder.fixall_text_edits;
 }
 
 pub fn generateDiagnostics(server: *Server, handle: *DocumentStore.Handle) void {

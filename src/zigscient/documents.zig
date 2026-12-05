@@ -9,6 +9,7 @@ const Server = @import("Server.zig");
 const Error = Server.Error;
 const DocumentStore = ls_kit.DocumentStore;
 const BuildOnSaveSupport = @import("build_runner/shared.zig").BuildOnSaveSupport;
+const autofix = @import("features/autofix.zig");
 const request_ids = @import("request_ids.zig");
 const transport = @import("transport.zig");
 
@@ -92,9 +93,9 @@ pub fn saveDocumentHandler(server: *Server, arena: std.mem.Allocator, notificati
         }
     }
 
-    if (server.autofixWorkaround() == .on_save) {
+    if (autofix.workaround(server.featureContext(arena)) == .on_save) {
         const handle = server.document_store.getHandle(uri) orelse return;
-        var text_edits = try server.autofix(arena, handle);
+        var text_edits = try autofix.apply(server.featureContext(arena), handle);
 
         var workspace_edit: types.WorkspaceEdit = .{ .changes = .{} };
         try workspace_edit.changes.?.map.putNoClobber(arena, uri, try text_edits.toOwnedSlice(arena));
@@ -134,7 +135,7 @@ pub fn closeDocumentHandler(server: *Server, _: std.mem.Allocator, notification:
 }
 
 pub fn willSaveWaitUntilHandler(server: *Server, arena: std.mem.Allocator, request: types.TextDocument.WillSaveParams) Error!?[]types.TextEdit {
-    if (server.autofixWorkaround() != .will_save_wait_until) return null;
+    if (autofix.workaround(server.featureContext(arena)) != .will_save_wait_until) return null;
 
     switch (request.reason) {
         .Manual => {},
@@ -146,7 +147,7 @@ pub fn willSaveWaitUntilHandler(server: *Server, arena: std.mem.Allocator, reque
 
     const handle = server.document_store.getHandle(request.textDocument.uri) orelse return null;
 
-    var text_edits = try server.autofix(arena, handle);
+    var text_edits = try autofix.apply(server.featureContext(arena), handle);
 
     return try text_edits.toOwnedSlice(arena);
 }
