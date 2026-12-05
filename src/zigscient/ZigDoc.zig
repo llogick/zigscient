@@ -1,16 +1,147 @@
 //! Represents a .zig or .zon source file.
+//!
+//! A `ZigDoc` owns the parsed state of one document: the extension-aware
+//! AST (`ast`, with `tree` as the `std.zig.Ast` view of the same data), lazily
+//! computed document data (`document_scope`, `zzoiir`), and the handling of
+//! `$ls root_id N` comments for documents that are associated with a build.zig.
+
+const std = @import("std");
+const builtin = @import("builtin");
+
+const tracy = @import("tracy");
+const lsp = @import("lsp");
+const extd_zccs = @import("extended-zccs");
+const Asta = @import("Asta.zig");
+const BldDoc = @import("BldDoc.zig");
+const DocumentStore = @import("DocumentStore.zig");
+const DocumentScope = @import("DocumentScope.zig");
+const DiagnosticsCollection = @import("DiagnosticsCollection.zig");
+const offsets = @import("offsets.zig");
+
+const Ast = std.zig.Ast;
+const ZigDoc = @This();
+const log = std.log.scoped(.ls_zdoc);
+
+/// Compiler and Compilation declarations
+pub const compiler = @import("compiler");
+pub const Compilation = compiler.Compilation;
+
+/// The document's uri.
+pub const Uri = []const u8;
+
+/// The .zig AST file's associated build file (build.zig) resolution result.
+///
+/// `document_store.build_files` is guaranteed to contain the Uri.
+/// Uri memory is managed by its build file.
+const AssociatedBuildFileResolution = union(enum) {
+    /// The document has no associated build file (build.zig).
+    none,
+    /// The associated build file has not been resolved yet — its build
+    /// configs are missing. The caller should retry later.
+    unresolved,
+    /// The associated build file has been successfully resolved.
+    resolved: *BldDoc,
+};
+
+/// The state of an unresolved associated build file.
+pub const UnresolvedBuildFile = struct {
+    /// The build files are ordered in decreasing priority.
+    potential_build_files: []const *BldDoc,
+    /// To avoid checking build files multiple times, a bitset stores whether
+    /// or not the build file should be skipped because it has previously been
+    /// found to be "unassociated" with the zig_doc.
+    has_been_checked: std.DynamicBitSetUnmanaged,
+
+    fn deinit(self: *@This(), allocator: std.mem.Allocator) void {
+        allocator.free(self.potential_build_files);
+        self.has_been_checked.deinit(allocator);
+        self.* = undefined;
+    }
+};
+
+/// The associated build file state of the document.
+pub const AssociatedBuildFileState = union(enum) {
+    /// The initial state. The associated build file (build.zig) is resolved lazily.
+    init,
+    /// The associated build file (build.zig) has been requested but has not yet been resolved.
+    unresolved: UnresolvedBuildFile,
+    /// The document has no associated build file (build.zig).
+    none,
+    /// The associated build file (build.zig) has been successfully resolved.
+    resolved: *BldDoc,
+};
+
+/// The Zir/Zoir holding the parsed contents of the document.
+///
+/// Use `getZir` and `getZoir`, both which assert the appropriate mode and
+/// return the payload for the current mode.
+const ZirOrZoir = union(Ast.Mode) {
+    zig: std.zig.Zir,
+    zon: std.zig.Zoir,
+};
+
+/// Cached computed data for the document.
+///
+/// Guarded by `lock`: readers must hold the shared lock, writers the
+/// exclusive lock. Backed by the `store.allocator`.
+pub const ComputedData = struct {
+    /// A cached type plus the compilation thread that computed it.
+    pub const TypeDecl = struct {
+        /// The type of the declaration.
+        ty: Compilation.Type,
+        /// The compilation thread that computed the type.
+        tid: Compilation.Zcu.PerThread.Id,
+    };
+
+    /// A cached air plus the compilation thread that computed it.
+    pub const AirEntry = struct {
+        /// The air of the declaration.
+        air: Compilation.Zcu.Air,
+        /// The compilation thread that computed the air.
+        tid: Compilation.Zcu.PerThread.Id,
+    };
+
+    /// Guards `build`, `type_decls` and `air`.
+    lock: std.Io.RwLock = .init,
+    /// The build that owns this document. E.g., the `build.zig` this
+    /// document backs.
+    build: ?*BldDoc.Build = null,
+    /// Known types of the document's declarations, keyed by their AST node index.
+    type_decls: std.AutoHashMapUnmanaged(Ast.Node.Index, TypeDecl) = .empty,
+    /// Known air of the document's declarations, keyed by their AST node index.
+    air: std.AutoHashMapUnmanaged(Ast.Node.Index, AirEntry) = .empty,
+};
+
+/// @bitCast from/to `Status`
+const Status = bitpack struct(u32) {
+    /// `true` if the document has been directly opened by the client i.e. with `textDocument/didOpen`
+    /// `false` indicates the document only exists because it is a dependency of another document
+    /// or has been closed with `textDocument/didClose`.
+    lsp_synced: bool = false,
+    /// true if a thread has acquired the permission to compute the `DocumentScope`
+    /// all other threads will wait until the given thread has computed the `DocumentScope` before reading it.
+    has_document_scope_lock: bool = false,
+    /// true if `zig_doc.impl.document_scope` has been set
+    has_document_scope: bool = false,
+    /// true if a thread has acquired the permission to compute the `std.zig.Zir` or `std.zig.Zoir`
+    /// all other threads will wait until the given thread has computed the `std.zig.Zir` or `std.zig.Zoir` before reading it.
+    has_zzoiir_lock: bool = false,
+    /// true if `zig_doc.impl.zzoiir` has been set
+    has_zzoiir: bool = false,
+    _: u27 = 0,
+};
 
 /// The document's uri.
 uri: Uri,
 /// The version number of this document.
 version: i32 = 0,
-/// Custom AST with extra data. Must be freed with .deinit
+/// Custom AST with extra data. Must be freed with .destroy()
 ast: extd_zccs.Ast,
 /// std.zig.Ast compatible mapping of the custom AST ('ast`)
 /// Never .deinit directly
 tree: Ast,
 
-// Set by the main thread / read by server.generateDiagnostics and AstCheck
+/// Set by the main thread / read by server.generateDiagnostics and AstCheck
 change_pending: std.atomic.Value(bool) = .init(false),
 
 /// First build.zig up the dir tree
@@ -18,18 +149,8 @@ closest_build_file_uri: ?[]const u8 = null,
 
 mtime: std.Io.Timestamp = .{ .nanoseconds = 0 },
 
-computed_data: struct {
-    lock: std.Io.RwLock = .init,
-    build: ?*BldDoc.Build = null,
-    type_decls: std.AutoHashMapUnmanaged(Ast.Node.Index, struct {
-        ty: Compilation.Type,
-        tid: Compilation.Zcu.PerThread.Id,
-    }) = .empty,
-    air: std.AutoHashMapUnmanaged(Ast.Node.Index, struct {
-        air: Compilation.Zcu.Air,
-        tid: Compilation.Zcu.PerThread.Id,
-    }) = .empty,
-} = .{},
+/// Cached computed data (guarded by `computed_data.lock`).
+computed_data: ComputedData = .{},
 
 /// private field
 impl: struct {
@@ -45,53 +166,8 @@ impl: struct {
     document_scope: DocumentScope = undefined,
     zzoiir: ZirOrZoir = undefined,
 
-    associated_build_file: union(enum) {
-        /// The initial state. The associated build file (build.zig) is resolved lazily.
-        init,
-        /// The associated build file (build.zig) has been requested but has not yet been resolved.
-        unresolved: struct {
-            /// The build files are ordered in decreasing priority.
-            potential_build_files: []const *BldDoc,
-            /// to avoid checking build files multiple times, a bitset stores whether or
-            /// not the build file should be skipped because it has previously been
-            /// found to be "unassociated" with the zig_doc.
-            has_been_checked: std.DynamicBitSetUnmanaged,
-
-            fn deinit(self: *@This(), allocator: std.mem.Allocator) void {
-                allocator.free(self.potential_build_files);
-                self.has_been_checked.deinit(allocator);
-                self.* = undefined;
-            }
-        },
-        /// The ZigDoc has no associated build file (build.zig).
-        none,
-        /// The associated build file (build.zig) has been successfully resolved.
-        resolved: *BldDoc,
-    } = .init,
+    associated_build_file: AssociatedBuildFileState = .init,
 },
-
-const ZirOrZoir = union(Ast.Mode) {
-    zig: std.zig.Zir,
-    zon: std.zig.Zoir,
-};
-
-const Status = bitpack struct(u32) {
-    /// `true` if the document has been directly opened by the client i.e. with `textDocument/didOpen`
-    /// `false` indicates the document only exists because it is a dependency of another document
-    /// or has been closed with `textDocument/didClose`.
-    lsp_synced: bool = false,
-    /// true if a thread has acquired the permission to compute the `DocumentScope`
-    /// all other threads will wait until the given thread has computed the `DocumentScope` before reading it.
-    has_document_scope_lock: bool = false,
-    /// true if `zig_doc.impl.document_scope` has been set
-    has_document_scope: bool = false,
-    /// true if a thread has acquired the permission to compute the `std.zig.Zir` or `std.zig.Zoir`
-    has_zzoiir_lock: bool = false,
-    /// all other threads will wait until the given thread has computed the `std.zig.Zir` or `std.zig.Zoir` before reading it.
-    /// true if `zig_doc.impl.zir` has been set
-    has_zzoiir: bool = false,
-    _: u27 = 0,
-};
 
 /// Takes ownership of `text` on success.
 pub fn init(
@@ -122,6 +198,7 @@ pub fn init(
     };
 }
 
+/// Deinitializing the ast dependencies (document scope, zzoiir and import_uris).
 fn deinitAstDeps(self: *ZigDoc) void {
     const status = self.getStatus();
 
@@ -165,6 +242,8 @@ pub fn deinit(self: *ZigDoc) void {
     self.* = undefined;
 }
 
+/// Get the uri of the imports of this document.
+/// Result is cached and freed with `deinit`.
 pub fn getImportUris(self: *ZigDoc) error{OutOfMemory}![]const Uri {
     const store = self.impl.store;
     const allocator = store.allocator;
@@ -203,6 +282,7 @@ pub fn getImportUris(self: *ZigDoc) error{OutOfMemory}![]const Uri {
     return self.impl.import_uris.?;
 }
 
+/// Get the document scope of this document (lazily computed).
 pub fn getDocumentScope(self: *ZigDoc) error{OutOfMemory}!DocumentScope {
     if (self.getStatus().has_document_scope) return self.impl.document_scope;
     return try self.getLazy(DocumentScope, "document_scope", struct {
@@ -228,12 +308,14 @@ pub fn getDocumentScopeCached(self: *ZigDoc) DocumentScope {
     return self.impl.document_scope;
 }
 
+/// Get the Zir of this (.zig) document. Asserts the document is a .zig file.
 pub fn getZir(self: *ZigDoc) error{OutOfMemory}!std.zig.Zir {
     std.debug.assert(self.tree.mode == .zig);
     const zir_or_zoir = try self.getZirOrZoir();
     return zir_or_zoir.zig;
 }
 
+/// Get the Zoir of this (.zon) document. Asserts the document is a .zon file.
 pub fn getZoir(self: *ZigDoc) error{OutOfMemory}!std.zig.Zoir {
     std.debug.assert(self.tree.mode == .zon);
     const zir_or_zoir = try self.getZirOrZoir();
@@ -270,10 +352,10 @@ fn getZirOrZoir(self: *ZigDoc) error{OutOfMemory}!ZirOrZoir {
 /// Returns the associated build file (build.zig) of the zig_doc.
 ///
 /// `DocumentStore.build_files` is guaranteed to contain this Uri.
-/// Uri memory managed by its build_file
+/// Uri memory is managed by its build_file.
 pub fn getAssociatedBuildFileUri(self: *ZigDoc, document_store: *DocumentStore) error{ Canceled, OutOfMemory }!?Uri {
-    comptime std.debug.assert(std.process.can_spawn);
-    switch (try self.getAssociatedBuildFileUri2(document_store)) {
+    const resolution = try self.getAssociatedBuildFileResolution(document_store);
+    switch (resolution) {
         .none,
         .unresolved,
         => return null,
@@ -281,18 +363,11 @@ pub fn getAssociatedBuildFileUri(self: *ZigDoc, document_store: *DocumentStore) 
     }
 }
 
-/// Returns the associated build file (build.zig) of the zig_doc.
+/// Returns the resolved associated build file.
 ///
-/// `DocumentStore.build_files` is guaranteed to contain this Uri.
-/// Uri memory managed by its build_file
-pub fn getAssociatedBuildFileUri2(self: *ZigDoc, document_store: *DocumentStore) error{ Canceled, OutOfMemory }!union(enum) {
-    /// The ZigDoc has no associated build file (build.zig).
-    none,
-    /// The associated build file (build.zig) has not been resolved yet.
-    unresolved,
-    /// The associated build file (build.zig) has been successfully resolved.
-    resolved: *BldDoc,
-} {
+/// `DocumentStore.build_files` is guaranteed to contain the Uri.
+/// Uri memory is managed by its build_file.
+fn getAssociatedBuildFileResolution(self: *ZigDoc, document_store: *DocumentStore) error{ Canceled, OutOfMemory }!AssociatedBuildFileResolution {
     comptime std.debug.assert(std.process.can_spawn);
 
     try self.impl.lock.lock(document_store.io);
@@ -369,6 +444,11 @@ pub fn getAssociatedBuildFileUri2(self: *ZigDoc, document_store: *DocumentStore)
     return .none;
 }
 
+/// Lazily compute `T` for the document, waiting for concurrent computations.
+///
+/// Assumes that `name` is the field in `impl` holding the result, and that `T`
+/// matches the type of that field. The Status bits `has_<name>` and
+/// `has_<name>_lock` in `Status` are used to coordinate between threads.
 fn getLazy(
     self: *ZigDoc,
     comptime T: type,
@@ -397,13 +477,15 @@ fn getLazy(
             self.impl.lazy_condition.waitUncancelable(io, &self.impl.lock);
             continue;
         }
-        defer self.impl.lazy_condition.broadcast(io);
 
         @field(self.impl, name) = try Context.create(self, self.impl.store.allocator);
         errdefer comptime unreachable;
 
         const old_has_data = self.impl.status.bitSet(@bitOffsetOf(Status, has_data_field_name), .release);
         std.debug.assert(old_has_data == 0); // race condition
+
+        // wake up waiters
+        self.impl.lazy_condition.broadcast(io);
     }
     return @field(self.impl, name);
 }
@@ -412,23 +494,29 @@ fn getStatus(self: *const ZigDoc) Status {
     return @bitCast(self.impl.status.load(.acquire));
 }
 
+/// Returns true if the document has been directly opened by the client
+/// (i.e. with `textDocument/didOpen`).
 pub fn isLspSynced(self: *const ZigDoc) bool {
     return self.getStatus().lsp_synced;
 }
 
-/// returns the previous value
+/// Returns the previous value of the `lsp_synced` status bit.
 pub fn setLspSynced(self: *ZigDoc, lsp_synced: bool) bool {
+    const bit_offset = @offsetOf(ZigDoc.Status, "lsp_synced");
     if (lsp_synced) {
-        return self.impl.status.bitSet(@offsetOf(ZigDoc.Status, "lsp_synced"), .release) == 1;
+        return self.impl.status.bitSet(bit_offset, .release) == 1;
     } else {
-        return self.impl.status.bitReset(@offsetOf(ZigDoc.Status, "lsp_synced"), .release) == 1;
+        return self.impl.status.bitReset(bit_offset, .release) == 1;
     }
 }
 
+/// Set the `change_pending` bit. The actual computation of the
+/// document scope / Zir / Zoir will clear it.
 pub fn setChangePending(self: *ZigDoc, value: bool) void {
     self.change_pending.store(value, .release);
 }
 
+/// Returns the value of the `change_pending` bit.
 pub fn getChangePending(self: *const ZigDoc) bool {
     return self.change_pending.load(.acquire);
 }
@@ -448,77 +536,97 @@ fn createAst(allocator: std.mem.Allocator, new_text: [:0]const u8, kind: extd_zc
     return custom_ast;
 }
 
-pub fn applyContentChanges(
+/// The result of a full-text-change scan: the lowest and highest byte offsets
+/// affected by the change(s) and the index of the last full-text change in the
+/// original change list (or null when there is none).
+const FullTextChange = struct {
+    /// Lowest byte index affected by the changes.
+    idx_lo: u32,
+    /// Highest byte index affected by the changes.
+    idx_hi: u32,
+    /// The index of the last full-text change in the original change list,
+    /// or null when there is none (in which case every change is applied).
+    last_full_text_index: ?usize,
+};
+
+/// Scan the change list from the tail for a full-text change and apply it.
+///
+/// A full-text change either replaces the whole text (a
+/// `text_document_content_change_whole_document` event) or is a partial change
+/// that happens to cover the whole text. Replacements are performed in this
+/// function; the remaining changes are applied by `applyPartialChanges`.
+fn findFullTextChange(
     self: *ZigDoc,
     content_changes: []const lsp.types.TextDocument.ContentChangeEvent,
     encoding: offsets.Encoding,
-    diagnostics_collection: *DiagnosticsCollection,
-) error{ OutOfMemory, InternalError }!void {
-    const tracy_zone = tracy.trace(@src());
-    defer tracy_zone.end();
-
-    const prev_bytes_len = self.ast.bytes.items.len;
-
-    // lowest and highest indexes affected by the change(s)
-    var idx_lo: u32, //
-    var idx_hi: u32, //
-    const last_full_text_index //
-    = blk: {
-        var i: u32 = @intCast(content_changes.len);
-        while (i != 0) {
-            i -= 1;
-            switch (content_changes[i]) {
-                .text_document_content_change_partial => |pcc| {
-                    if (pcc.rangeLength) |rl| if (rl != self.ast.bytes.items.len - 1) continue;
-                    // sometimes partial masks a whole
-                    const loc = offsets.rangeToLoc(self.ast.bytes.items, pcc.range, encoding);
-                    if (loc.start == 0 and loc.end == self.ast.bytes.items.len - 1) {
-                        try self.ast.bytes.replaceRange(self.ast.gpa, 0, self.ast.bytes.items.len - 1, pcc.text);
-                        break :blk .{ 0, @intCast(@max(self.ast.bytes.items.len - 1, prev_bytes_len - 1)), i };
-                    }
-                },
-                .text_document_content_change_whole_document => |content_change| {
-                    try self.ast.bytes.replaceRange(self.ast.gpa, 0, self.ast.bytes.items.len - 1, content_change.text);
-                    break :blk .{ 0, @intCast(@max(self.ast.bytes.items.len - 1, prev_bytes_len - 1)), i };
-                },
-            }
+    prev_bytes_len: usize,
+) error{OutOfMemory}!FullTextChange {
+    var i: u32 = @intCast(content_changes.len);
+    while (i != 0) {
+        i -= 1;
+        switch (content_changes[i]) {
+            .text_document_content_change_partial => |pcc| {
+                if (pcc.rangeLength) |rl| if (rl != self.ast.bytes.items.len - 1) continue;
+                // sometimes partial masks a whole
+                const loc = offsets.rangeToLoc(self.ast.bytes.items, pcc.range, encoding);
+                if (loc.start == 0 and loc.end == self.ast.bytes.items.len - 1) {
+                    try self.ast.bytes.replaceRange(self.ast.gpa, 0, self.ast.bytes.items.len - 1, pcc.text);
+                    return .{
+                        .idx_lo = 0,
+                        .idx_hi = @intCast(@max(self.ast.bytes.items.len - 1, prev_bytes_len - 1)),
+                        .last_full_text_index = @intCast(i),
+                    };
+                }
+            },
+            .text_document_content_change_whole_document => |content_change| {
+                try self.ast.bytes.replaceRange(self.ast.gpa, 0, self.ast.bytes.items.len - 1, content_change.text);
+                return .{
+                    .idx_lo = 0,
+                    .idx_hi = @intCast(@max(self.ast.bytes.items.len - 1, prev_bytes_len - 1)),
+                    .last_full_text_index = @intCast(i),
+                };
+            },
         }
-        break :blk .{ @intCast(self.ast.bytes.items.len - 1), 0, null };
+    }
+    return .{
+        .idx_lo = @intCast(self.ast.bytes.items.len - 1),
+        .idx_hi = 0,
+        .last_full_text_index = null,
     };
+}
 
-    // don't even bother applying changes before a full text change
-    const changes = content_changes[if (last_full_text_index) |index| index + 1 else 0..];
-
+/// Apply the partial changes after the last full-text change to the buffer,
+/// updating `idx_lo`/`idx_hi` to the lowest/highest affected byte offsets.
+fn applyPartialChanges(
+    self: *ZigDoc,
+    changes: []const lsp.types.TextDocument.ContentChangeEvent,
+    encoding: offsets.Encoding,
+    idx_lo: *u32,
+    idx_hi: *u32,
+) error{OutOfMemory}!void {
     for (changes) |item| {
         const content_change = item.text_document_content_change_partial;
 
         const loc = offsets.rangeToLoc(self.ast.bytes.items, content_change.range, encoding);
 
-        if (loc.start < idx_lo) idx_lo = @intCast(loc.start);
+        if (loc.start < idx_lo.*) idx_lo.* = @intCast(loc.start);
         const upper_index: u32 = @intCast(loc.end);
-        if (idx_hi < upper_index) idx_hi = upper_index;
+        if (idx_hi.* < upper_index) idx_hi.* = upper_index;
 
         try self.ast.bytes.replaceRange(self.ast.gpa, loc.start, loc.end - loc.start, content_change.text);
     }
+}
 
-    std.debug.assert(self.ast.bytes.items[self.ast.bytes.items.len - 1] == 0);
-
-    if (self.ast.bytes.items.len > std.zig.max_src_size) {
-        log.err("change document '{s}' failed: text size ({d}) is above maximum length ({d})", .{
-            self.uri,
-            self.ast.bytes.items.len,
-            std.zig.max_src_size,
-        });
-        return error.InternalError;
-    }
-
-    try self.ast.update(@intCast(prev_bytes_len), idx_lo, idx_hi);
-
-    self.deinitAstDeps();
-
-    self.impl.status = .init(@bitCast(Status{ .lsp_synced = self.isLspSynced() }));
-    self.tree = self.ast.toStdAst();
-
+/// Repair the diagnostics that point at this document.
+///
+/// After a full text change, the errors are cleared (they are stale); otherwise,
+/// errors are remapped onto the changed ranges.
+fn repairDiagnostics(
+    self: *ZigDoc,
+    diagnostics_collection: *DiagnosticsCollection,
+    changes: []const lsp.types.TextDocument.ContentChangeEvent,
+    last_full_text_index: ?usize,
+) error{OutOfMemory}!void {
     var arena_state = std.heap.ArenaAllocator.init(self.ast.gpa);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -538,8 +646,8 @@ pub fn applyContentChanges(
                 path,
             ) orelse continue;
             if (!std.mem.eql(u8, self.uri, uri)) continue;
-            if (last_full_text_index) |_| {
-                // clear the error by setting it's src_loc to .none/0
+            if (last_full_text_index != null) {
+                // clear the error by setting its src_loc to .none/0
                 @constCast(entry.error_bundle.extra)[@backingInt(message.src_loc)] = 0;
                 continue;
             }
@@ -562,7 +670,50 @@ pub fn applyContentChanges(
     }
 }
 
-// IF this zig_doc is also a BldDoc scan for `$ls root_id N` and apply
+/// Apply a set of text content changes to the document and re-parse it.
+pub fn applyContentChanges(
+    self: *ZigDoc,
+    content_changes: []const lsp.types.TextDocument.ContentChangeEvent,
+    encoding: offsets.Encoding,
+    diagnostics_collection: *DiagnosticsCollection,
+) error{ OutOfMemory, InternalError }!void {
+    const tracy_zone = tracy.trace(@src());
+    defer tracy_zone.end();
+
+    const prev_bytes_len = self.ast.bytes.items.len;
+
+    const full_text_change = try self.findFullTextChange(content_changes, encoding, prev_bytes_len);
+    var idx_lo = full_text_change.idx_lo;
+    var idx_hi = full_text_change.idx_hi;
+
+    // don't even bother applying changes before a full text change
+    const changes = content_changes[if (full_text_change.last_full_text_index) |index| index + 1 else 0..];
+
+    try self.applyPartialChanges(changes, encoding, &idx_lo, &idx_hi);
+
+    std.debug.assert(self.ast.bytes.items[self.ast.bytes.items.len - 1] == 0);
+
+    if (self.ast.bytes.items.len > std.zig.max_src_size) {
+        log.err("change document '{s}' failed: text size ({d}) is above maximum length ({d})", .{
+            self.uri,
+            self.ast.bytes.items.len,
+            std.zig.max_src_size,
+        });
+        return error.InternalError;
+    }
+
+    try self.ast.update(@intCast(prev_bytes_len), idx_lo, idx_hi);
+
+    self.deinitAstDeps();
+
+    self.impl.status = .init(@bitCast(Status{ .lsp_synced = self.isLspSynced() }));
+    self.tree = self.ast.toStdAst();
+
+    try self.repairDiagnostics(diagnostics_collection, changes, full_text_change.last_full_text_index);
+}
+
+/// If this document is also a build.zig (a BldDoc), scan for a `// $ls root_id N`
+/// comment and apply the selection.
 pub fn handleRootIdComment(zig_doc: *ZigDoc, ds: *DocumentStore, send_notification: bool) error{ Canceled, OutOfMemory }!void {
     if (zig_doc.tree.errors.len != 0) return;
 
@@ -570,69 +721,89 @@ pub fn handleRootIdComment(zig_doc: *ZigDoc, ds: *DocumentStore, send_notificati
     const config = build_file.getConfiguration(ds.io);
     defer config.release(ds.io);
 
-    var send_noti: bool = send_notification;
+    var send_noti = send_notification;
+    const outcome = scanAndApplyRootIdComment(zig_doc, config, &send_noti);
+    if (outcome == .already_applied) return;
 
-    switch_roots_index: {
-        const ttags = zig_doc.tree.tokens.items(.tag);
-        var tok_i: u32 = 0;
-        while (tok_i < ttags.len) : (tok_i += 1) {
-            if (ttags[tok_i] != .keyword_fn) continue;
-            if (tok_i + 10 > ttags.len) break :switch_roots_index;
-            tok_i += 1;
-            if (ttags[tok_i] != .identifier) continue;
-            if (!std.mem.eql(u8, "build", zig_doc.tree.tokenSlice(tok_i))) continue;
-            while (tok_i < ttags.len - 1 and ttags[tok_i] != .r_brace) tok_i += 1;
-            const src_i = zig_doc.tree.tokens.items(.start)[tok_i];
-            const source = zig_doc.tree.source;
-            if (src_i + 20 > source.len) break :switch_roots_index;
-            _ = std.mem.indexOf(u8, source[0 .. src_i + 20], "//") orelse break :switch_roots_index;
-            const lsm_i = std.mem.indexOf(u8, source[0 .. src_i + 20], "$ls") orelse break :switch_roots_index;
-            var tokenizer: std.zig.Tokenizer = .{ .buffer = source, .index = lsm_i + 3 };
-            var tok = tokenizer.next();
-            if (tok.tag != .identifier and !std.mem.eql(u8, "root_id", source[tok.loc.start..tok.loc.end])) break :switch_roots_index;
-            tok = tokenizer.next();
-            if (tok.tag != .number_literal) break :switch_roots_index;
-            var roots_index = std.fmt.parseInt(u32, source[tok.loc.start..tok.loc.end], 10) catch break :switch_roots_index;
-            if (!(roots_index < config.roots.map.count())) {
-                log.err("{s}: roots_index > roots.len; using id 0", .{zig_doc.uri});
-                roots_index = 0;
-            }
-            if (config.roots.index == roots_index and config.roots.explicitly_selected) return;
-            build_file.configuration.roots.index = roots_index;
-            config.roots.tailor_run_state = .pending;
-            config.roots.explicitly_selected = true;
-            send_noti = true;
-        }
-    }
-
-    if (ds.settings.bss_check == .success and config.roots.tailor_run_state == .pending) ds.tailor_run_group.async(ds.io, BldDoc.triggerTailorRun, .{ build_file, ds });
+    if (ds.settings.bss_check == .success and config.roots.tailor_run_state == .pending)
+        ds.tailor_run_group.async(ds.io, BldDoc.triggerTailorRun, .{ build_file, ds });
 
     if (!send_noti or ds.settings.disable_notifications) return;
 
-    roots_index_msg: {
-        if (!(config.roots.index < config.roots.map.count())) return;
-        const compile_step = config.roots.map.values()[config.roots.index];
-        const message = std.fmt.allocPrint(
-            ds.allocator,
-            "Using CompileStep \"{s}\" (`roots_index {}`) to resolve module imports for documents with build file {s} .",
-            .{
-                compile_step.name,
-                config.roots.index,
-                zig_doc.uri,
-            },
-        ) catch break :roots_index_msg;
-        defer ds.allocator.free(message);
+    sendRootIdNotification(ds, config, zig_doc.uri);
+}
 
-        DocumentStore.sendMessageToClient(
-            ds.io,
-            ds.allocator,
-            ds.transport.?,
-            lsp.TypedJsonRPCNotification(lsp.types.window.ShowMessageParams){
-                .method = "window/showMessage",
-                .params = lsp.types.window.ShowMessageParams{ .type = .Info, .message = message },
-            },
-        ) catch {};
+/// Scan the document for a `// $ls root_id N` comment and apply the selection.
+///
+/// Sets `send_noti` to true once a new selection is applied.
+///
+/// Returns:
+/// - `.already_applied` when the comment is already applied — the caller should return immediately.
+/// - `.done` otherwise (including on bail-out), after which the caller should continue with
+///   the tailor run and notification logic.
+fn scanAndApplyRootIdComment(
+    zig_doc: *ZigDoc,
+    config: *BldDoc.Configuration,
+    send_noti: *bool,
+) enum { already_applied, done } {
+    const ttags = zig_doc.tree.tokens.items(.tag);
+    var tok_i: u32 = 0;
+    while (tok_i < ttags.len) : (tok_i += 1) {
+        if (ttags[tok_i] != .keyword_fn) continue;
+        if (tok_i + 10 > ttags.len) return .done;
+        tok_i += 1;
+        if (ttags[tok_i] != .identifier) continue;
+        if (!std.mem.eql(u8, "build", zig_doc.tree.tokenSlice(tok_i))) continue;
+        while (tok_i < ttags.len - 1 and ttags[tok_i] != .r_brace) tok_i += 1;
+        const src_i = zig_doc.tree.tokens.items(.start)[tok_i];
+        const source = zig_doc.tree.source;
+        if (src_i + 20 > source.len) return .done;
+        _ = std.mem.indexOf(u8, source[0 .. src_i + 20], "//") orelse return .done;
+        const lsm_i = std.mem.indexOf(u8, source[0 .. src_i + 20], "$ls") orelse return .done;
+        var tokenizer: std.zig.Tokenizer = .{ .buffer = source, .index = lsm_i + 3 };
+        var tok = tokenizer.next();
+        if (tok.tag != .identifier and !std.mem.eql(u8, "root_id", source[tok.loc.start..tok.loc.end])) return .done;
+        tok = tokenizer.next();
+        if (tok.tag != .number_literal) return .done;
+        var roots_index = std.fmt.parseInt(u32, source[tok.loc.start..tok.loc.end], 10) catch return .done;
+        if (!(roots_index < config.roots.map.count())) {
+            log.err("{s}: roots_index > roots.len; using id 0", .{zig_doc.uri});
+            roots_index = 0;
+        }
+        if (config.roots.index == roots_index and config.roots.explicitly_selected) return .already_applied;
+        config.roots.index = roots_index;
+        config.roots.tailor_run_state = .pending;
+        config.roots.explicitly_selected = true;
+        send_noti.* = true;
     }
+    return .done;
+}
+
+/// Send the "Using CompileStep" notification for the current root selection.
+/// Silently does nothing if the notification cannot be sent.
+fn sendRootIdNotification(ds: *DocumentStore, config: *BldDoc.Configuration, zig_doc_uri: Uri) void {
+    if (!(config.roots.index < config.roots.map.count())) return;
+    const compile_step = config.roots.map.values()[config.roots.index];
+    const message = std.fmt.allocPrint(
+        ds.allocator,
+        "Using CompileStep \"{s}\" (`roots_index {}`) to resolve module imports for documents with build file {s} .",
+        .{
+            compile_step.name,
+            config.roots.index,
+            zig_doc_uri,
+        },
+    ) catch return;
+    defer ds.allocator.free(message);
+
+    DocumentStore.sendMessageToClient(
+        ds.io,
+        ds.allocator,
+        ds.transport.?,
+        lsp.TypedJsonRPCNotification(lsp.types.window.ShowMessageParams){
+            .method = "window/showMessage",
+            .params = lsp.types.window.ShowMessageParams{ .type = .Info, .message = message },
+        },
+    ) catch {};
 }
 
 fn setExtra(wip: *const std.zig.ErrorBundle, index: usize, extra: anytype) void {
@@ -650,25 +821,3 @@ fn setExtra(wip: *const std.zig.ErrorBundle, index: usize, extra: anytype) void 
         i += 1;
     }
 }
-
-const std = @import("std");
-const Ast = std.zig.Ast;
-pub const Uri = []const u8;
-const extd_zccs = @import("extended-zccs");
-const BldDoc = @import("BldDoc.zig");
-const DocumentStore = @import("DocumentStore.zig");
-const DocumentScope = @import("DocumentScope.zig");
-const ZigDoc = @This();
-const tracy = @import("tracy");
-const Asta = @import("Asta.zig");
-const log = std.log.scoped(.ls_zdoc);
-const builtin = @import("builtin");
-const lsp = @import("lsp");
-const offsets = @import("offsets.zig");
-const DiagnosticsCollection = @import("DiagnosticsCollection.zig");
-
-/// Compiler and Compilation declarations
-pub const compiler = @import("compiler");
-pub const Compilation = compiler.Compilation;
-const CompilationState = compiler.CompilationState;
-const buildOutputType = compiler.buildOutputType;
