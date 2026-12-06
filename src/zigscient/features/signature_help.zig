@@ -270,12 +270,15 @@ pub fn getSignatureInfo(
                 var ty = switch (tree.tokenTag(expr_first_token)) {
                     .period => blk: { // decl literal
                         loc.start += 1;
-                        const decl = try asta.getSymbolEnumLiteral(
+                        const ancestors = try ast.nodesOverlappingIndex(asta.arena, &handle.tree, loc.start);
+                        if (ancestors.len == 0) continue;
+                        const decl, const type_maybe = try asta.lookupSymbolFieldInit(
                             handle,
-                            loc.start,
                             offsets.locToSlice(tree.source, loc),
+                            ancestors[0],
+                            ancestors[1..],
                         ) orelse continue;
-                        break :blk try decl.resolveType(asta) orelse continue;
+                        break :blk type_maybe orelse try decl.resolveType(asta) orelse continue;
                     },
                     else => try asta.getFieldAccessType(handle, loc.start, loc) orelse continue,
                 };

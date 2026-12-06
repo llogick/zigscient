@@ -35,13 +35,22 @@ fn hoverSymbol(
     arena: std.mem.Allocator,
     param_decl_handle: Asta.DeclWithHandle,
 ) Asta.Error!?[]const u8 {
+    return try hoverSymbolWithType(b, arena, param_decl_handle, null);
+}
+
+fn hoverSymbolWithType(
+    b: *Builder,
+    arena: std.mem.Allocator,
+    param_decl_handle: Asta.DeclWithHandle,
+    type_maybe: ?Asta.Type,
+) Asta.Error!?[]const u8 {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
     var doc_strings: std.ArrayList([]const u8) = .empty;
 
     var decl_handle: Asta.DeclWithHandle = param_decl_handle;
-    var maybe_resolved_type = try param_decl_handle.resolveType(b.asta);
+    var maybe_resolved_type = type_maybe orelse try param_decl_handle.resolveType(b.asta);
 
     while (true) {
         if (try decl_handle.docComments(arena)) |doc_string| {
@@ -49,7 +58,8 @@ fn hoverSymbol(
         }
         if (decl_handle.decl != .ast_node) break;
         decl_handle = try b.asta.resolveVarDeclAlias(.{
-            .node_handle = .of(decl_handle.decl.ast_node, decl_handle.handle),
+            .decl = .{ .ast_node = decl_handle.decl.ast_node },
+            .handle = decl_handle.handle,
             .container_type = decl_handle.container_type,
         }) orelse break;
         maybe_resolved_type = maybe_resolved_type orelse try decl_handle.resolveType(b.asta);
@@ -402,7 +412,13 @@ fn hoverDefinitionStructInit(
     if (token + 1 >= handle.tree.tokens.len) return null;
     if (handle.tree.tokenTag(token + 1) != .l_brace) return null;
 
-    const resolved_type = try asta.resolveStructInitType(handle, source_index) orelse return null;
+    const ancestors = try ast.nodesOverlappingIndex(asta.arena, &handle.tree, source_index);
+    if (ancestors.len == 0) return null;
+    const resolved_type = try asta.resolveDeclLiteralExpressionType(
+        handle,
+        ancestors[0],
+        ancestors[1..],
+    ) orelse return null;
 
     var doc_strings: std.ArrayList([]const u8) = .empty;
     if (try resolved_type.docComments(arena)) |doc|
@@ -412,7 +428,7 @@ fn hoverDefinitionStructInit(
     const def_str = try resolved_type.stringifyTypeOf(asta, .{
         .referenced = &referenced,
         .truncate_container_decls = false,
-    });
+    }) orelse "unknown";
     const referenced_types: []const Asta.ReferencedType = referenced.keys();
 
     return .{
@@ -438,13 +454,22 @@ fn hoverDefinitionEnumLiteral(
         return try hoverDefinitionStructInit(b.asta, arena, b.zdoc, source_index, b.markup_kind, b.offset_encoding);
     };
     const name = offsets.locToSlice(b.zdoc.tree.source, name_loc);
-    const decl = (try b.asta.getSymbolEnumLiteral(b.zdoc, source_index, name)) orelse return null;
+
+    const ancestors = try ast.nodesOverlappingIndex(b.asta.arena, &b.zdoc.tree, source_index);
+    if (ancestors.len == 0) return null;
+
+    const decl, const type_maybe = try b.asta.lookupSymbolFieldInit(
+        b.zdoc,
+        name,
+        ancestors[0],
+        ancestors[1..],
+    ) orelse return null;
 
     return .{
         .contents = .{
             .markup_content = .{
                 .kind = b.markup_kind,
-                .value = (try hoverSymbol(b, arena, decl)) orelse return null,
+                .value = (try hoverSymbolWithType(b, arena, decl, type_maybe)) orelse return null,
             },
         },
         .range = offsets.tokenToRange(&b.zdoc.tree, name_token, b.offset_encoding),

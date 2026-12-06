@@ -518,14 +518,18 @@ fn writeNodeInlayHint(
             if (!builder.settings.inlay_hints_show_struct_literal_field_type) return;
             var buffer: [2]Ast.Node.Index = undefined;
             const struct_init = tree.fullStructInit(&buffer, node).?;
+            if (struct_init.ast.fields.len == 0) return;
+
+            const source_index = builder.handle.tree.tokenStart(struct_init.ast.lbrace) + 1;
+            const ancestors = try ast.nodesOverlappingIndex(builder.asta.arena, &builder.handle.tree, source_index);
+
             for (struct_init.ast.fields) |value_node| { // the node of `value` in `.name = value`
                 const name_token = tree.firstToken(value_node) - 2; // math our way two token indexes back to get the `name`
                 const name_loc = offsets.tokenToLoc(tree, name_token);
                 const name = offsets.locToSlice(tree.source, name_loc);
-                const decl = (try builder.asta.getSymbolEnumLiteral(builder.handle, name_loc.start, name)) orelse continue;
-                const ty = try decl.resolveType(builder.asta) orelse continue;
-                const type_str = try ty.stringifyTypeOf(builder.asta, .{ .truncate_container_decls = true });
-                if (type_str.len == 0) continue;
+                const decl, const type_maybe = (try builder.asta.lookupSymbolFieldInit(builder.handle, name, ancestors[0], ancestors[1..])) orelse continue;
+                const ty = type_maybe orelse try decl.resolveType(builder.asta) orelse continue;
+                const type_str = try ty.stringifyTypeOf(builder.asta, .{ .truncate_container_decls = true }) orelse continue;
                 try appendTypeHintString(
                     builder,
                     name_token,

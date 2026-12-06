@@ -39,7 +39,7 @@ fn typeToCompletion(builder: *Builder, ty: Asta.Type) Asta.Error!void {
     try builder.completions.ensureUnusedCapacity(builder.arena, 2);
 
     switch (ty.data) {
-        .pointer => |info| switch (info.size) {
+        .pointer => |info| switch (info.flags.size) {
             .one, .c => {
                 if (ty.is_type_val) return;
 
@@ -49,7 +49,7 @@ fn typeToCompletion(builder: *Builder, ty: Asta.Type) Asta.Error!void {
                     .detail = try info.elem_ty.stringifyTypeVal(builder.asta, .{ .truncate_container_decls = false }),
                 });
 
-                if (info.size == .c) {
+                if (info.flags.size == .c) {
                     builder.completions.appendAssumeCapacity(.{
                         .label = "?",
                         .kind = .Operator,
@@ -73,7 +73,7 @@ fn typeToCompletion(builder: *Builder, ty: Asta.Type) Asta.Error!void {
 
                 var many_ptr_ty = ty;
                 many_ptr_ty.is_type_val = true;
-                many_ptr_ty.data.pointer.size = .many;
+                many_ptr_ty.data.pointer.flags.size = .many;
                 builder.completions.appendAssumeCapacity(.{
                     .label = "ptr",
                     .kind = .Field,
@@ -1635,13 +1635,18 @@ fn collectContainerFields(
                 };
 
                 const detail = if (maybe_resolved_ty) |ty| detail: {
-                    const type_str = try ty.stringifyTypeOf(builder.asta, .{ .truncate_container_decls = false });
-                    if (field.ast.value_expr.unwrap()) |value_expr| {
-                        const value_str = offsets.nodeToSlice(tree, value_expr);
-                        break :detail try std.fmt.allocPrint(builder.arena, "{s} = {s}", .{ type_str, value_str });
-                    } else {
-                        break :detail try std.fmt.allocPrint(builder.arena, "{s}", .{type_str});
+                    if (try ty.stringifyTypeOf(builder.asta, .{ .truncate_container_decls = false })) |type_str| {
+                        if (field.ast.value_expr.unwrap()) |value_expr| {
+                            const value_str = offsets.nodeToSlice(tree, value_expr);
+                            break :detail try std.fmt.allocPrint(builder.arena, "{s} = {s}", .{ type_str, value_str });
+                        } else {
+                            break :detail try std.fmt.allocPrint(builder.arena, "{s}", .{type_str});
+                        }
                     }
+                    if (Asta.getContainerFieldSignature(tree, field)) |signature| {
+                        if (std.mem.eql(u8, name, signature) and field.ast.tuple_like) break :detail null;
+                        break :detail signature;
+                    } else break :detail null;
                 } else if (Asta.getContainerFieldSignature(tree, field)) |signature| detail: {
                     if (std.mem.eql(u8, name, signature) and field.ast.tuple_like) break :detail null;
                     break :detail signature;
@@ -1682,6 +1687,7 @@ fn collectContainerFields(
                 // decl literal
                 const resolved_ty = maybe_resolved_ty orelse continue;
                 var expected_ty = try builder.asta.resolveReturnType(resolved_ty) orelse continue;
+                expected_ty = try expected_ty.typeOf(builder.asta);
                 expected_ty = expected_ty.resolveDeclLiteralResultType();
                 if (expected_ty.data != .container) continue;
                 if (!expected_ty.data.container.scope_handle.eql(container.data.container.scope_handle)) continue;

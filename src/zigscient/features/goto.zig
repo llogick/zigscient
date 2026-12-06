@@ -12,6 +12,7 @@ const FeatureError = FeatureContext.Error;
 const lsp = @import("lsp");
 const types = lsp.types;
 const offsets = @import("../offsets.zig");
+const ast = @import("../ast.zig");
 const URI = @import("../uri.zig");
 const tracy = @import("tracy");
 
@@ -34,9 +35,9 @@ fn gotoDefinitionSymbol(
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
-    const token_handle = switch (kind) {
-        .declaration => try decl_handle.definitionToken(asta, false),
-        .definition => try decl_handle.definitionToken(asta, true),
+    const token_handle: Asta.TokenWithHandle = switch (kind) {
+        .declaration => .{ .token = decl_handle.nameToken(), .handle = decl_handle.handle },
+        .definition => try decl_handle.definitionToken(asta),
         .type_definition => blk: {
             if (try decl_handle.resolveType(asta)) |ty| {
                 var resolved_ty = ty;
@@ -125,7 +126,14 @@ fn gotoDefinitionStructInit(
     if (token + 1 >= handle.tree.tokens.len) return null;
     if (handle.tree.tokenTag(token + 1) != .l_brace) return null;
 
-    const resolved_type = try asta.resolveStructInitType(handle, source_index) orelse return null;
+    const ancestors = try ast.nodesOverlappingIndex(asta.arena, &handle.tree, source_index);
+    if (ancestors.len == 0) return null;
+    const resolved_type = try asta.resolveDeclLiteralExpressionType(
+        handle,
+        ancestors[0],
+        ancestors[1..],
+    ) orelse return null;
+
     const token_handle = resolved_type.typeDefinitionToken() orelse return null;
     const target_range = offsets.tokenToRange(&token_handle.handle.tree, token_handle.token, offset_encoding);
     return .{
@@ -150,7 +158,17 @@ fn gotoDefinitionEnumLiteral(
         return gotoDefinitionStructInit(asta, handle, source_index, kind, offset_encoding);
     };
     const name = offsets.locToSlice(handle.tree.source, name_loc);
-    const decl = (try asta.getSymbolEnumLiteral(handle, source_index, name)) orelse return null;
+
+    const ancestors = try ast.nodesOverlappingIndex(asta.arena, &handle.tree, source_index);
+    if (ancestors.len == 0) return null;
+
+    const decl, _ = try asta.lookupSymbolFieldInit(
+        handle,
+        name,
+        ancestors[0],
+        ancestors[1..],
+    ) orelse return null;
+
     return try gotoDefinitionSymbol(asta, offsets.tokenToRange(&handle.tree, name_token, offset_encoding), decl, kind, offset_encoding);
 }
 

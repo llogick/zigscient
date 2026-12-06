@@ -13,6 +13,7 @@ const InternPool = ls_kit.asta.InternPool;
 const Index = InternPool.Index;
 const Key = InternPool.Key;
 const Asta = ls_kit.Asta;
+const ast = ls_kit.ast;
 const offsets = ls_kit.offsets;
 
 pub const std_options: std.Options = .{
@@ -163,6 +164,7 @@ pub fn main(init: std.process.Init) Error!void {
 
     var asta = ls_kit.Asta.init(gpa, arena, &document_store, &ip, handle);
     defer asta.deinit();
+    asta.resolve_number_literal_values = true;
 
     for (annotations) |annotation| {
         var ctx: enum {
@@ -188,15 +190,29 @@ pub fn main(init: std.process.Init) Error!void {
             return err;
         };
 
-        const expect_unknown = (if (test_item.expected_type) |expected_type| std.mem.eql(u8, expected_type, "unknown") else false) and
-            (if (test_item.expected_value) |expected_value| std.mem.eql(u8, expected_value, "unknown") else true) and
-            test_item.expected_error == null;
-
-        const ty = blk: {
+        const ty: Asta.Type = blk: {
             const decl_maybe = switch (ctx) {
                 .global => try asta.lookupSymbolGlobal(handle, identifier, identifier_loc.start),
-                .enum_literal => try asta.getSymbolEnumLiteral(handle, identifier_loc.start, identifier),
-                .struct_init => break :blk try asta.resolveStructInitType(handle, identifier_loc.start),
+                .enum_literal => decl: {
+                    const ancestors = try ast.nodesOverlappingIndex(asta.arena, &handle.tree, identifier_loc.start);
+                    const decl, const type_maybe = try asta.lookupSymbolFieldInit(
+                        handle,
+                        identifier,
+                        ancestors[0],
+                        ancestors[1..],
+                    ) orelse break :decl null;
+
+                    if (type_maybe) |ty| break :blk ty;
+                    break :decl decl;
+                },
+                .struct_init => decl: {
+                    const ancestors = try ast.nodesOverlappingIndex(asta.arena, &handle.tree, identifier_loc.start);
+                    break :blk try asta.resolveDeclLiteralExpressionType(
+                        handle,
+                        ancestors[0],
+                        ancestors[1..],
+                    ) orelse break :decl null;
+                },
             };
 
             const decl = decl_maybe orelse {
@@ -208,24 +224,15 @@ pub fn main(init: std.process.Init) Error!void {
 
             break :blk try decl.resolveType(&asta);
         } orelse {
+            const expect_unknown = std.mem.eql(u8, test_item.expected_type orelse "", "unknown") and
+                std.mem.eql(u8, test_item.expected_value orelse "unknown", "unknown") and
+                test_item.expected_error == null;
             if (expect_unknown) continue;
             try error_builder.msgAtLoc("failed to resolve type of '{s}'", file_path, annotation.loc, .err, .{
                 identifier,
             });
             continue;
         };
-
-        if (expect_unknown) {
-            const actual_type = try ty.stringifyTypeOf(
-                &asta,
-                .{ .truncate_container_decls = false },
-            );
-
-            try error_builder.msgAtLoc("expected unknown but got `{s}`", file_path, identifier_loc, .err, .{
-                actual_type,
-            });
-            continue;
-        }
 
         if (test_item.expected_error) |_| {
             @panic("unsupported");
@@ -235,7 +242,7 @@ pub fn main(init: std.process.Init) Error!void {
             const actual_type = try ty.stringifyTypeOf(
                 &asta,
                 .{ .truncate_container_decls = false },
-            );
+            ) orelse "unknown";
 
             if (!std.mem.eql(u8, expected_type, actual_type)) {
                 try error_builder.msgAtLoc("expected type `{s}` but got `{s}`", file_path, identifier_loc, .err, .{
@@ -246,7 +253,7 @@ pub fn main(init: std.process.Init) Error!void {
             }
         }
 
-        if (test_item.expected_value) |expected_value| {
+        if (test_item.expected_value) |expected_value| blk: {
             if (ty.data != .ip_index and !ty.is_type_val) {
                 try error_builder.msgAtLoc("unsupported value check `{s}`", file_path, identifier_loc, .err, .{
                     expected_value,
@@ -254,7 +261,14 @@ pub fn main(init: std.process.Init) Error!void {
                 continue;
             }
 
-            const actual_value = try ty.stringifyTypeVal(
+            const expected_is_unknown_value = std.mem.eql(u8, expected_value, "unknown");
+            const actual_is_unknown_value = switch (ty.data) {
+                .ip_index => |payload| if (payload.index) |idx| ip.isUnknown(idx) else true,
+                else => false,
+            };
+            if (expected_is_unknown_value and actual_is_unknown_value) break :blk;
+
+            const actual_value = if (actual_is_unknown_value) "unknown" else try ty.stringifyTypeVal(
                 &asta,
                 .{ .truncate_container_decls = false },
             );

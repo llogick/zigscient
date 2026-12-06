@@ -199,7 +199,7 @@ const Builder = struct {
                         else => unreachable,
                     };
 
-                    const lookup = try builder.asta.lookupSymbolFieldInit(
+                    const lookup, _ = try builder.asta.lookupSymbolFieldInit(
                         handle,
                         name,
                         nodes[0],
@@ -219,7 +219,14 @@ const Builder = struct {
                 const name_token = tree.nodeMainToken(node);
                 const name = offsets.identifierTokenToNameSlice(&handle.tree, name_token);
                 if (!std.mem.eql(u8, name, decl_name)) return;
-                const lookup = try builder.asta.getSymbolEnumLiteral(handle, tree.tokenStart(name_token), name) orelse return;
+                const ancestors = try ast.nodesOverlappingIndex(builder.allocator, tree, tree.tokenStart(name_token));
+                if (ancestors.len == 0) return;
+                const lookup, _ = try builder.asta.lookupSymbolFieldInit(
+                    handle,
+                    name,
+                    ancestors[0],
+                    ancestors[1..],
+                ) orelse return;
 
                 if (builder.decl_handle.eql(lookup)) {
                     try builder.add(handle, name_token);
@@ -698,7 +705,17 @@ pub fn generalReferencesHandler(ctx: FeatureContext, request: GeneralReferencesR
                 break :z null;
             },
             .label_access, .label_decl => try Asta.lookupLabel(handle, name, source_index),
-            .enum_literal => try asta.getSymbolEnumLiteral(handle, source_index, name),
+            .enum_literal => blk: {
+                const ancestors = try ast.nodesOverlappingIndex(asta.arena, &handle.tree, source_index);
+                if (ancestors.len == 0) break :blk null;
+                const decl, _ = try asta.lookupSymbolFieldInit(
+                    handle,
+                    name,
+                    ancestors[0],
+                    ancestors[1..],
+                ) orelse break :blk null;
+                break :blk decl;
+            },
             .keyword => null,
             else => null,
         } orelse return null;
