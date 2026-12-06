@@ -181658,6 +181658,8 @@ fn airMemset(self: *CodeGen, inst: Air.Inst.Index, safety: bool) !void {
             .one => .{ dst, .{ .immediate = dst_ty.childType(zcu).arrayLen(zcu) } },
             .c, .many => unreachable,
         };
+        const dst_ptr_lock = if (dst_ptr.getReg()) |reg| self.register_manager.lockReg(reg) else null;
+        defer if (dst_ptr_lock) |lock| self.register_manager.unlockReg(lock);
         const len_lock: ?RegisterLock = switch (len) {
             .register => |reg| self.register_manager.lockRegAssumeUnused(reg),
             else => null,

@@ -240,3 +240,54 @@ test "@memset array of booleans" {
     };
     @memset(&S.y, S.x);
 }
+
+test "@memset a slice with every register in use" {
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
+
+    const S = struct {
+        noinline fn fill(pad: u64, slice: []u32, values: *const [9]u64) u64 {
+            const v0 = values[0];
+            const v1 = values[1];
+            const v2 = values[2];
+            const v3 = values[3];
+            const v4 = values[4];
+            const v5 = values[5];
+            const v6 = values[6];
+            const v7 = values[7];
+            const v8 = values[8];
+            @memset(slice, 1);
+            return pad +% v0 +% v1 +% v2 +% v3 +% v4 +% v5 +% v6 +% v7 +% v8;
+        }
+    };
+    var array: [3]u32 = @splat(0);
+    const values: [9]u64 = @splat(1);
+    try expect(S.fill(1, &array, &values) == 10);
+    try expect(array[0] == 1 and array[1] == 1 and array[2] == 1);
+}
+
+test "@memset an array field with every register in use" {
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
+
+    const S = struct {
+        const Holder = extern struct { head: u8, array: [3]u32 };
+
+        noinline fn fill(pad: u64, holder: *Holder, keep: u64, values: *const [10]u64) u64 {
+            const v0 = values[0];
+            const v1 = values[1];
+            const v2 = values[2];
+            const v3 = values[3];
+            const v4 = values[4];
+            const v5 = values[5];
+            const v6 = values[6];
+            const v7 = values[7];
+            const v8 = values[8];
+            const v9 = values[9];
+            @memset(&holder.array, 1);
+            return pad +% keep +% v0 +% v1 +% v2 +% v3 +% v4 +% v5 +% v6 +% v7 +% v8 +% v9;
+        }
+    };
+    var holder: S.Holder = .{ .head = 0, .array = @splat(0) };
+    const values: [10]u64 = @splat(1);
+    try expect(S.fill(1, &holder, 1, &values) == 12);
+    try expect(holder.array[0] == 1 and holder.array[1] == 1 and holder.array[2] == 1);
+}
