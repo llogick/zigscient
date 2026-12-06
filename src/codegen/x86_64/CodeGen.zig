@@ -180478,8 +180478,8 @@ fn genSetReg(
                 try cg.asmSetccRegister(cc, dst_reg.to8(), tmp_reg.to8());
             },
         },
-        .immediate => |imm| {
-            if (imm == 0) {
+        .immediate => |imm| switch (dst_reg.class()) {
+            .general_purpose => if (imm == 0) {
                 // 32-bit moves zero-extend to 64-bit, so xoring the 32-bit
                 // register is the fastest way to zero a register.
                 try cg.spillEflagsIfOccupied();
@@ -180499,7 +180499,73 @@ fn genSetReg(
                     dst_alias,
                     .u(imm),
                 );
-            }
+            },
+            // Xoring the 32-bit alias would also clobber the low byte.
+            .gphi => try cg.asmRegisterImmediate(.{ ._, .mov }, dst_reg, .u(@as(u8, @truncate(imm)))),
+            .sse => if (imm == 0) {
+                if (cg.hasFeature(.avx))
+                    try cg.asmRegisterRegisterRegister(.{ .v_ps, .xor }, dst_reg.to128(), dst_reg.to128(), dst_reg.to128())
+                else
+                    try cg.asmRegisterRegister(.{ ._ps, .xor }, dst_reg.to128(), dst_reg.to128());
+            } else if (cg.hasFeature(.sse2) and switch (abi_size) {
+                // Bits past the abi size are don't-care in an sse register,
+                // but bits past the bit size within it must stay extended.
+                1...8 => all_ones: {
+                    const mask = @as(u64, std.math.maxInt(u64)) >> @intCast(64 - abi_size * 8);
+                    break :all_ones imm & mask == mask;
+                },
+                else => unreachable,
+            }) {
+                if (cg.hasFeature(.avx))
+                    try cg.asmRegisterRegisterRegister(.{ .vp_d, .cmpeq }, dst_reg.to128(), dst_reg.to128(), dst_reg.to128())
+                else
+                    try cg.asmRegisterRegister(.{ .p_d, .cmpeq }, dst_reg.to128(), dst_reg.to128());
+            } else if (cg.hasFeature(.sse2)) {
+                const tmp_reg = try cg.register_manager.allocReg(null, abi.RegisterClass.gp);
+                switch (abi_size) {
+                    1...4 => {
+                        try cg.asmRegisterImmediate(.{ ._, .mov }, tmp_reg.to32(), .u(@as(u32, @truncate(imm))));
+                        try cg.asmRegisterRegister(
+                            if (cg.hasFeature(.avx)) .{ .v_d, .mov } else .{ ._d, .mov },
+                            dst_reg.to128(),
+                            tmp_reg.to32(),
+                        );
+                    },
+                    5...8 => {
+                        if (std.math.cast(u32, imm) != null)
+                            // 32-bit moves zero-extend to 64-bit.
+                            try cg.asmRegisterImmediate(.{ ._, .mov }, tmp_reg.to32(), .u(imm))
+                        else
+                            try cg.asmRegisterImmediate(.{ ._, .mov }, tmp_reg.to64(), .u(imm));
+                        try cg.asmRegisterRegister(
+                            if (cg.hasFeature(.avx)) .{ .v_q, .mov } else .{ ._q, .mov },
+                            dst_reg.to128(),
+                            tmp_reg.to64(),
+                        );
+                    },
+                    else => unreachable,
+                }
+            } else {
+                const frame_size = std.math.ceilPowerOfTwoAssert(u32, @max(abi_size, 4));
+                const frame_index = try cg.allocFrameIndex(.init(.{
+                    .size = frame_size,
+                    .alignment = .fromNonzeroByteUnits(frame_size),
+                }));
+                try cg.genSetMem(.{ .frame = frame_index }, 0, ty, src_mcv, opts);
+                switch (frame_size) {
+                    else => {},
+                    8 => try cg.asmRegisterRegister(.{ ._ps, .xor }, dst_reg.to128(), dst_reg.to128()),
+                }
+                try cg.asmRegisterMemory(switch (frame_size) {
+                    4 => .{ ._ss, .mov },
+                    8 => .{ ._ps, .movl },
+                    else => unreachable,
+                }, dst_reg.to128(), .{
+                    .base = .{ .frame = frame_index },
+                    .mod = .{ .rm = .{ .size = .fromSize(frame_size) } },
+                });
+            },
+            .segment, .x87, .mmx, .ip, .cr, .dr => unreachable,
         },
         .register => |src_reg| if (dst_reg.id() != src_reg.id()) switch (dst_reg.class()) {
             .general_purpose => switch (src_reg.class()) {

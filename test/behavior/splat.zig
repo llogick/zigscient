@@ -209,3 +209,22 @@ test "scalar @splat" {
     try S.doTheTest();
     try comptime S.doTheTest();
 }
+
+test "vector @splat of a u1 known to be zero" {
+    if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
+    if (builtin.zig_backend == .stage2_aarch64) return error.SkipZigTest;
+    if (builtin.zig_backend == .stage2_arm) return error.SkipZigTest; // TODO
+    if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
+    if (builtin.zig_backend == .stage2_riscv64) return error.SkipZigTest;
+    const S = struct {
+        fn doTheTest(x: u1, d: u1) !void {
+            const vec: @Vector(8, u1) = @splat(x % (d | 1));
+            for (@as([8]u1, vec)) |elem| try expect(elem == 0);
+        }
+    };
+    var x: u1 = 1;
+    var d: u1 = 0;
+    _ = .{ &x, &d };
+    try S.doTheTest(x, d);
+    try comptime S.doTheTest(1, 0);
+}
