@@ -6,13 +6,13 @@
 
 const std = @import("std");
 
-const Asta = @import("../Asta.zig");
-const DiagnosticsCollection = @import("../DiagnosticsCollection.zig");
-const DocumentStore = @import("../DocumentStore.zig");
-const InternPool = @import("../asta/InternPool.zig");
+const Asta = @import("../analysis/Asta.zig");
+const DiagnosticsCollection = @import("../documents/DiagnosticsCollection.zig");
+const DocumentStore = @import("../documents/DocumentStore.zig");
+const InternPool = @import("../analysis/pool/InternPool.zig");
 const Settings = @import("../settings/Default.zig");
-const capabilities = @import("../capabilities.zig");
-const offsets = @import("../offsets.zig");
+const capabilities = @import("../server/capabilities.zig");
+const offsets = @import("../util/offsets.zig");
 
 const FeatureContext = @This();
 const types = @import("lsp").types;

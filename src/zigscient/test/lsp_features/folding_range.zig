@@ -1,7 +1,8 @@
 const std = @import("std");
 const ls_kit = @import("ls-kit");
+const testing = @import("../harness/testing.zig");
 
-const Context = @import("../context.zig").Context;
+const Context = @import("../harness/context.zig").Context;
 
 const types = ls_kit.lsp.types;
 
@@ -499,5 +500,5 @@ fn testFoldingRange(source: []const u8, expect: []const types.FoldingRange) !voi
         return error.InvalidResponse;
     };
 
-    try ls_kit.testing.expectEqual(expect, response);
+    try testing.expectEqual(expect, response);
 }

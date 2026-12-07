@@ -13,9 +13,9 @@ const Air = Compilation.Air;
 const lsp = @import("ls-kit").lsp;
 
 const DocumentScope = @import("DocumentScope.zig");
-const ZigDoc = @import("ZigDoc.zig");
-const DocumentStore = @import("DocumentStore.zig");
-const tree_util = @import("offsets.zig");
+const ZigDoc = @import("../documents/ZigDoc.zig");
+const DocumentStore = @import("../documents/DocumentStore.zig");
+const tree_util = @import("../util/offsets.zig");
 
 const Aira = @This();
 

@@ -7,12 +7,12 @@ const std = @import("std");
 const Ast = std.zig.Ast;
 const Token = std.zig.Token;
 
-const Asta = @import("../Asta.zig");
-const DocumentStore = @import("../DocumentStore.zig");
-const DocumentScope = @import("../DocumentScope.zig");
+const Asta = @import("../analysis/Asta.zig");
+const DocumentStore = @import("../documents/DocumentStore.zig");
+const DocumentScope = @import("../analysis/DocumentScope.zig");
 const types = @import("lsp").types;
-const ast = @import("../ast.zig");
-const offsets = @import("../offsets.zig");
+const ast = @import("../analysis/ast.zig");
+const offsets = @import("../util/offsets.zig");
 
 const data = @import("version_data");
 

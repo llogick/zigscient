@@ -3,7 +3,7 @@
 
 const types = @import("lsp").types;
 
-const offsets = @import("../offsets.zig");
+const offsets = @import("../util/offsets.zig");
 
 const FeatureContext = @import("FeatureContext.zig");
 const Error = FeatureContext.Error;

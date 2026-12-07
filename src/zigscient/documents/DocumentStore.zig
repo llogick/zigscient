@@ -3,19 +3,19 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const ls_kit = @import("ls-kit");
-const URI = @import("uri.zig");
-const request_ids = @import("request_ids.zig");
-const offsets = @import("offsets.zig");
+const URI = @import("../util/uri.zig");
+const request_ids = @import("../util/request_ids.zig");
+const offsets = @import("../util/offsets.zig");
 const log = std.log.scoped(.ls_store);
 const lsp = @import("lsp");
 const Ast = std.zig.Ast;
 const extd_zccs = @import("extended-zccs");
 const BuildAssociatedConfig = @import("BuildOptions.zig");
-const BuildSystemConfig = @import("build_system_support/protocol.zig").BuildSystemConfig;
+const BuildSystemConfig = @import("../build_system_support/protocol.zig").BuildSystemConfig;
 const tracy = @import("tracy");
-const DocumentScope = @import("DocumentScope.zig");
+const DocumentScope = @import("../analysis/DocumentScope.zig");
 const DiagnosticsCollection = @import("DiagnosticsCollection.zig");
-const Server = @import("Server.zig");
+const Server = @import("../server/Server.zig");
 pub const Handle = @import("ZigDoc.zig");
 pub const BldDoc = @import("BldDoc.zig");
 /// window/workDoneProgress Notification Data

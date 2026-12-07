@@ -124,8 +124,8 @@ pub fn configure(
         const test_analysis_step = b.step("test-analysis", "Run all the analysis tests");
 
         // Create run steps
-        // @import("src/zigscient/test/add_build_system_support_cases.zig").addCases(b, test_build_system_support_step, test_filters);
-        @import("src/zigscient/test/add_analysis_cases.zig").addCases(b, target, optimize, test_analysis_step, test_filters);
+        // @import("src/zigscient/test/harness/add_build_system_support_cases.zig").addCases(b, test_build_system_support_step, test_filters);
+        @import("src/zigscient/test/harness/add_analysis_cases.zig").addCases(b, target, optimize, test_analysis_step, test_filters);
 
         const run_tests = b.addRunArtifact(tests);
         const run_src_tests = b.addRunArtifact(src_tests);
@@ -377,7 +377,7 @@ fn createTracyModule(
 ) *std.Build.Module {
     const enable = false;
     const tracy_module = b.createModule(.{
-        .root_source_file = b.path("src/zigscient/tracy.zig"),
+        .root_source_file = b.path("src/zigscient/util/tracy.zig"),
         .target = options.target,
         .optimize = options.optimize,
         .imports = &.{

@@ -1,5 +1,5 @@
 comptime {
-    _ = @import("helper.zig");
+    _ = @import("harness/helper.zig");
 
     _ = @import("utility/ast.zig");
     _ = @import("utility/position_context.zig");

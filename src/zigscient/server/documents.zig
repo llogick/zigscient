@@ -8,9 +8,9 @@ const types = ls_kit.lsp.types;
 const Server = @import("Server.zig");
 const Error = Server.Error;
 const DocumentStore = ls_kit.DocumentStore;
-const BuildOnSaveSupport = @import("build_system_support/protocol.zig").BuildOnSaveSupport;
-const autofix = @import("features/autofix.zig");
-const request_ids = @import("request_ids.zig");
+const BuildOnSaveSupport = @import("../build_system_support/protocol.zig").BuildOnSaveSupport;
+const autofix = @import("../features/autofix.zig");
+const request_ids = @import("../util/request_ids.zig");
 const transport = @import("transport.zig");
 
 const log = std.log.scoped(.ls_server);

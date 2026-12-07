@@ -123,7 +123,7 @@ const types = lsp.types;
 const diagnostics_gen = ls_kit.diagnostics;
 const uri_util = ls_kit.uri_util;
 
-const build_system_support = @import("build_system_support/protocol.zig");
+const build_system_support = @import("../build_system_support/protocol.zig");
 const BuildOnSave = diagnostics_gen.BuildOnSave;
 const BuildOnSaveSupport = build_system_support.BuildOnSaveSupport;
 

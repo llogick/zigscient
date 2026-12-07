@@ -4,7 +4,7 @@ const std = @import("std");
 const ast = @import("ast.zig");
 const Ast = std.zig.Ast;
 const tracy = @import("tracy");
-const offsets = @import("offsets.zig");
+const offsets = @import("../util/offsets.zig");
 
 const DocumentScope = @This();
 

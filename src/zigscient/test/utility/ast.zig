@@ -1,8 +1,8 @@
 const std = @import("std");
 const ls_kit = @import("ls-kit");
 
-const helper = @import("../helper.zig");
-const ErrorBuilder = @import("../ErrorBuilder.zig");
+const helper = @import("../harness/helper.zig");
+const ErrorBuilder = @import("../harness/ErrorBuilder.zig");
 
 const offsets = ls_kit.offsets;
 const ast = ls_kit.ast;

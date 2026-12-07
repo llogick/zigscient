@@ -8,7 +8,7 @@
 
 const std = @import("std");
 const offsets = @import("lsp").offsets;
-const ast = @import("ast.zig");
+const ast = @import("../analysis/ast.zig");
 const Ast = std.zig.Ast;
 
 pub const Encoding = offsets.Encoding;

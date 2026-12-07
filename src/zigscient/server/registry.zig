@@ -12,19 +12,19 @@ const lsp = ls_kit.lsp;
 const documents = @import("documents.zig");
 const lifecycle = @import("lifecycle.zig");
 
-const code_actions = @import("features/code_actions.zig");
-const completions = @import("features/completions.zig");
-const document_symbol = @import("features/document_symbol.zig");
-const folding_range = @import("features/folding_range.zig");
-const formatting = @import("features/formatting.zig");
-const goto = @import("features/goto.zig");
-const hover = @import("features/hover.zig");
-const inlay_hints = @import("features/inlay_hints.zig");
-const references = @import("features/references.zig");
-const rename = @import("features/rename.zig");
-const selection_range = @import("features/selection_range.zig");
-const semantic_tokens = @import("features/semantic_tokens.zig");
-const signature_help = @import("features/signature_help.zig");
+const code_actions = @import("../features/code_actions.zig");
+const completions = @import("../features/completions.zig");
+const document_symbol = @import("../features/document_symbol.zig");
+const folding_range = @import("../features/folding_range.zig");
+const formatting = @import("../features/formatting.zig");
+const goto = @import("../features/goto.zig");
+const hover = @import("../features/hover.zig");
+const inlay_hints = @import("../features/inlay_hints.zig");
+const references = @import("../features/references.zig");
+const rename = @import("../features/rename.zig");
+const selection_range = @import("../features/selection_range.zig");
+const semantic_tokens = @import("../features/semantic_tokens.zig");
+const signature_help = @import("../features/signature_help.zig");
 
 pub const Kind = enum {
     request,

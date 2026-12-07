@@ -433,9 +433,9 @@ const BldDoc = @This();
 const build_options = @import("build_options");
 const ls_kit = @import("ls-kit");
 const std = @import("std");
-const uri_util = @import("uri.zig");
+const uri_util = @import("../util/uri.zig");
 const BuildOptions = @import("BuildOptions.zig");
-const BuildSystemConfig = @import("build_system_support/protocol.zig").BuildSystemConfig;
+const BuildSystemConfig = @import("../build_system_support/protocol.zig").BuildSystemConfig;
 const DocumentStore = @import("DocumentStore.zig");
 const tracy = @import("tracy");
 

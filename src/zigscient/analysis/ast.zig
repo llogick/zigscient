@@ -3,7 +3,7 @@
 //! when there are parser errors.
 
 const std = @import("std");
-const offsets = @import("offsets.zig");
+const offsets = @import("../util/offsets.zig");
 const Ast = std.zig.Ast;
 const Node = Ast.Node;
 const full = Ast.full;

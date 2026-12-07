@@ -2,7 +2,8 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
-const DocumentScope = @import("DocumentScope.zig");
+const ls_kit = @import("ls-kit");
+const DocumentScope = ls_kit.DocumentScope;
 
 pub const print_ast = @import("print_ast.zig");
 

@@ -19,9 +19,9 @@ const offsets = ls_kit.offsets;
 const tracy = @import("tracy");
 const InternPool = ls_kit.asta.InternPool;
 const DiagnosticsCollection = ls_kit.DiagnosticsCollection;
-const request_ids = @import("request_ids.zig");
+const request_ids = @import("../util/request_ids.zig");
 const registry = @import("registry.zig");
-const FeatureContext = @import("features/FeatureContext.zig");
+const FeatureContext = @import("../features/FeatureContext.zig");
 const lifecycle = @import("lifecycle.zig");
 const jsonrpc = @import("transport.zig");
 

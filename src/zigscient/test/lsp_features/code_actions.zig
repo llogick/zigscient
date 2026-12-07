@@ -1,8 +1,9 @@
 const std = @import("std");
 const ls_kit = @import("ls-kit");
+const testing = @import("../harness/testing.zig");
 
-const Context = @import("../context.zig").Context;
-const helper = @import("../helper.zig");
+const Context = @import("../harness/context.zig").Context;
+const helper = @import("../harness/helper.zig");
 
 const types = ls_kit.lsp.types;
 const offsets = ls_kit.offsets;
@@ -1038,5 +1039,5 @@ fn testDiagnostic(
     defer allocator.free(actual);
     try ctx.server.document_store.refreshLspSyncedDocument(uri, try allocator.dupeSentinel(u8, actual, 0));
 
-    try ls_kit.testing.expectEqualStrings(after, handle.tree.source);
+    try testing.expectEqualStrings(after, handle.tree.source);
 }

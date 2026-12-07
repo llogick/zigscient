@@ -7,12 +7,12 @@ const std = @import("std");
 const Ast = std.zig.Ast;
 const log = std.log.scoped(.inlay_hint);
 
-const DocumentStore = @import("../DocumentStore.zig");
-const Asta = @import("../Asta.zig");
+const DocumentStore = @import("../documents/DocumentStore.zig");
+const Asta = @import("../analysis/Asta.zig");
 const types = @import("lsp").types;
-const offsets = @import("../offsets.zig");
+const offsets = @import("../util/offsets.zig");
 const tracy = @import("tracy");
-const ast = @import("../ast.zig");
+const ast = @import("../analysis/ast.zig");
 const Settings = @import("../settings/Default.zig");
 
 const data = @import("version_data");

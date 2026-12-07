@@ -1,8 +1,8 @@
 const std = @import("std");
 const ls_kit = @import("ls-kit");
 
-const Context = @import("../context.zig").Context;
-const ErrorBuilder = @import("../ErrorBuilder.zig");
+const Context = @import("../harness/context.zig").Context;
+const ErrorBuilder = @import("../harness/ErrorBuilder.zig");
 
 const types = ls_kit.lsp.types;
 const offsets = ls_kit.offsets;

@@ -5,7 +5,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 
-const zig_util = @import("../zig_util.zig");
+const zig_util = @import("zig_util.zig");
 const Default = @import("Default.zig");
 
 const known_folders = @import("known-folders");
@@ -766,9 +766,9 @@ pub fn loadFromSystem(io: std.Io, allocator: std.mem.Allocator, environ_map: *co
 
     return .not_found;
 }
-const Server = @import("../Server.zig");
-const jsonrpc = @import("../transport.zig");
-const DocumentStore = @import("../DocumentStore.zig");
+const Server = @import("../server/Server.zig");
+const jsonrpc = @import("../server/transport.zig");
+const DocumentStore = @import("../documents/DocumentStore.zig");
 const build_options = @import("build_options");
 const build_system_support = @import("../build_system_support/protocol.zig");
 const autofix = @import("../features/autofix.zig");

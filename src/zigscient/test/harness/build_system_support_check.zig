@@ -1,9 +1,10 @@
 //! This file implements a standalone executable that is used by
 //! `add_build_system_support_cases.zig` to run build system support tests.
-//! See the `./build_system_support_cases` subdirectory.
+//! See the `../build_system_support_cases` subdirectory.
 
 const std = @import("std");
 const ls_kit = @import("ls-kit");
+const testing = @import("testing.zig");
 
 pub fn main(init: std.process.Init) !u8 {
     const io = init.io;
@@ -60,7 +61,7 @@ pub fn main(init: std.process.Init) !u8 {
     if (std.mem.eql(u8, expected[0..nlidx1], actual[0..nlidx2])) return 0;
 
     std.log.err("'expected' input file: {s}", .{args[1]});
-    ls_kit.testing.renderLineDiff(gpa, expected[0..nlidx1], actual[0..nlidx2]);
+    testing.renderLineDiff(gpa, expected[0..nlidx1], actual[0..nlidx2]);
 
     return 1;
 }

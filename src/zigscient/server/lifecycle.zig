@@ -10,11 +10,11 @@ const Error = Server.Error;
 const Workspace = @import("Workspace.zig");
 const capabilities = @import("capabilities.zig");
 const settings = ls_kit.settings;
-const request_ids = @import("request_ids.zig");
+const request_ids = @import("../util/request_ids.zig");
 const transport = @import("transport.zig");
 const uri_util = ls_kit.uri_util;
 const tracy = @import("tracy");
-const BuildOnSaveSupport = @import("build_system_support/protocol.zig").BuildOnSaveSupport;
+const BuildOnSaveSupport = @import("../build_system_support/protocol.zig").BuildOnSaveSupport;
 
 const log = std.log.scoped(.ls_server);
 

@@ -7,7 +7,7 @@
 const std = @import("std");
 
 const FeatureContext = @import("FeatureContext.zig");
-const DocumentStore = @import("../DocumentStore.zig");
+const DocumentStore = @import("../documents/DocumentStore.zig");
 const diagnostics = @import("diagnostics.zig");
 const code_actions = @import("code_actions.zig");
 const types = @import("lsp").types;

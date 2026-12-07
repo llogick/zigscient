@@ -9,16 +9,16 @@ const Ast = std.zig.Ast;
 pub const compiler = @import("compiler");
 pub const Compilation = compiler.Compilation;
 
-const Aira = @import("../Aira.zig");
+const Aira = @import("../analysis/Aira.zig");
 
-const ast = @import("../ast.zig");
+const ast = @import("../analysis/ast.zig");
 const types = @import("lsp").types;
-const offsets = @import("../offsets.zig");
+const offsets = @import("../util/offsets.zig");
 const tracy = @import("tracy");
 
-const Asta = @import("../Asta.zig");
-const DocumentStore = @import("../DocumentStore.zig");
-const uri = @import("../uri.zig");
+const Asta = @import("../analysis/Asta.zig");
+const DocumentStore = @import("../documents/DocumentStore.zig");
+const uri = @import("../util/uri.zig");
 
 const builtins_data = @import("version_data");
 

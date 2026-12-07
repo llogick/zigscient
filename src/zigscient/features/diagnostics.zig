@@ -6,16 +6,16 @@ const Ast = std.zig.Ast;
 const log = std.log.scoped(.diag);
 
 const FeatureContext = @import("FeatureContext.zig");
-const DocumentStore = @import("../DocumentStore.zig");
+const DocumentStore = @import("../documents/DocumentStore.zig");
 const lsp = @import("lsp");
 const types = lsp.types;
-const Asta = @import("../Asta.zig");
-const ast = @import("../ast.zig");
-const offsets = @import("../offsets.zig");
-const URI = @import("../uri.zig");
+const Asta = @import("../analysis/Asta.zig");
+const ast = @import("../analysis/ast.zig");
+const offsets = @import("../util/offsets.zig");
+const URI = @import("../util/uri.zig");
 const code_actions = @import("code_actions.zig");
 const tracy = @import("tracy");
-const DiagnosticsCollection = @import("../DiagnosticsCollection.zig");
+const DiagnosticsCollection = @import("../documents/DiagnosticsCollection.zig");
 const compiler = @import("compiler");
 
 const Zir = std.zig.Zir;

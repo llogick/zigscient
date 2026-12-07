@@ -8,9 +8,9 @@ const std = @import("std");
 const Ast = std.zig.Ast;
 
 const types = @import("lsp").types;
-const offsets = @import("../offsets.zig");
-const ast = @import("../ast.zig");
-const Asta = @import("../Asta.zig");
+const offsets = @import("../util/offsets.zig");
+const ast = @import("../analysis/ast.zig");
+const Asta = @import("../analysis/Asta.zig");
 const tracy = @import("tracy");
 
 const Symbol = struct {

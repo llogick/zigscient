@@ -1,7 +1,7 @@
 const std = @import("std");
 const ls_kit = @import("ls-kit");
 
-const Context = @import("../context.zig").Context;
+const Context = @import("../harness/context.zig").Context;
 
 const types = ls_kit.lsp.types;
 

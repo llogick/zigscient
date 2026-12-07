@@ -1,5 +1,5 @@
 //! This file is imported by `../build.zig` to add code analysis tests to the build system.
-//! See the `./analysis` subdirectory.
+//! See the `../analysis` subdirectory.
 
 const std = @import("std");
 
@@ -16,7 +16,7 @@ pub fn addCases(
     const check_exe = b.addExecutable(.{
         .name = "analysis_check",
         .root_module = b.createModule(.{
-            .root_source_file = b.path("src/zigscient/test/analysis_check.zig"),
+            .root_source_file = b.path("src/zigscient/test/harness/analysis_check.zig"),
             .target = target,
             .optimize = optimize,
             .imports = &.{

@@ -6,10 +6,10 @@ const Error = FeatureContext.Error;
 const std = @import("std");
 const Ast = std.zig.Ast;
 
-const offsets = @import("../offsets.zig");
-const DocumentStore = @import("../DocumentStore.zig");
-const Asta = @import("../Asta.zig");
-const ast = @import("../ast.zig");
+const offsets = @import("../util/offsets.zig");
+const DocumentStore = @import("../documents/DocumentStore.zig");
+const Asta = @import("../analysis/Asta.zig");
+const ast = @import("../analysis/ast.zig");
 const types = @import("lsp").types;
 
 pub const TokenType = enum(u32) {

@@ -5,13 +5,13 @@ const Ast = std.zig.Ast;
 
 const FeatureContext = @import("FeatureContext.zig");
 const FeatureError = FeatureContext.Error;
-const DocumentStore = @import("../DocumentStore.zig");
-const DocumentScope = @import("../DocumentScope.zig");
-const Asta = @import("../Asta.zig");
+const DocumentStore = @import("../documents/DocumentStore.zig");
+const DocumentScope = @import("../analysis/DocumentScope.zig");
+const Asta = @import("../analysis/Asta.zig");
 const lsp = @import("lsp");
 const types = lsp.types;
-const offsets = @import("../offsets.zig");
-const ast = @import("../ast.zig");
+const offsets = @import("../util/offsets.zig");
+const ast = @import("../analysis/ast.zig");
 const tracy = @import("tracy");
 
 fn labelReferences(

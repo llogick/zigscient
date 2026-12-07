@@ -1,5 +1,5 @@
 //! This file is imported by `../zigscient.zig` to add build system support tests to the build system.
-//! See the `./build_system_support_cases` subdirectory.
+//! See the `../build_system_support_cases` subdirectory.
 
 const std = @import("std");
 
@@ -14,7 +14,7 @@ pub fn addCases(
     const check_exe = b.addExecutable(.{
         .name = "build_system_support_check",
         .root_module = b.createModule(.{
-            .root_source_file = b.path("src/zigscient/test/build_system_support_check.zig"),
+            .root_source_file = b.path("src/zigscient/test/harness/build_system_support_check.zig"),
             .target = b.graph.host,
             .imports = &.{
                 .{ .name = "ls-kit", .module = b.package.modules.get("ls-kit").? },

@@ -1,7 +1,8 @@
 const std = @import("std");
 const ls_kit = @import("ls-kit");
+const testing = @import("../harness/testing.zig");
 
-const Context = @import("../context.zig").Context;
+const Context = @import("../harness/context.zig").Context;
 
 const types = ls_kit.lsp.types;
 const offsets = ls_kit.offsets;
@@ -1460,7 +1461,7 @@ fn testHoverWithOptions(
     const markup_context = response.contents.markup_content;
 
     try std.testing.expectEqual(options.markup_kind, markup_context.kind);
-    try ls_kit.testing.expectEqualStrings(expected, markup_context.value);
+    try testing.expectEqualStrings(expected, markup_context.value);
     if (options.highlight) |expected_higlight| {
         const actual_highlight = offsets.rangeToSlice(text, response.range.?, ctx.server.offset_encoding);
         try std.testing.expectEqualStrings(expected_higlight, actual_highlight);

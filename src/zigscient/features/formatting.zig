@@ -6,7 +6,7 @@ const types = @import("lsp").types;
 
 const FeatureContext = @import("FeatureContext.zig");
 const Error = FeatureContext.Error;
-const diff = @import("../diff.zig");
+const diff = @import("../util/diff.zig");
 
 pub fn formattingHandler(ctx: FeatureContext, request: types.document_formatting.Params) Error!?[]types.TextEdit {
     const handle = ctx.getHandle(request.textDocument.uri) orelse return null;

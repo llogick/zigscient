@@ -11,12 +11,12 @@ const builtin = @import("builtin");
 const tracy = @import("tracy");
 const lsp = @import("lsp");
 const extd_zccs = @import("extended-zccs");
-const Asta = @import("Asta.zig");
+const Asta = @import("../analysis/Asta.zig");
 const BldDoc = @import("BldDoc.zig");
 const DocumentStore = @import("DocumentStore.zig");
-const DocumentScope = @import("DocumentScope.zig");
+const DocumentScope = @import("../analysis/DocumentScope.zig");
 const DiagnosticsCollection = @import("DiagnosticsCollection.zig");
-const offsets = @import("offsets.zig");
+const offsets = @import("../util/offsets.zig");
 
 const Ast = std.zig.Ast;
 const ZigDoc = @This();

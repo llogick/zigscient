@@ -7,19 +7,19 @@ const log = std.log.scoped(.completions);
 const FeatureContext = @import("FeatureContext.zig");
 const Error = FeatureContext.Error;
 const lsp = @import("lsp");
-const DocumentStore = @import("../DocumentStore.zig");
+const DocumentStore = @import("../documents/DocumentStore.zig");
 const types = @import("lsp").types;
-const Asta = @import("../Asta.zig");
-const ast = @import("../ast.zig");
-const offsets = @import("../offsets.zig");
+const Asta = @import("../analysis/Asta.zig");
+const ast = @import("../analysis/ast.zig");
+const offsets = @import("../util/offsets.zig");
 const tracy = @import("tracy");
-const URI = @import("../uri.zig");
-const DocumentScope = @import("../DocumentScope.zig");
-const asta_completions = @import("../asta/completions.zig");
-const Aira = @import("../Aira.zig");
+const URI = @import("../util/uri.zig");
+const DocumentScope = @import("../analysis/DocumentScope.zig");
+const asta_completions = @import("../analysis/pool/completions.zig");
+const Aira = @import("../analysis/Aira.zig");
 
 const version_data = @import("version_data");
-const snippets = @import("../snippets.zig");
+const snippets = @import("snippets.zig");
 
 const Builder = struct {
     ctx: FeatureContext,

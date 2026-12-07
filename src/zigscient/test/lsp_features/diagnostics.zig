@@ -1,9 +1,10 @@
 const std = @import("std");
 const ls_kit = @import("ls-kit");
+const testing = @import("../harness/testing.zig");
 
-const helper = @import("../helper.zig");
-const Context = @import("../context.zig").Context;
-const ErrorBuilder = @import("../ErrorBuilder.zig");
+const helper = @import("../harness/helper.zig");
+const Context = @import("../harness/context.zig").Context;
+const ErrorBuilder = @import("../harness/ErrorBuilder.zig");
 
 const types = ls_kit.lsp.types;
 const offsets = ls_kit.offsets;
@@ -191,5 +192,5 @@ fn testDiagnostics(
         &actual_diagnostics,
     );
 
-    try ls_kit.testing.expectEqual(expected_diagnostics, actual_diagnostics.items);
+    try testing.expectEqual(expected_diagnostics, actual_diagnostics.items);
 }

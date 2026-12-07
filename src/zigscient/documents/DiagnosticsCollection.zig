@@ -1,8 +1,8 @@
 const std = @import("std");
 const lsp = @import("lsp");
 const tracy = @import("tracy");
-const offsets = @import("offsets.zig");
-const URI = @import("uri.zig");
+const offsets = @import("../util/offsets.zig");
+const URI = @import("../util/uri.zig");
 const DocumentStore = @import("DocumentStore.zig");
 
 io: std.Io,

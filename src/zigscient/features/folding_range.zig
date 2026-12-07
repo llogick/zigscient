@@ -6,9 +6,9 @@ const Error = FeatureContext.Error;
 const std = @import("std");
 const Ast = std.zig.Ast;
 
-const ast = @import("../ast.zig");
+const ast = @import("../analysis/ast.zig");
 const types = @import("lsp").types;
-const offsets = @import("../offsets.zig");
+const offsets = @import("../util/offsets.zig");
 const tracy = @import("tracy");
 
 const FoldingRange = struct {
