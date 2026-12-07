@@ -16,6 +16,7 @@ const transport = @import("transport.zig");
 const log = std.log.scoped(.ls_server);
 
 pub fn openDocumentHandler(server: *Server, _: std.mem.Allocator, notification: types.TextDocument.DidOpenParams) Error!void {
+    server.assertLoopThread();
     if (notification.textDocument.text.len > std.zig.max_src_size) {
         log.err("open document '{s}' failed: text size ({d}) is above maximum length ({d})", .{
             notification.textDocument.uri,
@@ -37,6 +38,7 @@ pub fn openDocumentHandler(server: *Server, _: std.mem.Allocator, notification: 
 }
 
 pub fn changeDocumentHandler(server: *Server, _: std.mem.Allocator, notification: types.TextDocument.DidChangeParams) Error!void {
+    server.assertLoopThread();
     if (notification.contentChanges.len == 0) return;
 
     const old_cancel_protect = server.io.swapCancelProtection(.blocked);
@@ -83,6 +85,7 @@ fn failFastOnDesync(server: *Server, method: []const u8, uri: []const u8, err: a
 }
 
 pub fn saveDocumentHandler(server: *Server, arena: std.mem.Allocator, notification: types.TextDocument.DidSaveParams) Error!void {
+    server.assertLoopThread();
     const uri = notification.textDocument.uri;
 
     if (DocumentStore.supports_build_system) {
@@ -120,6 +123,7 @@ pub fn saveDocumentHandler(server: *Server, arena: std.mem.Allocator, notificati
 }
 
 pub fn closeDocumentHandler(server: *Server, _: std.mem.Allocator, notification: types.TextDocument.DidCloseParams) error{Canceled}!void {
+    server.assertLoopThread();
     // server.document_store.closeLspSyncedDocument(notification.textDocument.uri);
 
     const handle = server.document_store.getHandle(notification.textDocument.uri) orelse return;

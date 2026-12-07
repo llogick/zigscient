@@ -42,6 +42,10 @@ status: Status = .uninitialized,
 
 // private fields
 wait_group: std.Io.Group = .init,
+/// The thread running `loop`, set for the duration of the loop. Blocking
+/// messages are drained and then processed on this thread; see
+/// `assertLoopThread`.
+loop_thread: ?std.Thread.Id = null,
 ip: InternPool = undefined,
 /// Stores messages that should be displayed with `window/showMessage` once the server has been initialized.
 pending_show_messages: std.ArrayList(types.window.ShowMessageParams) = .empty,
@@ -203,6 +207,18 @@ pub fn keepRunning(server: Server) bool {
     }
 }
 
+/// Blocking messages are drained and then processed on the loop thread. The
+/// invariants that make the document store safe (no concurrent mutation of
+/// `DocumentStore.handles`, `ZigDoc.tree`, or `document_store.settings`) depend
+/// on that: see `server-loop-semantics.md` §9.
+///
+/// When handlers are driven directly (`sendRequestSync`, tests, embedding
+/// without `loop`) there is no loop thread, so the assertion is skipped.
+pub fn assertLoopThread(server: *const Server) void {
+    const loop_thread = server.loop_thread orelse return;
+    std.debug.assert(loop_thread == std.Thread.getCurrentId());
+}
+
 pub const LoopError = std.mem.Allocator.Error ||
     std.Io.Cancelable ||
     std.Io.File.Reader.Error ||
@@ -212,6 +228,9 @@ pub const LoopError = std.mem.Allocator.Error ||
 /// The main loop of ZLS
 pub fn loop(server: *Server) LoopError!void {
     std.debug.assert(server.transport != null);
+    std.debug.assert(server.loop_thread == null); // one loop per server
+    server.loop_thread = std.Thread.getCurrentId();
+    defer server.loop_thread = null;
     defer server.wait_group.cancel(server.io);
     while (server.keepRunning()) {
         const json_message = try server.transport.?.readJsonMessage(server.io, server.allocator);
@@ -231,6 +250,7 @@ pub fn loop(server: *Server) LoopError!void {
         };
 
         if (isBlockingMessage(message)) {
+            const wait_start = std.Io.Timestamp.now(server.io, .awake);
             if (message == .notification and
                 message.notification.params == .@"textDocument/didChange")
             {
@@ -241,7 +261,21 @@ pub fn loop(server: *Server) LoopError!void {
             try server.document_store.maker_run_group.await(server.io);
             try server.wait_group.await(server.io);
             server.wait_group = .init;
+            const wait_end = std.Io.Timestamp.now(server.io, .awake);
+
             try server.processMessageReportError(arena_allocator.state, message);
+
+            const handled_ns = std.Io.Timestamp.now(server.io, .awake).nanoseconds - wait_start.nanoseconds;
+            const waited_ns = wait_end.nanoseconds - wait_start.nanoseconds;
+            // Debug-only, so an editor session can be profiled after the fact
+            // without changing behavior. 1ms threshold keeps it quiet.
+            if (handled_ns > std.time.ns_per_ms) {
+                log.debug("blocking {f}: waited {d}us for in-flight work, handled in {d}us", .{
+                    fmtMessage(message),
+                    @divTrunc(waited_ns, std.time.ns_per_us),
+                    @divTrunc(handled_ns - waited_ns, std.time.ns_per_us),
+                });
+            }
         } else {
             server.wait_group.async(server.io, processMessageReportError, .{ server, arena_allocator.state, message });
         }

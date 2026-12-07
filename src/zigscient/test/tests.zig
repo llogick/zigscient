@@ -6,6 +6,7 @@ comptime {
     _ = @import("utility/diff.zig");
 
     _ = @import("lifecycle.zig");
+    _ = @import("loop_semantics.zig");
 
     // TODO Document Synchronization
 
