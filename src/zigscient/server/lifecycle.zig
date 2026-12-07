@@ -111,14 +111,17 @@ pub fn initializedHandler(server: *Server, arena: std.mem.Allocator, notificatio
 }
 
 pub fn shutdownHandler(server: *Server, _: std.mem.Allocator, _: void) Error!?void {
-    defer server.status = .shutdown;
     if (server.status != .initialized) return error.InvalidRequest; // received a shutdown request but the server is not initialized!
+    server.status = .shutdown;
 }
 
 pub fn exitHandler(server: *Server, _: std.mem.Allocator, _: void) Error!void {
     server.status = switch (server.status) {
-        .initialized => .exiting_failure,
+        // The LSP specification: exit with failure unless `shutdown` was received first.
+        // `.uninitialized` is a legal place to receive `exit` (see `validateMessage`).
+        .uninitialized, .initialized => .exiting_failure,
         .shutdown => .exiting_success,
+        // `.initializing` is rejected by `validateMessage`; the exiting states are terminal.
         else => unreachable,
     };
 }

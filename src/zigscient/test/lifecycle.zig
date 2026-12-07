@@ -44,3 +44,49 @@ test "LSP Server lifecycle" {
     try server.sendNotificationSync(arena, "exit", {});
     try std.testing.expectEqual(ls_kit.Server.Status.exiting_success, server.status);
 }
+
+test "rejected shutdown does not change the server status" {
+    var environ_map: std.process.Environ.Map = .init(std.testing.failing_allocator);
+    var settings_manager: ls_kit.settings.Manager = try .init(io, allocator, &environ_map, null);
+    defer settings_manager.deinit();
+
+    var arena_allocator: std.heap.ArenaAllocator = .init(allocator);
+    defer arena_allocator.deinit();
+    const arena = arena_allocator.allocator();
+
+    const server: *ls_kit.Server = try .create(.{
+        .io = io,
+        .allocator = allocator,
+        .transport = null,
+        .settings_manager = &settings_manager,
+    });
+    defer server.destroy();
+
+    try std.testing.expectEqual(ls_kit.Server.Status.uninitialized, server.status);
+    try std.testing.expectError(error.InvalidRequest, server.sendRequestSync(arena, "shutdown", {}));
+    // A rejected `shutdown` must not move the server out of `.uninitialized`.
+    try std.testing.expectEqual(ls_kit.Server.Status.uninitialized, server.status);
+}
+
+test "exit before initialize exits with failure" {
+    var environ_map: std.process.Environ.Map = .init(std.testing.failing_allocator);
+    var settings_manager: ls_kit.settings.Manager = try .init(io, allocator, &environ_map, null);
+    defer settings_manager.deinit();
+
+    var arena_allocator: std.heap.ArenaAllocator = .init(allocator);
+    defer arena_allocator.deinit();
+    const arena = arena_allocator.allocator();
+
+    const server: *ls_kit.Server = try .create(.{
+        .io = io,
+        .allocator = allocator,
+        .transport = null,
+        .settings_manager = &settings_manager,
+    });
+    defer server.destroy();
+
+    try std.testing.expectEqual(ls_kit.Server.Status.uninitialized, server.status);
+    try server.sendNotificationSync(arena, "exit", {});
+    // The LSP specification: exiting without a preceding `shutdown` is a failure.
+    try std.testing.expectEqual(ls_kit.Server.Status.exiting_failure, server.status);
+}
