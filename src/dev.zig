@@ -13,7 +13,6 @@ pub const Env = enum {
 
     /// - `zig cc`
     /// - `zig c++`
-    /// - `zig translate-c`
     c_source,
 
     /// - `zig ast-check`
@@ -131,7 +130,6 @@ pub const Env = enum {
                 .jit_command,
                 => true,
                 .cc_command,
-                .translate_c_command,
                 .init_command,
                 .targets_command,
                 .version_command,
@@ -147,13 +145,11 @@ pub const Env = enum {
                 // Avoid dragging networking into zig2.c because it adds dependencies on some
                 // linker symbols that are annoying to satisfy while bootstrapping.
                 .network_listen,
-                .win32_resource,
                 => false,
             },
             .c_source => switch (feature) {
                 .clang_command,
                 .cc_command,
-                .translate_c_command,
                 .c_compiler,
                 => true,
                 else => false,
@@ -297,7 +293,6 @@ pub const Feature = enum {
     ar_command,
     clang_command,
     cc_command,
-    translate_c_command,
     fmt_command,
     jit_command,
     init_command,
@@ -316,7 +311,6 @@ pub const Feature = enum {
     stdio_listen,
     network_listen,
     build_import_lib,
-    win32_resource,
     make_executable,
     make_writable,
     incremental,
