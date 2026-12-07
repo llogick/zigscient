@@ -33,9 +33,20 @@ workspaces: *std.ArrayList(Server.Workspace),
 /// the DocumentStore assumes that `settings` is not modified while calling one of its functions.
 settings: ResolvedSettings,
 mutex: std.Io.Mutex = .init,
+/// Tasks that run concurrently with blocking handlers: lazy handle/build-file
+/// loads (`triggerGetOrLoad*`) and build invalidation/redo. The loop does **not**
+/// await this group before a blocking message, so everything these tasks touch
+/// must be lock-protected: `handles`/`build_files` (store mutex), the per-`BldDoc`
+/// mutexes, and `DiagnosticsCollection`. Handles removed from `handles` are
+/// retired into `retired_handles`, never freed while a task can still hold them.
 wait_group: if (supports_build_system) std.Io.Group else void = if (supports_build_system) .init else {},
+/// Maker runs, spawned from `ZigDoc.handleRootIdComment`. The loop *does* await
+/// this group before every blocking message, so a maker run delays typing.
 maker_run_group: if (supports_build_system) std.Io.Group else void = if (supports_build_system) .init else {},
 handles: std.StringArrayHashMapUnmanaged(*Handle) = .empty,
+/// Handles removed from `handles` that may still be referenced by an in-flight
+/// `wait_group` task. They are freed in `deinit`; see `refreshDocumentFromFileSystem`.
+retired_handles: std.ArrayList(*Handle) = .empty,
 build_files: if (supports_build_system) std.StringArrayHashMapUnmanaged(*BldDoc) else void = if (supports_build_system) .empty else {},
 diagnostics_collection: *DiagnosticsCollection,
 transport: ?*lsp.Transport = null,
@@ -110,6 +121,16 @@ pub fn deinit(self: *DocumentStore) void {
         self.allocator.free(uri);
     }
     self.handles.deinit(self.allocator);
+
+    for (self.retired_handles.items) |handle| {
+        // `deinit` sets the struct to undefined, so read the URI first (same
+        // pattern as the map loop above, which reads the key).
+        const uri = handle.uri;
+        handle.deinit();
+        self.allocator.destroy(handle);
+        self.allocator.free(uri);
+    }
+    self.retired_handles.deinit(self.allocator);
 
     if (supports_build_system) {
         for (self.build_files.values()) |build_file| {
@@ -231,12 +252,14 @@ fn getOrLoadBuildFile(self: *DocumentStore, uri: Uri) error{ Canceled, OutOfMemo
 }
 
 /// Opens a document that is synced over the LSP protocol (`textDocument/didOpen`).
-/// **Not thread safe**
+/// Safe against `wait_group` workers: every map access takes the store mutex and
+/// insertion is serialized by `createAndStoreDocument`. The duplicate-open
+/// warning is best-effort (a concurrent insert can win the race).
 pub fn openLspSyncedDocument(self: *DocumentStore, uri: Uri, text: []const u8) error{ Canceled, OutOfMemory }!void {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
-    if (self.handles.get(uri)) |handle| {
+    if (self.getHandle(uri)) |handle| {
         if (handle.isLspSynced()) {
             log.warn("Document already open: {s}", .{uri});
         }
@@ -284,28 +307,39 @@ pub fn refreshLspSyncedDocument(self: *DocumentStore, uri: Uri, new_text: [:0]co
 }
 
 /// Refreshes a document from the file system, unless said document is synced over the LSP protocol.
-/// **Not thread safe**
+/// **Thread safe** takes the store mutex; see the `I1`/`I2` notes below.
 pub fn refreshDocumentFromFileSystem(self: *DocumentStore, uri: Uri, should_delete: bool) error{ Canceled, OutOfMemory }!bool {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
     if (should_delete) {
+        // I1: `handles` is shared with `wait_group` workers (lazy loads,
+        // build-file invalidations), so every map access takes the mutex.
+        self.mutex.lock(self.io) catch |err| switch (err) {
+            error.Canceled => return error.Canceled,
+        };
+        defer self.mutex.unlock(self.io);
+
         const index = self.handles.getIndex(uri) orelse return false;
         const handle = self.handles.values()[index];
         if (handle.isLspSynced()) return false;
 
+        // I2: a `wait_group` worker may still hold `*Handle`. Retire instead of
+        // freeing; `deinit` releases it once no task can be running. Reserve
+        // first so the removal below cannot fail halfway.
+        try self.retired_handles.ensureUnusedCapacity(self.allocator, 1);
         self.handles.swapRemoveAt(index);
-        const handle_uri = handle.uri;
-        handle.deinit();
-        self.allocator.destroy(handle);
-        self.allocator.free(handle_uri);
-    } else {
-        if (self.handles.get(uri)) |handle| {
-            if (handle.isLspSynced()) return false;
-        } else return false;
-        const file_contents = try self.readFile(uri) orelse return false;
-        _ = try self.createAndStoreDocument(uri, file_contents, false);
+        self.retired_handles.appendAssumeCapacity(handle);
+        return true;
     }
+
+    // Advisory check: the handle may appear or disappear while the file is
+    // read below. `createAndStoreDocument` re-checks under the mutex.
+    if (self.getHandle(uri)) |handle| {
+        if (handle.isLspSynced()) return false;
+    } else return false;
+    const file_contents = try self.readFile(uri) orelse return false;
+    _ = try self.createAndStoreDocument(uri, file_contents, false);
 
     return true;
 }

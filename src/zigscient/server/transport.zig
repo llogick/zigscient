@@ -77,9 +77,12 @@ fn sendToClientInternal(io: std.Io, allocator: std.mem.Allocator, transport: ?*l
         const tracy_zone = tracy.traceNamed(@src(), "Transport.writeJsonMessage");
         defer tracy_zone.end();
 
-        t.writeJsonMessage(io, message_stringified) catch |err| switch (err) {
-            error.Canceled => return error.Canceled,
-            else => log.err("failed to write message: {}", .{err}),
+        // I4: a client-bound frame is written atomically or not at all. A
+        // cancellation in the middle of a write would truncate the JSON-RPC
+        // frame and desync the stream, so the write must not be a cancel point
+        // (`lsp.Transport` recommends the uncancelable variant for this).
+        t.writeJsonMessageUncancelable(io, message_stringified) catch |err| {
+            log.err("failed to write message: {}", .{err});
         };
     }
 
