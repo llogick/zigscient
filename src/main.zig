@@ -952,6 +952,7 @@ pub const CompilationState = struct {
     linker_enable_new_dtags: ?bool = null,
     disable_c_depfile: bool = false,
     linker_sort_section: ?link.File.Lld.Elf.SortSection = null,
+    linker_icf: ?link.File.Lld.Elf.Icf = null,
     linker_gc_sections: ?bool = null,
     linker_compress_debug_sections: ?std.zig.CompressDebugSections = null,
     linker_allow_shlib_undefined: ?bool = null,
@@ -1171,6 +1172,7 @@ pub fn buildOutputType(
     cs.linker_enable_new_dtags = null;
     cs.disable_c_depfile = false;
     cs.linker_sort_section = null;
+    cs.linker_icf = null;
     cs.linker_gc_sections = null;
     cs.linker_compress_debug_sections = null;
     cs.linker_allow_shlib_undefined = null;
@@ -2952,6 +2954,10 @@ pub fn buildOutputType(
                     cs.linker_print_icf_sections = true;
                 } else if (mem.eql(u8, arg, "--print-map")) {
                     cs.linker_print_map = true;
+                } else if (mem.eql(u8, arg, "--icf")) {
+                    cs.linker_icf = parseIcf(linker_args_it.nextOrFatal());
+                } else if (mem.cutPrefix(u8, arg, "--icf=")) |mode| {
+                    cs.linker_icf = parseIcf(mode);
                 } else if (mem.eql(u8, arg, "-n") or mem.eql(u8, arg, "--nmagic")) {
                     cs.linker_nmagic = true;
                 } else if (mem.eql(u8, arg, "--fatal-warnings")) {
@@ -3911,6 +3917,7 @@ pub fn buildOutputType(
         .disable_c_depfile = cs.disable_c_depfile,
         .soname = resolved_soname,
         .linker_sort_section = cs.linker_sort_section,
+        .linker_icf = cs.linker_icf,
         .linker_gc_sections = cs.linker_gc_sections,
         .linker_repro = cs.linker_repro,
         .linker_allow_shlib_undefined = cs.linker_allow_shlib_undefined,
@@ -6097,6 +6104,11 @@ fn warnAboutForeignBinaries(io: Io, arena: Allocator, opts: struct {
             });
         },
     }
+}
+
+fn parseIcf(arg: []const u8) link.File.Lld.Elf.Icf {
+    return stringToEnum(link.File.Lld.Elf.Icf, arg) orelse
+        fatal("expected [none|safe|all] after --icf, found {q}", .{arg});
 }
 
 fn parseSubsystem(arg: []const u8) !std.zig.Subsystem {
