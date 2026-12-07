@@ -2241,7 +2241,7 @@ fn breakExpr(parent_gz: *GenZir, parent_scope: *Scope, node: Ast.Node.Index) Inn
                 if (!gen_zir.is_comptime)
                     _ = try parent_gz.addRestoreErrRetIndex(.{ .block = gen_zir.break_target }, .always, node);
 
-                _ = try parent_gz.addBreak(break_tag, gen_zir.break_target, .void_value);
+                _ = try parent_gz.addBreakWithSrcNode(break_tag, gen_zir.break_target, .void_value, node);
                 return .unreachable_value;
             }
         },
