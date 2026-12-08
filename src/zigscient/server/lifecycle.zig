@@ -164,12 +164,27 @@ pub const ConfigurationRequestReason = enum {
 };
 
 /// Request settings with the `workspace/configuration` request.
+///
+/// At most one request is in flight. A change that arrives while waiting for the
+/// response is remembered and answered by exactly one follow-up request, issued
+/// from `Server.handleResponse` once the response has been handled. Without this
+/// a client that sends one `didChangeConfiguration` per setting produces an
+/// unbounded queue of requests, and every one of them re-resolves all settings.
 pub fn requestConfiguration(server: *Server, reason: ConfigurationRequestReason) Error!void {
+    if (server.config_request_in_flight) {
+        if (!server.config_request_pending) {
+            server.config_request_pending = true;
+            log.debug("configuration: request already in flight, will re-request once it is answered", .{});
+        }
+        return;
+    }
+
     server.config_request_seq += 1;
-    log.debug("configuration: request #{d} sent ({t}, in_flight={})", .{
-        server.config_request_seq, reason, server.config_request_in_flight,
-    });
     server.config_request_in_flight = true;
+    // Any send supersedes a remembered change, so a dropped follow-up cannot
+    // leave the flag stuck.
+    server.config_request_pending = false;
+    log.debug("configuration: request #{d} sent ({t})", .{ server.config_request_seq, reason });
 
     const configuration_items: [1]types.workspace.configuration.Item = .{
         .{
@@ -178,14 +193,18 @@ pub fn requestConfiguration(server: *Server, reason: ConfigurationRequestReason)
         },
     };
 
-    const json_message = try transport.sendToClientRequest(
+    const json_message = transport.sendToClientRequest(
         server,
         .{ .string = request_ids.configuration },
         "workspace/configuration",
         types.workspace.configuration.Params{
             .items = &configuration_items,
         },
-    );
+    ) catch |err| {
+        // Never leave the server waiting for a request that was not sent.
+        server.config_request_in_flight = false;
+        return err;
+    };
     server.allocator.free(json_message);
 }
 

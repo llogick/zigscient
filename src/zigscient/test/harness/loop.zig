@@ -191,4 +191,31 @@ pub const LoopHarness = struct {
         }
         return null;
     }
+
+    /// Number of client-bound messages (requests or notifications) for `method`.
+    /// Takes the write mutex because it is also called from `on_read`, where a
+    /// `wait_group` task may be writing at the same time.
+    pub fn countByMethod(harness: *LoopHarness, method: []const u8) !usize {
+        harness.transport.outbound_mutex.lockUncancelable(harness.io);
+        defer harness.transport.outbound_mutex.unlock(harness.io);
+
+        var count: usize = 0;
+        for (harness.transport.outbound.items) |message| {
+            var parsed = try std.json.parseFromSlice(std.json.Value, harness.allocator, message, .{});
+            defer parsed.deinit();
+
+            const object = switch (parsed.value) {
+                .object => |object| object,
+                else => continue,
+            };
+            const message_method = object.get("method") orelse continue;
+            switch (message_method) {
+                .string => |value| if (std.mem.eql(u8, value, method)) {
+                    count += 1;
+                },
+                else => continue,
+            }
+        }
+        return count;
+    }
 };

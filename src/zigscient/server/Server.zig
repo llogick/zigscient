@@ -479,10 +479,15 @@ fn handleResponse(server: *Server, response: lsp.JsonRPCMessage.Response) Error!
         .@"error" => |err| {
             log.err("Error response for '{s}': {}, {s}", .{ id, err.code, err.message });
             if (std.mem.eql(u8, id, request_ids.configuration)) {
-                log.debug("configuration: response #{d} failed (in_flight={})", .{
-                    server.config_request_seq, server.config_request_in_flight,
-                });
+                log.debug("configuration: response #{d} failed", .{server.config_request_seq});
                 server.config_request_in_flight = false;
+                // Do not re-request here: a client that errors on
+                // `workspace/configuration` would then be asked forever. A later
+                // change starts a fresh round.
+                if (server.config_request_pending) {
+                    server.config_request_pending = false;
+                    log.warn("dropping a pending configuration request after the client returned an error", .{});
+                }
                 try settings.resolveSettings(server);
             }
             return;
@@ -490,11 +495,17 @@ fn handleResponse(server: *Server, response: lsp.JsonRPCMessage.Response) Error!
     };
 
     if (std.mem.eql(u8, id, request_ids.configuration)) {
-        log.debug("configuration: response #{d} handled (in_flight={})", .{
-            server.config_request_seq, server.config_request_in_flight,
-        });
+        log.debug("configuration: response #{d} handled", .{server.config_request_seq});
+        const handled = lifecycle.handleConfiguration(server, result orelse .null);
+        // Clear the in-flight flag *before* the follow-up, otherwise
+        // `requestConfiguration` would see it still set and only re-arm `pending`.
         server.config_request_in_flight = false;
-        try lifecycle.handleConfiguration(server, result orelse .null);
+        if (handled) |_| {
+            server.sendPendingConfigurationRequest() catch |err| {
+                log.err("failed to send follow-up configuration request: {}", .{err});
+            };
+        } else |_| {}
+        try handled;
     } else if (std.mem.eql(u8, id, request_ids.semantic_tokens_refresh) or
         std.mem.eql(u8, id, request_ids.inlay_hints_refresh) or
         std.mem.eql(u8, id, request_ids.apply_edit) or
@@ -505,6 +516,13 @@ fn handleResponse(server: *Server, response: lsp.JsonRPCMessage.Response) Error!
     } else {
         log.warn("received response from client with string id '{s}' that has no handler!", .{id});
     }
+}
+
+/// Issue the follow-up `workspace/configuration` request if a change arrived
+/// while the previous one was in flight. Loop-thread only.
+fn sendPendingConfigurationRequest(server: *Server) Error!void {
+    if (!server.config_request_pending) return;
+    try lifecycle.requestConfiguration(server, .coalesced);
 }
 
 fn formatMessage(message: Message, writer: *std.Io.Writer) std.Io.Writer.Error!void {

@@ -160,6 +160,16 @@ pub const Manager = struct {
         tag: Tag,
         settings: *const UnresolvedSettings,
     ) error{OutOfMemory}!void {
+        // A redundant configuration round must be free: identical settings do
+        // not grow the arena, do not mark the manager dirty, and therefore do not
+        // re-resolve anything (`resolveSettings` is the only caller of the `zig`
+        // probes, see below).
+        //
+        // The `zig_info` exception keeps a failed resolution retryable: if zig
+        // could not be found, an identical configuration nudge is the only thing
+        // that would try again, so it must not be swallowed here.
+        if (manager.zig_info != null and unresolvedSettingsEql(manager.impl.settings.getPtrConst(tag), settings)) return;
+
         var arena_allocator: std.heap.ArenaAllocator = manager.impl.arena.promote(manager.allocator);
         defer manager.impl.arena = arena_allocator.state;
 
@@ -169,6 +179,14 @@ pub const Manager = struct {
         }
         manager.impl.settings.set(tag, duped);
         manager.impl.is_dirty = true;
+    }
+
+    /// Whether two `UnresolvedSettings` request the same values, field by field.
+    fn unresolvedSettingsEql(a: *const UnresolvedSettings, b: *const UnresolvedSettings) bool {
+        inline for (comptime std.meta.fieldNames(UnresolvedSettings), comptime std.meta.fieldTypes(UnresolvedSettings)) |field_name, field_type| {
+            if (!option.eql(field_type, @field(a, field_name), @field(b, field_name))) return false;
+        }
+        return true;
     }
 
     /// Does not resolve or validate settings until `resolveSettings` has been called.
@@ -239,8 +257,26 @@ pub const Manager = struct {
             settings.zig_exe_path = try arena.dupe(u8, zig_exe_path);
         }
 
+        // `zig env` and `zig build-exe --show-builtin` are subprocesses, and
+        // `--show-builtin` also rewrites `default_builtin_source.zig` in the
+        // global cache. Both are only needed when the zig executable changed (or
+        // was never resolved); reusing the previous resolution keeps a genuine
+        // change to an unrelated setting from paying for them.
+        const zig_unchanged = if (manager.zig_info) |zig_info|
+            if (settings.zig_exe_path) |exe_path| std.mem.eql(u8, zig_info.path, exe_path) else false
+        else
+            false;
+
+        if (zig_unchanged) {
+            // Values from the configuration still win: only fill the gaps.
+            if (settings.zig_lib_path == null) settings.zig_lib_path = manager.settings.zig_lib_path;
+            if (settings.global_cache_path == null) settings.global_cache_path = manager.settings.global_cache_path;
+            if (settings.builtin_path == null) settings.builtin_path = manager.settings.builtin_path;
+        }
+
         if (settings.zig_exe_path) |exe_path| unresolved_zig: {
             if (!std.process.can_spawn) break :unresolved_zig;
+            if (zig_unchanged) break :unresolved_zig; // already probed
 
             const zig_env = try zig_util.getZigEnv(io, manager.allocator, arena, exe_path) orelse break :unresolved_zig;
 

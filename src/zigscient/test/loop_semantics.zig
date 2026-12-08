@@ -181,3 +181,62 @@ test "loop - shutdown does not wait for in-flight work and drops late output" {
     try std.testing.expectEqual(@as(?usize, null), try harness.notificationIndex("window/workDoneProgress/create"));
     try std.testing.expectEqual(@as(usize, 3), harness.outboundCount());
 }
+
+const configuration_capabilities_json =
+    \\{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{"workspace":{"configuration":true,"didChangeConfiguration":{"dynamicRegistration":true}}}}}
+;
+/// Push-model change: the server is expected to pull the new values.
+const did_change_configuration_json =
+    \\{"jsonrpc":"2.0","method":"workspace/didChangeConfiguration","params":{"settings":null}}
+;
+/// Answers with an empty object, so every setting stays unset and resolving is a
+/// no-op: this test is about the request count, not about resolution.
+const configuration_response_json =
+    \\{"jsonrpc":"2.0","id":"i_haz_configuration","result":[{}]}
+;
+
+/// Records how many `workspace/configuration` requests had been written when a
+/// given inbound message was read. Reading the response means the loop is about
+/// to handle it, and reading `shutdown` means it has finished with it.
+const ConfigurationProbe = struct {
+    harness: *LoopHarness,
+    requests_when_response_read: usize = 0,
+    requests_when_shutdown_read: usize = 0,
+
+    fn onRead(ctx: *anyopaque, json: []const u8) void {
+        const self: *ConfigurationProbe = @ptrCast(@alignCast(ctx));
+        const requests = self.harness.countByMethod("workspace/configuration") catch return;
+
+        if (std.mem.indexOf(u8, json, "\"i_haz_configuration\"") != null) {
+            self.requests_when_response_read = requests;
+        } else if (std.mem.indexOf(u8, json, "\"shutdown\"") != null) {
+            self.requests_when_shutdown_read = requests;
+        }
+    }
+};
+
+test "loop - configuration requests are coalesced" {
+    const harness = try LoopHarness.init();
+    defer harness.deinit();
+
+    var probe: ConfigurationProbe = .{ .harness = harness };
+    harness.transport.on_read = &ConfigurationProbe.onRead;
+    harness.transport.on_read_ctx = &probe;
+
+    try harness.enqueue(configuration_capabilities_json);
+    try harness.enqueue(initialized_json);
+    try harness.enqueue(did_change_configuration_json);
+    try harness.enqueue(did_change_configuration_json);
+    try harness.enqueue(configuration_response_json);
+    try harness.enqueue(shutdown_json);
+    try harness.enqueue(exit_json);
+
+    try harness.run();
+
+    // The two changes arrived while the initial request was still unanswered, so
+    // neither of them may have produced a request of its own.
+    try std.testing.expectEqual(@as(usize, 1), probe.requests_when_response_read);
+    // ...and exactly one follow-up is sent, after the response is handled.
+    try std.testing.expectEqual(@as(usize, 2), probe.requests_when_shutdown_read);
+    try std.testing.expectEqual(@as(usize, 2), try harness.countByMethod("workspace/configuration"));
+}
