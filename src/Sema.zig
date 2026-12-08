@@ -10242,6 +10242,9 @@ fn analyzeSwitchBlock(
         unreachable;
     }
 
+    child_block.runtime_loop = null;
+    child_block.runtime_cond = operand_src;
+
     const switch_ref: Air.Inst.Ref, const item_has_opv = switch_ref: {
         const item_opv = try item_ty.onePossibleValue(pt) orelse {
             assert(maybe_operand_opv == null); // `operand_ty` can only be an OPV type if `item_ty` is one too!

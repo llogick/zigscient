@@ -1,0 +1,46 @@
+#zig build-obj {
+--name test -fno-emit-bin
+-Mroot=test.zig
+#}
+
+#write test.zig {
+export fn a() void {
+    var foo: u32 = 0;
+    _ = &foo;
+
+    var runtime_known = true;
+    _ = &runtime_known;
+
+    if (runtime_known) {
+        const arg = switch (foo) {
+            0 => 0,
+            else => 1,
+        };
+        _ = arg;
+    }
+}
+
+export fn b() void {
+    var foo: error{ Foo, Bar } = error.Foo;
+    _ = &foo;
+
+    var runtime_known = true;
+    _ = &runtime_known;
+
+    if (runtime_known) {
+        const arg = switch (foo) {
+            error.Bar => 0,
+            else => 1,
+        };
+        _ = arg;
+    }
+}
+#}
+#update
+#check errors {
+test.zig:9:21: error: value with comptime-only type 'comptime_int' depends on runtime control flow
+test.zig:9:29: note: runtime control flow here
+test.zig:25:21: error: value with comptime-only type 'comptime_int' depends on runtime control flow
+test.zig:25:29: note: runtime control flow here
+#}
+
