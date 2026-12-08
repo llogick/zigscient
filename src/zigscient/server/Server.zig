@@ -53,10 +53,21 @@ client_writes_closed: std.atomic.Value(bool) = .init(false),
 
 // private fields
 wait_group: std.Io.Group = .init,
-/// The thread running `loop`, set for the duration of the loop. Blocking
+/// The thread running `loop`, set for the duration of the loop. Serialized
 /// messages are drained and then processed on this thread; see
 /// `assertLoopThread`.
 loop_thread: ?std.Thread.Id = null,
+/// Number of `workspace/configuration` requests sent so far. Loop-thread only:
+/// the three sites that touch the configuration round (`initialized`,
+/// `workspace/didChangeConfiguration`, the configuration response) are all
+/// `.serialized`.
+config_request_seq: u64 = 0,
+/// Whether a `workspace/configuration` request is waiting for its response.
+/// Loop-thread only, like `config_request_seq`.
+config_request_in_flight: bool = false,
+/// A change arrived while a request was in flight, so exactly one more request
+/// is needed once the current one is answered. Loop-thread only.
+config_request_pending: bool = false,
 ip: InternPool = undefined,
 /// Stores messages that should be displayed with `window/showMessage` once the server has been initialized.
 pending_show_messages: std.ArrayList(types.window.ShowMessageParams) = .empty,
@@ -468,6 +479,10 @@ fn handleResponse(server: *Server, response: lsp.JsonRPCMessage.Response) Error!
         .@"error" => |err| {
             log.err("Error response for '{s}': {}, {s}", .{ id, err.code, err.message });
             if (std.mem.eql(u8, id, request_ids.configuration)) {
+                log.debug("configuration: response #{d} failed (in_flight={})", .{
+                    server.config_request_seq, server.config_request_in_flight,
+                });
+                server.config_request_in_flight = false;
                 try settings.resolveSettings(server);
             }
             return;
@@ -475,6 +490,10 @@ fn handleResponse(server: *Server, response: lsp.JsonRPCMessage.Response) Error!
     };
 
     if (std.mem.eql(u8, id, request_ids.configuration)) {
+        log.debug("configuration: response #{d} handled (in_flight={})", .{
+            server.config_request_seq, server.config_request_in_flight,
+        });
+        server.config_request_in_flight = false;
         try lifecycle.handleConfiguration(server, result orelse .null);
     } else if (std.mem.eql(u8, id, request_ids.semantic_tokens_refresh) or
         std.mem.eql(u8, id, request_ids.inlay_hints_refresh) or

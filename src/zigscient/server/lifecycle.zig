@@ -100,7 +100,7 @@ pub fn initializedHandler(server: *Server, arena: std.mem.Allocator, notificatio
 
     if (server.client_capabilities.supports_configuration) {
         // We defer calling `settings.resolveSettings` until after workspace configuration has been received.
-        try requestConfiguration(server);
+        try requestConfiguration(server, .initialized);
     } else {
         // The client does not support the `workspace/configuration` (pull model) request
         // and it is unknown whether the client will use the
@@ -155,8 +155,22 @@ pub fn registerCapability(server: *Server, method: []const u8, registersOptions:
     server.allocator.free(json_message);
 }
 
+/// Why a `workspace/configuration` request is being sent. Only used for logging.
+pub const ConfigurationRequestReason = enum {
+    initialized,
+    did_change_configuration,
+    /// Re-request triggered by a change that arrived while one was in flight.
+    coalesced,
+};
+
 /// Request settings with the `workspace/configuration` request.
-pub fn requestConfiguration(server: *Server) Error!void {
+pub fn requestConfiguration(server: *Server, reason: ConfigurationRequestReason) Error!void {
+    server.config_request_seq += 1;
+    log.debug("configuration: request #{d} sent ({t}, in_flight={})", .{
+        server.config_request_seq, reason, server.config_request_in_flight,
+    });
+    server.config_request_in_flight = true;
+
     const configuration_items: [1]types.workspace.configuration.Item = .{
         .{
             .section = "zls",
@@ -334,6 +348,10 @@ pub fn didChangeWorkspaceFoldersHandler(server: *Server, arena: std.mem.Allocato
 }
 
 pub fn didChangeConfigurationHandler(server: *Server, arena: std.mem.Allocator, notification: types.workspace.configuration.did_change.Params) Error!void {
+    log.debug("configuration: change received (in_flight={}, pending={})", .{
+        server.config_request_in_flight, server.config_request_pending,
+    });
+
     const changed_settings = switch (notification.settings) {
         .null => {
             if (server.client_capabilities.supports_configuration and
@@ -341,7 +359,7 @@ pub fn didChangeConfigurationHandler(server: *Server, arena: std.mem.Allocator, 
             {
                 // The client has informed us that the settings have changed.
                 // The will request them with `workspace/configuration`.
-                try requestConfiguration(server);
+                try requestConfiguration(server, .did_change_configuration);
             }
             return;
         },
@@ -350,7 +368,7 @@ pub fn didChangeConfigurationHandler(server: *Server, arena: std.mem.Allocator, 
                 server.client_capabilities.supports_workspace_did_change_configuration_dynamic_registration)
             {
                 log.debug("Ignoring 'workspace/didChangeConfiguration' notification in favor of 'workspace/configuration'", .{});
-                try requestConfiguration(server);
+                try requestConfiguration(server, .did_change_configuration);
                 return;
             }
             break :blk object.get("zls") orelse notification.settings;
