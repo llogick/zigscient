@@ -2522,7 +2522,7 @@ pub fn clearMiscFailures(comp: *Compilation) void {
         value.deinit(comp.gpa);
     }
     comp.misc_failures.deinit(comp.gpa);
-    comp.misc_failures = .{};
+    comp.misc_failures = .empty;
 }
 
 pub fn getTarget(comp: *const Compilation) *const Target {

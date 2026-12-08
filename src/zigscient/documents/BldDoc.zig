@@ -35,7 +35,7 @@ pub const Roots = struct {
         failure,
     } = .pending,
     info_file_path: ?[]const u8 = null,
-    map: std.AutoArrayHashMapUnmanaged(u32, BldDoc.CompileStep),
+    map: std.array_hash_map.Auto(u32, BldDoc.CompileStep),
 
     pub const init: Roots = .{ .map = .empty };
 

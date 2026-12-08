@@ -246,7 +246,7 @@ fn gatherReferences(
     builder: anytype,
     handle_behavior: enum { get, get_or_load },
 ) Asta.Error!void {
-    var dependencies: std.StringArrayHashMapUnmanaged(void) = .empty;
+    var dependencies: std.array_hash_map.String(void) = .empty;
     defer {
         for (dependencies.keys()) |uri| {
             allocator.free(uri);
@@ -738,7 +738,7 @@ pub fn generalReferencesHandler(ctx: FeatureContext, request: GeneralReferencesR
     switch (request) {
         .rename => |rename| {
             const escaped_rename = try std.fmt.allocPrint(arena, "{f}", .{std.zig.fmtId(rename.newName)});
-            var changes: std.StringArrayHashMapUnmanaged(std.ArrayList(types.TextEdit)) = .{};
+            var changes: std.array_hash_map.String(std.ArrayList(types.TextEdit)) = .empty;
 
             for (locations.items) |loc| {
                 const gop = try changes.getOrPutValue(arena, loc.uri, .empty);

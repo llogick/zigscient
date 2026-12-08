@@ -993,7 +993,7 @@ pub const CompilationState = struct {
     test_no_exec: bool = false,
     test_execve: bool = false,
     entry: Compilation.CreateOptions.Entry = .default,
-    force_undefined_symbols: std.StringArrayHashMapUnmanaged(void) = .empty,
+    force_undefined_symbols: std.array_hash_map.String(void) = .empty,
     stack_size: ?u64 = null,
     image_base: ?u64 = null,
     link_eh_frame_hdr: bool = false,
@@ -1029,7 +1029,7 @@ pub const CompilationState = struct {
     error_limit: ?Zcu.ErrorInt = null,
     // These are before resolving sysroot.
     extra_cflags: std.ArrayList([]const u8) = .empty,
-    symbol_wrap_set: std.StringArrayHashMapUnmanaged(void) = .empty,
+    symbol_wrap_set: std.array_hash_map.String(void) = .empty,
     linker_export_symbol_names: std.ArrayList([]const u8) = .empty,
     build_root_path: ?[]const u8 = null,
 
@@ -3871,7 +3871,7 @@ pub fn buildOutputType(
     };
 
     // Deduplicate rpath entries
-    var rpath_dedup = std.array_hash_map.String(void){};
+    var rpath_dedup: std.array_hash_map.String(void) = .empty;
     for (cs.create_module.rpath_list.items) |rpath| {
         try rpath_dedup.put(arena, rpath, {});
     }
@@ -4281,12 +4281,12 @@ fn createModule(
             // If this returns null, we let it fall through to the case below which will
             // run the full parse function and do proper error handling.
             if (std.Target.Query.parseCpuArch(target_parse_options)) |cpu_arch| {
-                var llvm_to_zig_name = std.StringHashMap([]const u8).init(gpa);
-                defer llvm_to_zig_name.deinit();
+                var llvm_to_zig_name: std.array_hash_map.String([]const u8) = .empty;
+                defer llvm_to_zig_name.deinit(gpa);
 
                 for (cpu_arch.allFeaturesList()) |feature| {
                     const llvm_name = feature.llvm_name orelse continue;
-                    try llvm_to_zig_name.put(llvm_name, feature.name);
+                    try llvm_to_zig_name.put(gpa, llvm_name, feature.name);
                 }
 
                 var mcpu_buffer: std.ArrayList(u8) = .empty;

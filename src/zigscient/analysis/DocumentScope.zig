@@ -25,7 +25,7 @@ global_error_set: IdentifierSet,
 global_enum_set: IdentifierSet,
 
 /// Stores a set of identifier tokens with unique names
-pub const IdentifierSet = std.ArrayHashMapUnmanaged(Ast.TokenIndex, void, IdentifierTokenContext, true);
+pub const IdentifierSet = std.array_hash_map.Custom(Ast.TokenIndex, void, IdentifierTokenContext, true);
 
 pub const IdentifierTokenContext = struct {
     tree: *const Ast,
@@ -46,7 +46,7 @@ pub const IdentifierTokenContext = struct {
 
 /// Every `index` inside this `ArrayhashMap` is equivalent to a `Declaration.Index`
 /// This means that every declaration is only the child of a single scope
-pub const DeclarationLookupMap = std.ArrayHashMapUnmanaged(
+pub const DeclarationLookupMap = std.array_hash_map.Custom(
     DeclarationLookup,
     void,
     DeclarationLookupContext,

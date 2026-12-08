@@ -13,7 +13,7 @@ const max_slots = 4;
 
 opcode: std.ArrayList(Opcode) = .empty,
 format_pool: std.heap.MemoryPool(Format) = .empty,
-format: std.StringArrayHashMapUnmanaged(*Format) = .empty,
+format: std.array_hash_map.String(*Format) = .empty,
 
 pub fn deinit(desc: *OpcodeDesc, gpa: Allocator) void {
     desc.opcode.deinit(gpa);

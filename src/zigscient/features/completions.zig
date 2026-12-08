@@ -1099,7 +1099,7 @@ pub fn completionAtIndex(
 //                    global error set / enum field set
 // <--------------------------------------------------------------------------->
 
-const CompletionSet = std.ArrayHashMapUnmanaged(types.completion.Item, void, CompletionContext, false);
+const CompletionSet = std.array_hash_map.Custom(types.completion.Item, void, CompletionContext, false);
 
 const CompletionContext = struct {
     pub fn hash(self: @This(), item: types.completion.Item) u32 {

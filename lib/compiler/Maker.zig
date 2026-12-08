@@ -83,7 +83,7 @@ multiline_errors: MultilineErrors,
 summary: Summary,
 
 dump_compile_step_info: bool,
-compile_steps_info: std.AutoArrayHashMapUnmanaged(Configuration.Step.Index, Step.Compile.Info) = .empty,
+compile_steps_info: std.array_hash_map.Auto(Configuration.Step.Index, Step.Compile.Info) = .empty,
 compile_steps_info_mutex: std.Io.Mutex = .init,
 
 pub const CompileStepsInfo = struct {
@@ -1233,7 +1233,7 @@ fn configure(graph: *Graph, options: ConfigureOptions) ConfigureError!ScannedCon
     var http_client: std.http.Client = .{ .allocator = gpa, .io = io };
     defer http_client.deinit();
 
-    var fork_set: Fetch.JobQueue.ForkSet = .{};
+    var fork_set: Fetch.JobQueue.ForkSet = .empty;
 
     {
         // Populate fork_set.

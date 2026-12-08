@@ -4,7 +4,7 @@
 io: std.Io,
 gpa: Allocator,
 
-map: std.AutoArrayHashMapUnmanaged(void, void),
+map: std.array_hash_map.Auto(void, void),
 items: std.MultiArrayList(Item),
 extra: std.ArrayList(u32),
 string_pool: StringPool,
@@ -996,7 +996,7 @@ pub const FieldStatus = enum {
 };
 
 pub const Struct = struct {
-    fields: std.AutoArrayHashMapUnmanaged(String, Field),
+    fields: std.array_hash_map.Auto(String, Field),
     owner_decl: Decl.OptionalIndex,
     namespace: NamespaceIndex,
     layout: std.lang.Type.ContainerLayout = .auto,
@@ -1015,8 +1015,8 @@ pub const Struct = struct {
 
 pub const Enum = struct {
     tag_type: InternPool.Index,
-    fields: std.AutoArrayHashMapUnmanaged(String, void),
-    values: std.AutoArrayHashMapUnmanaged(InternPool.Index, void),
+    fields: std.array_hash_map.Auto(String, void),
+    values: std.array_hash_map.Auto(InternPool.Index, void),
     namespace: NamespaceIndex,
     tag_type_inferred: bool,
 
@@ -1025,7 +1025,7 @@ pub const Enum = struct {
 
 pub const Union = struct {
     tag_type: InternPool.Index,
-    fields: std.AutoArrayHashMapUnmanaged(String, Field),
+    fields: std.array_hash_map.Auto(String, Field),
     namespace: NamespaceIndex,
     layout: std.lang.Type.ContainerLayout = .auto,
     status: FieldStatus,
@@ -3581,7 +3581,7 @@ pub fn errorSetMerge(ip: *InternPool, a_ty: Index, b_ty: Index) Allocator.Error!
     const b_names = try b_key.error_set_type.names.dupe(ip.gpa, ip);
     defer ip.gpa.free(b_names);
 
-    var set: std.AutoArrayHashMapUnmanaged(String, void) = .empty;
+    var set: std.array_hash_map.Auto(String, void) = .empty;
     defer set.deinit(ip.gpa);
 
     try set.ensureTotalCapacity(ip.gpa, a_names.len + b_names.len);

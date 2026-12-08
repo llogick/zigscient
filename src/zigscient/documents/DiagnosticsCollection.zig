@@ -8,19 +8,19 @@ const DocumentStore = @import("DocumentStore.zig");
 io: std.Io,
 allocator: std.mem.Allocator,
 mutex: std.Io.Mutex = .init,
-tag_set: std.AutoArrayHashMapUnmanaged(Tag, struct {
+tag_set: std.array_hash_map.Auto(Tag, struct {
     version: u32 = 0,
     error_bundle_src_base_path: ?[]const u8 = null,
     /// Used to store diagnostics from `pushErrorBundle`
     error_bundle: std.zig.ErrorBundle = .empty,
     /// Used to store diagnostics from `pushSingleDocumentDiagnostics`
-    diagnostics_set: std.StringArrayHashMapUnmanaged(struct {
+    diagnostics_set: std.array_hash_map.String(struct {
         arena: std.heap.ArenaAllocator.State = .{},
         diagnostics: []lsp.types.Diagnostic = &.{},
         error_bundle: std.zig.ErrorBundle = .empty,
     }) = .empty,
 }) = .empty,
-outdated_files: std.StringArrayHashMapUnmanaged(void) = .empty,
+outdated_files: std.array_hash_map.String(void) = .empty,
 transport: ?*lsp.Transport = null,
 /// Non-null when the collection belongs to a server: set once the server has
 /// handled `shutdown`, after which diagnostics describe a document set that is
@@ -410,7 +410,7 @@ fn collectUrisFromErrorBundle(
     allocator: std.mem.Allocator,
     error_bundle: std.zig.ErrorBundle,
     src_base_path: ?[]const u8,
-    uri_set: *std.StringArrayHashMapUnmanaged(void),
+    uri_set: *std.array_hash_map.String(void),
 ) error{OutOfMemory}!void {
     if (error_bundle.errorMessageCount() == 0) return;
     for (error_bundle.getMessages()) |msg_index| {

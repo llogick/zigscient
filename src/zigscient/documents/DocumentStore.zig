@@ -43,11 +43,11 @@ wait_group: if (supports_build_system) std.Io.Group else void = if (supports_bui
 /// Maker runs, spawned from `ZigDoc.handleRootIdComment`. The loop *does* await
 /// this group before every blocking message, so a maker run delays typing.
 maker_run_group: if (supports_build_system) std.Io.Group else void = if (supports_build_system) .init else {},
-handles: std.StringArrayHashMapUnmanaged(*Handle) = .empty,
+handles: std.array_hash_map.String(*Handle) = .empty,
 /// Handles removed from `handles` that may still be referenced by an in-flight
 /// `wait_group` task. They are freed in `deinit`; see `refreshDocumentFromFileSystem`.
 retired_handles: std.ArrayList(*Handle) = .empty,
-build_files: if (supports_build_system) std.StringArrayHashMapUnmanaged(*BldDoc) else void = if (supports_build_system) .empty else {},
+build_files: if (supports_build_system) std.array_hash_map.String(*BldDoc) else void = if (supports_build_system) .empty else {},
 diagnostics_collection: *DiagnosticsCollection,
 transport: ?*lsp.Transport = null,
 /// Non-null when the store belongs to a server: the server sets the pointee once
