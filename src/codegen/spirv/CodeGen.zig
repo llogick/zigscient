@@ -5249,7 +5249,8 @@ fn ptrAccessChain(
             });
         },
         .vulkan, .opengl => {
-            assert(!target_util.addrSpaceIsLogical(target, as));
+            assert(!target_util.addrSpaceIsLogical(target, as) or
+                target_util.spirvVariablePointersEnabled(target, as));
             try cg.body.emit(gpa, .OpPtrAccessChain, .{
                 .id_result_type = result_ty_id,
                 .id_result = result_id,

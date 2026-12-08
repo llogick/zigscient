@@ -681,26 +681,18 @@ pub fn addrSpaceCastIsValid(
     }
 }
 
-/// Returns true if the given address space memory model is logical (i.e. arithmetic pointer
-/// operations are illegal).
 pub fn addrSpaceIsLogical(target: *const std.Target, as: AddressSpace) bool {
-    const features = &target.cpu.features;
     return switch (target.os.tag) {
-        .vulkan, .opengl => switch (as) {
-            .generic,
-            .constant,
-            .local,
-            .private,
-            .input,
-            .output,
-            .uniform,
-            .push_constant,
-            => true,
-            .shared => !features.isEnabled(@backingInt(std.Target.spirv.Feature.variable_pointers)),
-            .storage_buffer => !features.isEnabled(@backingInt(std.Target.spirv.Feature.variable_pointers_storage_buffer)),
-            .physical_storage_buffer => false,
-            else => unreachable,
-        },
+        .vulkan, .opengl => as != .physical_storage_buffer,
+        else => false,
+    };
+}
+
+pub fn spirvVariablePointersEnabled(target: *const std.Target, as: AddressSpace) bool {
+    if (!target.cpu.arch.isSpirv()) return false;
+    return switch (as) {
+        .shared => target.cpu.has(.spirv, .variable_pointers),
+        .storage_buffer => target.cpu.has(.spirv, .variable_pointers_storage_buffer),
         else => false,
     };
 }

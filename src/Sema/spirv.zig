@@ -19,6 +19,7 @@ pub fn checkSliceAllowed(
     if (!target.cpu.arch.isSpirv()) return;
     if (block.isComptime()) return;
     if (!target_util.addrSpaceIsLogical(target, address_space)) return;
+    if (target_util.spirvVariablePointersEnabled(target, address_space)) return;
     return sema.fail(block, src, "cannot construct slice from logical address space {q}", .{@tagName(address_space)});
 }
 
@@ -212,6 +213,8 @@ fn vulkanBlockLayout(
         },
         .pointer, .optional => {
             if (ty.isPtrAtRuntime(zcu) and ty.ptrAddressSpace(zcu) == .physical_storage_buffer) {
+                const pointee = ty.nullablePtrElem(zcu);
+                try sema.ensureLayoutResolved(pointee, src, .ptr_access);
                 return .{ .size = 8, .alignment = 8 };
             }
         },

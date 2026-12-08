@@ -8908,6 +8908,7 @@ fn checkMergeAllowed(sema: *Sema, block: *Block, src: LazySrcLoc, peer_ty: Type)
 
     const as = peer_ty.ptrAddressSpace(zcu);
     if (!target_util.addrSpaceIsLogical(target, as)) return;
+    if (target_util.spirvVariablePointersEnabled(target, as)) return;
 
     return sema.failWithOwnedErrorMsg(block, msg: {
         const msg = try sema.errMsg(src, "value with non-mergable pointer type '{f}' depends on runtime control flow", .{peer_ty.fmt(zcu)});
@@ -22797,7 +22798,9 @@ fn checkLogicalPtrOperation(sema: *Sema, block: *Block, src: LazySrcLoc, ty: Typ
     if (zcu.intern_pool.indexToKey(ty.toIntern()) == .ptr_type) {
         const target = zcu.getTarget();
         const as = ty.ptrAddressSpace(zcu);
-        if (target_util.addrSpaceIsLogical(target, as)) {
+        if (target_util.addrSpaceIsLogical(target, as) and
+            !target_util.spirvVariablePointersEnabled(target, as))
+        {
             return sema.failWithOwnedErrorMsg(block, msg: {
                 const msg = try sema.errMsg(src, "illegal operation on logical pointer of type '{f}'", .{ty.fmt(zcu)});
                 errdefer msg.destroy(sema.gpa);

@@ -1,0 +1,20 @@
+#require no-matrix
+#write shader.zig {
+const spirv = @import("std").spirv;
+
+const PushConstants = extern struct {
+    ptr: *addrspace(.physical_storage_buffer) extern struct { mat: [4][4]f32 },
+};
+const pc = @extern(*addrspace(.push_constant) PushConstants, .{ .name = "pc" });
+
+export fn main() callconv(.spirv_vertex) void {
+    spirv.position_out.* = .{ pc.ptr.mat[0][0], 0, 0, 1 };
+}
+#}
+#zig build-obj {
+--name shader
+-target spirv64-vulkan -mcpu vulkan_v1_2 -fno-llvm
+-Mroot=shader.zig
+#}
+#update
+#check errors
