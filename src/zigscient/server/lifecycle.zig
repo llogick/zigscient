@@ -113,6 +113,14 @@ pub fn initializedHandler(server: *Server, arena: std.mem.Allocator, notificatio
 pub fn shutdownHandler(server: *Server, _: std.mem.Allocator, _: void) Error!?void {
     if (server.status != .initialized) return error.InvalidRequest; // received a shutdown request but the server is not initialized!
     server.status = .shutdown;
+
+    // The response to this request is still written (responses are never
+    // dropped), but from here on the server stops announcing anything, including
+    // the output of tasks that are still in flight. See
+    // `Server.clientWritesClosed`; the LSP spec leaves the server free to stay
+    // silent after `shutdown` and forbids the client from sending anything but
+    // `exit`.
+    server.client_writes_closed.store(true, .release);
 }
 
 pub fn exitHandler(server: *Server, _: std.mem.Allocator, _: void) Error!void {

@@ -1,8 +1,8 @@
 //! End-to-end tests for `Server.loop`, driven through `harness/loop.zig`.
 //!
-//! These cover what the `sendRequestSync`-based harness cannot: the blocking
-//! policy, the drain before blocking messages, and the writes the loop
-//! performs itself.
+//! These cover what the `sendRequestSync`-based harness cannot: the dispatch
+//! policy (what runs on the loop thread, what is drained, what is dropped) and
+//! the writes the loop performs itself.
 
 const std = @import("std");
 const ls_kit = @import("ls-kit");
@@ -21,6 +21,11 @@ const shutdown_json =
 const exit_json =
     \\{"jsonrpc":"2.0","method":"exit"}
 ;
+/// Serialized, and it does nothing with an empty change list: a convenient
+/// in-flight-work barrier that produces no output of its own.
+const did_change_watched_files_json =
+    \\{"jsonrpc":"2.0","method":"workspace/didChangeWatchedFiles","params":{"changes":[]}}
+;
 
 test "loop - initialize, didOpen, shutdown, exit" {
     const harness = try LoopHarness.init();
@@ -38,8 +43,8 @@ test "loop - initialize, didOpen, shutdown, exit" {
 
     try std.testing.expectEqual(ls_kit.Server.Status.exiting_success, harness.server.status);
 
-    // `initialize` and `shutdown` are requests (blocking, answered by the loop
-    // thread); `initialized`, `didOpen` and `exit` are notifications.
+    // `initialize` and `shutdown` are requests (answered by the loop thread);
+    // `initialized`, `didOpen` and `exit` are notifications.
     try std.testing.expectEqual(@as(usize, 2), harness.outboundCount());
 
     const initialize_response = (try harness.responseIndex(1)) orelse
@@ -54,36 +59,102 @@ test "loop - initialize, didOpen, shutdown, exit" {
     );
 }
 
-const SlowTask = struct {
+/// Starts a task as soon as the message that must wait for it is read, and
+/// records whether that task had already run when the *next* message was read.
+const DrainProbe = struct {
     harness: *LoopHarness,
+    task_ran: std.atomic.Value(bool) = .init(false),
+    task_ran_when_next_message_read: std.atomic.Value(bool) = .init(false),
 
-    /// Starts the in-flight task when the `shutdown` request is read, i.e.
-    /// exactly when the loop is about to drain before handling it.
     fn onRead(ctx: *anyopaque, json: []const u8) void {
-        const self: *SlowTask = @ptrCast(@alignCast(ctx));
-        if (std.mem.indexOf(u8, json, "\"shutdown\"") == null) return;
-        self.harness.server.wait_group.async(self.harness.io, SlowTask.work, .{self});
+        const self: *DrainProbe = @ptrCast(@alignCast(ctx));
+        if (std.mem.indexOf(u8, json, "\"workspace/didChangeWatchedFiles\"") != null) {
+            self.harness.server.wait_group.async(self.harness.io, DrainProbe.work, .{self});
+        } else if (std.mem.indexOf(u8, json, "\"shutdown\"") != null) {
+            // Reading the next message means the loop finished the previous one,
+            // drain included.
+            self.task_ran_when_next_message_read.store(self.task_ran.load(.acquire), .release);
+        }
     }
 
-    fn work(self: *SlowTask) std.Io.Cancelable!void {
-        // Bias the race: a drain that does not wait would answer `shutdown`
-        // before this task gets a chance to write.
+    fn work(self: *DrainProbe) std.Io.Cancelable!void {
         self.harness.io.sleep(.fromMilliseconds(10), .awake) catch return error.Canceled;
-
-        const notification =
-            \\{"jsonrpc":"2.0","method":"window/logMessage","params":{"type":3,"message":"in-flight task finished"}}
-        ;
-        self.harness.server.transport.?.writeJsonMessage(self.harness.io, notification) catch {};
+        self.task_ran.store(true, .release);
     }
 };
 
-test "loop - blocking messages wait for in-flight work" {
+test "loop - serialized messages drain in-flight work first" {
     const harness = try LoopHarness.init();
     defer harness.deinit();
 
-    var slow_task: SlowTask = .{ .harness = harness };
-    harness.transport.on_read = &SlowTask.onRead;
-    harness.transport.on_read_ctx = &slow_task;
+    var probe: DrainProbe = .{ .harness = harness };
+    harness.transport.on_read = &DrainProbe.onRead;
+    harness.transport.on_read_ctx = &probe;
+
+    try harness.enqueue(initialize_json);
+    try harness.enqueue(initialized_json);
+    try harness.enqueue(did_change_watched_files_json);
+    try harness.enqueue(shutdown_json);
+    try harness.enqueue(exit_json);
+
+    try harness.run();
+
+    try std.testing.expectEqual(ls_kit.Server.Status.exiting_success, harness.server.status);
+    try std.testing.expect(probe.task_ran.load(.acquire));
+    // Without the `wait_group` drain this is false: the task would still be
+    // sleeping when the loop moved on.
+    try std.testing.expect(probe.task_ran_when_next_message_read.load(.acquire));
+}
+
+/// A task that starts when `shutdown` is read and finishes well after the
+/// response. It writes through the raw transport (never gated, so its position in
+/// the transcript is observable), through the server path and through the
+/// document store's progress path (both gated, so both must be dropped).
+const PostShutdownTask = struct {
+    harness: *LoopHarness,
+
+    fn onRead(ctx: *anyopaque, json: []const u8) void {
+        const self: *PostShutdownTask = @ptrCast(@alignCast(ctx));
+        if (std.mem.indexOf(u8, json, "\"shutdown\"") == null) return;
+        self.harness.server.wait_group.async(self.harness.io, PostShutdownTask.work, .{self});
+    }
+
+    fn work(self: *PostShutdownTask) std.Io.Cancelable!void {
+        // Long enough that a draining `shutdown` would have answered first.
+        self.harness.io.sleep(.fromMilliseconds(50), .awake) catch return error.Canceled;
+
+        const marker =
+            \\{"jsonrpc":"2.0","method":"$/teardown-marker"}
+        ;
+        self.harness.transport.transport.writeJsonMessage(self.harness.io, marker) catch {};
+
+        // Server-path notification: gated in `server/transport.zig`.
+        if (ls_kit.transport.sendToClientNotification(self.harness.server, "window/logMessage", ls_kit.lsp.types.window.LogMessageParams{
+            .type = .Log,
+            .message = "written after shutdown",
+        })) |json_message| {
+            self.harness.allocator.free(json_message);
+        } else |_| {}
+
+        // What an in-flight `comp.update` would do when it finishes: a progress
+        // notification about work the client no longer cares about. Gated in
+        // `DocumentStore.sendMessageToClient`.
+        const store = &self.harness.server.document_store;
+        if (store.notifyProgressStart(.config_progress, "written after shutdown")) |token| {
+            store.notifyProgressEnd(token, .success);
+        }
+    }
+};
+
+test "loop - shutdown does not wait for in-flight work and drops late output" {
+    const harness = try LoopHarness.init();
+    defer harness.deinit();
+
+    harness.server.document_store.lsp_capabilities.supports_work_done_progress = true;
+
+    var task: PostShutdownTask = .{ .harness = harness };
+    harness.transport.on_read = &PostShutdownTask.onRead;
+    harness.transport.on_read_ctx = &task;
 
     try harness.enqueue(initialize_json);
     try harness.enqueue(initialized_json);
@@ -93,13 +164,20 @@ test "loop - blocking messages wait for in-flight work" {
     try harness.run();
 
     try std.testing.expectEqual(ls_kit.Server.Status.exiting_success, harness.server.status);
+    try std.testing.expect(harness.server.clientWritesClosed());
 
-    const notification = (try harness.notificationIndex("window/logMessage")) orelse
-        return error.MissingInFlightNotification;
-    const response = (try harness.responseIndex(2)) orelse
+    // `shutdown` answered without waiting: the response was written before the
+    // task's marker, which is only possible because the loop did not drain.
+    const shutdown_response = (try harness.responseIndex(2)) orelse
         return error.MissingShutdownResponse;
+    const marker = (try harness.notificationIndex("$/teardown-marker")) orelse
+        return error.MissingTeardownMarker;
+    try std.testing.expect(shutdown_response < marker);
 
-    // The drain must have waited for the task: its write lands before the
-    // shutdown response.
-    try std.testing.expect(notification < response);
+    // Nothing else reached the client: the notifications the same task sent
+    // through the server and the document store were both dropped.
+    try std.testing.expectEqual(@as(?usize, null), try harness.notificationIndex("window/logMessage"));
+    try std.testing.expectEqual(@as(?usize, null), try harness.notificationIndex("$/progress"));
+    try std.testing.expectEqual(@as(?usize, null), try harness.notificationIndex("window/workDoneProgress/create"));
+    try std.testing.expectEqual(@as(usize, 3), harness.outboundCount());
 }

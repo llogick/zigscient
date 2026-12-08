@@ -39,6 +39,17 @@ document_store: DocumentStore,
 transport: ?*lsp.Transport = null,
 offset_encoding: offsets.Encoding = .@"utf-16",
 status: Status = .uninitialized,
+/// Set when `shutdown` is handled. From then on the server stops *announcing*
+/// anything (`window/showMessage`, progress, `publishDiagnostics`, server→client
+/// requests): the client asked the server to stop and the document set is about
+/// to be torn down, so any further output describes state that is going away.
+/// Responses are still written, because the protocol requires the response to
+/// `shutdown` itself and an `InvalidRequest` answer for requests that arrive
+/// after it.
+///
+/// Atomic because in-flight `wait_group` tasks read it from other threads while
+/// the loop thread sets it.
+client_writes_closed: std.atomic.Value(bool) = .init(false),
 
 // private fields
 wait_group: std.Io.Group = .init,
@@ -121,18 +132,28 @@ const SupportedNotifications = registry.Notifications;
 
 const Message = lsp.Message(SupportedRequests, SupportedNotifications, .{});
 
-fn isBlockingMessage(msg: Message) bool {
+/// Whether client-bound announcements are closed; see `client_writes_closed`.
+pub fn clientWritesClosed(server: *const Server) bool {
+    return server.client_writes_closed.load(.acquire);
+}
+
+const Dispatch = registry.Dispatch;
+
+fn dispatchOf(msg: Message) Dispatch {
     switch (msg) {
         .request => |request| switch (request.params) {
-            .other => return false,
-            inline else => |_, method| return comptime registry.request(@tagName(method)).blocking,
+            .other => return .concurrent,
+            inline else => |_, method| return comptime registry.request(@tagName(method)).dispatch,
         },
         .notification => |notification| switch (notification.params) {
-            .other => return false,
-            inline else => |_, method| return comptime registry.notification(@tagName(method)).blocking,
+            .other => return .concurrent,
+            inline else => |_, method| return comptime registry.notification(@tagName(method)).dispatch,
         },
-        .response => |response| return (response.id != null and response.id.? == .string and
-            std.mem.eql(u8, response.id.?.string, request_ids.configuration)),
+        .response => |response| return (if (response.id != null and response.id.? == .string and
+            std.mem.eql(u8, response.id.?.string, request_ids.configuration))
+            .serialized
+        else
+            .concurrent),
     }
 }
 
@@ -166,8 +187,13 @@ pub fn create(options: CreateOptions) std.mem.Allocator.Error!*Server {
             .settings = undefined, // set below
             .workspaces = &server.workspaces,
             .diagnostics_collection = &server.diagnostics_collection,
+            .write_gate = &server.client_writes_closed,
         },
-        .diagnostics_collection = .{ .io = io, .allocator = allocator },
+        .diagnostics_collection = .{
+            .io = io,
+            .allocator = allocator,
+            .write_gate = &server.client_writes_closed,
+        },
     };
     server.document_store.settings = createResolvedSettings(server.settings_manager);
 
@@ -249,35 +275,39 @@ pub fn loop(server: *Server) LoopError!void {
             ) catch return error.ParseError;
         };
 
-        if (isBlockingMessage(message)) {
-            const wait_start = std.Io.Timestamp.now(server.io, .awake);
-            if (message == .notification and
-                message.notification.params == .@"textDocument/didChange")
-            {
-                if (server.document_store.getHandle(message.notification.params.@"textDocument/didChange".textDocument.uri)) |handle| {
-                    handle.setChangePending(true);
+        switch (dispatchOf(message)) {
+            .concurrent => server.wait_group.async(server.io, processMessageReportError, .{ server, arena_allocator.state, message }),
+            .serialized, .ordered => |dispatch| {
+                const start = std.Io.Timestamp.now(server.io, .awake);
+                if (dispatch == .serialized) {
+                    if (message == .notification and
+                        message.notification.params == .@"textDocument/didChange")
+                    {
+                        if (server.document_store.getHandle(message.notification.params.@"textDocument/didChange".textDocument.uri)) |handle| {
+                            handle.setChangePending(true);
+                        }
+                    }
+                    try server.document_store.maker_run_group.await(server.io);
+                    try server.wait_group.await(server.io);
+                    server.wait_group = .init;
                 }
-            }
-            try server.document_store.maker_run_group.await(server.io);
-            try server.wait_group.await(server.io);
-            server.wait_group = .init;
-            const wait_end = std.Io.Timestamp.now(server.io, .awake);
+                const drained_at = std.Io.Timestamp.now(server.io, .awake);
 
-            try server.processMessageReportError(arena_allocator.state, message);
+                try server.processMessageReportError(arena_allocator.state, message);
 
-            const handled_ns = std.Io.Timestamp.now(server.io, .awake).nanoseconds - wait_start.nanoseconds;
-            const waited_ns = wait_end.nanoseconds - wait_start.nanoseconds;
-            // Debug-only, so an editor session can be profiled after the fact
-            // without changing behavior. 1ms threshold keeps it quiet.
-            if (handled_ns > std.time.ns_per_ms) {
-                log.debug("blocking {f}: waited {d}us for in-flight work, handled in {d}us", .{
-                    fmtMessage(message),
-                    @divTrunc(waited_ns, std.time.ns_per_us),
-                    @divTrunc(handled_ns - waited_ns, std.time.ns_per_us),
-                });
-            }
-        } else {
-            server.wait_group.async(server.io, processMessageReportError, .{ server, arena_allocator.state, message });
+                const handled_ns = std.Io.Timestamp.now(server.io, .awake).nanoseconds - start.nanoseconds;
+                const waited_ns = drained_at.nanoseconds - start.nanoseconds;
+                // Debug-only, so an editor session can be profiled after the fact
+                // without changing behavior. 1ms threshold keeps it quiet.
+                if (handled_ns > std.time.ns_per_ms) {
+                    log.debug("{t} {f}: waited {d}us for in-flight work, handled in {d}us", .{
+                        dispatch,
+                        fmtMessage(message),
+                        @divTrunc(waited_ns, std.time.ns_per_us),
+                        @divTrunc(handled_ns - waited_ns, std.time.ns_per_us),
+                    });
+                }
+            },
         }
     }
 }
@@ -415,7 +445,7 @@ fn validateMessage(server: *const Server, message: Message) Error!void {
     }
 }
 
-// If a response needs to be handled in a blocking manner see the condition in isBlockingMessage
+// If a response needs to be handled in a serialized manner see the condition in dispatchOf
 fn handleResponse(server: *Server, response: lsp.JsonRPCMessage.Response) Error!void {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();

@@ -22,7 +22,7 @@ pub fn sendToClientResponse(server: *Server, id: lsp.JsonRPCMessage.ID, result: 
         .id = id,
         .result_or_error = .{ .result = result },
     };
-    return try sendToClientInternal(server.io, server.allocator, server.transport, response);
+    return try sendToClientInternal(server, .response, response);
 }
 
 pub fn sendToClientRequest(server: *Server, id: lsp.JsonRPCMessage.ID, method: []const u8, params: anytype) error{ Canceled, OutOfMemory }![]u8 {
@@ -38,7 +38,7 @@ pub fn sendToClientRequest(server: *Server, id: lsp.JsonRPCMessage.ID, method: [
         .method = method,
         .params = params,
     };
-    return try sendToClientInternal(server.io, server.allocator, server.transport, request);
+    return try sendToClientInternal(server, .request, request);
 }
 
 pub fn sendToClientNotification(server: *Server, method: []const u8, params: anytype) error{ Canceled, OutOfMemory }![]u8 {
@@ -53,7 +53,7 @@ pub fn sendToClientNotification(server: *Server, method: []const u8, params: any
         .method = method,
         .params = params,
     };
-    return try sendToClientInternal(server.io, server.allocator, server.transport, notification);
+    return try sendToClientInternal(server, .notification, notification);
 }
 
 pub fn sendToClientResponseError(server: *Server, id: lsp.JsonRPCMessage.ID, err: lsp.JsonRPCMessage.Response.Error) error{ Canceled, OutOfMemory }![]u8 {
@@ -64,16 +64,31 @@ pub fn sendToClientResponseError(server: *Server, id: lsp.JsonRPCMessage.ID, err
         .response = .{ .id = id, .result_or_error = .{ .@"error" = err } },
     };
 
-    return try sendToClientInternal(server.io, server.allocator, server.transport, response);
+    return try sendToClientInternal(server, .response, response);
 }
 
-fn sendToClientInternal(io: std.Io, allocator: std.mem.Allocator, transport: ?*lsp.Transport, message: anytype) error{ Canceled, OutOfMemory }![]u8 {
+/// What kind of frame is being written. Only a `response` is still sent after
+/// `shutdown`: the client is owed the answer to its own `shutdown` request, and
+/// a request that arrives too late must be answered with `InvalidRequest`
+/// (LSP §shutdown). Notifications and server→client requests are announcements
+/// about a document set that is being torn down.
+const MessageKind = enum { response, request, notification };
+
+fn sendToClientInternal(server: *Server, kind: MessageKind, message: anytype) error{ Canceled, OutOfMemory }![]u8 {
+    const allocator = server.allocator;
     const message_stringified = try std.json.Stringify.valueAlloc(allocator, message, .{
         .emit_null_optional_fields = false,
     });
     errdefer allocator.free(message_stringified);
 
-    if (transport) |t| {
+    if (server.clientWritesClosed() and kind != .response) {
+        // Logged rather than silently discarded: dropping teardown output must
+        // stay diagnosable without changing the protocol behavior.
+        log.debug("dropping client-bound {t} after shutdown: {s}", .{ kind, message_stringified });
+        return message_stringified;
+    }
+
+    if (server.transport) |t| {
         const tracy_zone = tracy.traceNamed(@src(), "Transport.writeJsonMessage");
         defer tracy_zone.end();
 
@@ -81,7 +96,7 @@ fn sendToClientInternal(io: std.Io, allocator: std.mem.Allocator, transport: ?*l
         // cancellation in the middle of a write would truncate the JSON-RPC
         // frame and desync the stream, so the write must not be a cancel point
         // (`lsp.Transport` recommends the uncancelable variant for this).
-        t.writeJsonMessageUncancelable(io, message_stringified) catch |err| {
+        t.writeJsonMessageUncancelable(server.io, message_stringified) catch |err| {
             log.err("failed to write message: {}", .{err});
         };
     }

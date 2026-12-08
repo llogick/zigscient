@@ -22,6 +22,11 @@ tag_set: std.AutoArrayHashMapUnmanaged(Tag, struct {
 }) = .empty,
 outdated_files: std.StringArrayHashMapUnmanaged(void) = .empty,
 transport: ?*lsp.Transport = null,
+/// Non-null when the collection belongs to a server: set once the server has
+/// handled `shutdown`, after which diagnostics describe a document set that is
+/// being torn down and must not be published (see `Server.clientWritesClosed`).
+/// Null in standalone uses (tests).
+write_gate: ?*const std.atomic.Value(bool) = null,
 offset_encoding: offsets.Encoding = .@"utf-16",
 
 const DiagnosticsCollection = @This();
@@ -435,6 +440,9 @@ pub fn pathToUri(allocator: std.mem.Allocator, base_path: ?[]const u8, src_path:
 
 pub fn publishDiagnostics(collection: *DiagnosticsCollection) (std.mem.Allocator.Error || std.Io.File.Writer.Error)!void {
     const transport = collection.transport orelse return;
+    if (collection.write_gate) |gate| {
+        if (gate.load(.acquire)) return;
+    }
     const io = collection.io;
 
     var arena_allocator: std.heap.ArenaAllocator = .init(collection.allocator);

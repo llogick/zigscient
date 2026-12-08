@@ -795,9 +795,7 @@ fn sendRootIdNotification(ds: *DocumentStore, config: *BldDoc.Configuration, zig
     ) catch return;
     defer ds.allocator.free(message);
 
-    DocumentStore.sendMessageToClient(
-        ds.io,
-        ds.allocator,
+    ds.sendMessageToClient(
         ds.transport.?,
         lsp.TypedJsonRPCNotification(lsp.types.window.ShowMessageParams){
             .method = "window/showMessage",

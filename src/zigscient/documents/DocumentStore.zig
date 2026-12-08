@@ -50,6 +50,11 @@ retired_handles: std.ArrayList(*Handle) = .empty,
 build_files: if (supports_build_system) std.StringArrayHashMapUnmanaged(*BldDoc) else void = if (supports_build_system) .empty else {},
 diagnostics_collection: *DiagnosticsCollection,
 transport: ?*lsp.Transport = null,
+/// Non-null when the store belongs to a server: the server sets the pointee once
+/// it has handled `shutdown`, after which nothing may be announced to the client
+/// any more (see `Server.clientWritesClosed`). Null in standalone uses (tests),
+/// which never close their writes.
+write_gate: ?*const std.atomic.Value(bool) = null,
 lsp_capabilities: struct {
     supports_work_done_progress: bool = false,
     supports_semantic_tokens_refresh: bool = false,
@@ -359,20 +364,28 @@ pub fn invalidateBuildFile(self: *DocumentStore, build_file_uri: Uri) void {
     self.wait_group.async(self.io, invalidateBuildFileWorker, .{ self, build_file });
 }
 
-pub fn sendMessageToClient(
-    io: std.Io,
-    allocator: std.mem.Allocator,
-    transport: *lsp.Transport,
-    message: anytype,
-) !void {
+/// Sends a notification or server→client request to the client, unless the
+/// owning server has already handled `shutdown` (`write_gate`).
+///
+/// All store-originated client traffic goes through here, which is what keeps the
+/// gate in one place: progress notifications, refresh requests, and the messages
+/// tasks emit while the server is tearing down.
+pub fn sendMessageToClient(self: *DocumentStore, transport: *lsp.Transport, message: anytype) !void {
+    if (self.clientWritesClosed()) return;
+
     const json_message = try std.json.Stringify.valueAlloc(
-        allocator,
+        self.allocator,
         message,
         .{ .emit_null_optional_fields = false },
     );
-    defer allocator.free(json_message);
+    defer self.allocator.free(json_message);
 
-    try transport.writeJsonMessageUncancelable(io, json_message);
+    try transport.writeJsonMessageUncancelable(self.io, json_message);
+}
+
+fn clientWritesClosed(self: *const DocumentStore) bool {
+    const gate = self.write_gate orelse return false;
+    return gate.load(.acquire);
 }
 
 pub fn notifyProgressStart(
@@ -395,7 +408,7 @@ pub fn notifyProgressStart(
     const token_string = std.fmt.allocPrint(self.allocator, "{s}-{d}", .{ pn.id, token_id }) catch return null;
     const token: lsp.types.ProgressToken = .{ .string = token_string };
 
-    sendMessageToClient(self.io, self.allocator, transport, .{
+    self.sendMessageToClient(transport, .{
         .jsonrpc = "2.0",
         .id = token_string,
         .method = "window/workDoneProgress/create",
@@ -410,7 +423,7 @@ pub fn notifyProgressStart(
         },
     };
 
-    sendMessageToClient(self.io, self.allocator, transport, .{
+    self.sendMessageToClient(transport, .{
         .jsonrpc = "2.0",
         .method = "$/progress",
         .params = .{
@@ -448,7 +461,7 @@ pub fn notifyProgressEnd(
     };
 
     defer self.allocator.free(token.string);
-    sendMessageToClient(self.io, self.allocator, transport, .{
+    self.sendMessageToClient(transport, .{
         .jsonrpc = "2.0",
         .method = "$/progress",
         .params = .{
@@ -552,9 +565,7 @@ fn invalidateBuildFileWorker(self: *DocumentStore, build_file: *BldDoc) std.Io.C
 
     if (self.transport) |transport| {
         if (self.lsp_capabilities.supports_semantic_tokens_refresh) {
-            sendMessageToClient(
-                self.io,
-                self.allocator,
+            self.sendMessageToClient(
                 transport,
                 lsp.TypedJsonRPCRequest(?void){
                     .id = .{ .string = request_ids.semantic_tokens_refresh },
@@ -567,9 +578,7 @@ fn invalidateBuildFileWorker(self: *DocumentStore, build_file: *BldDoc) std.Io.C
             };
         }
         if (self.lsp_capabilities.supports_inlay_hints_refresh) {
-            sendMessageToClient(
-                self.io,
-                self.allocator,
+            self.sendMessageToClient(
                 transport,
                 lsp.TypedJsonRPCRequest(?void){
                     .id = .{ .string = request_ids.inlay_hints_refresh },
