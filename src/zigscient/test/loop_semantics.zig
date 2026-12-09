@@ -26,6 +26,12 @@ const exit_json =
 const did_change_watched_files_json =
     \\{"jsonrpc":"2.0","method":"workspace/didChangeWatchedFiles","params":{"changes":[]}}
 ;
+/// The message parked by the read-ahead in "a message read ahead waits for the
+/// serialized drain"; its handle is the observable side effect.
+const drain_open_uri = "file:///nonexistent/drain-read-ahead.zig";
+const drain_open_json =
+    \\{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///nonexistent/drain-read-ahead.zig","languageId":"zig","version":1,"text":"pub fn main() void {}\n"}}}
+;
 
 test "loop - initialize, didOpen, shutdown, exit" {
     const harness = try LoopHarness.init();
@@ -59,25 +65,27 @@ test "loop - initialize, didOpen, shutdown, exit" {
     );
 }
 
-/// Starts a task as soon as the message that must wait for it is read, and
-/// records whether that task had already run when the *next* message was read.
-const DrainProbe = struct {
+/// Starts a task when `initialize` (serialized, and dispatched while the status
+/// is still `.uninitialized`, so no read-ahead starts) is read, and records
+/// whether that task had run by the time the loop read the *next* message. The
+/// loop must drain in-flight work before handling `initialize`.
+const SerializedDrainProbe = struct {
     harness: *LoopHarness,
     task_ran: std.atomic.Value(bool) = .init(false),
     task_ran_when_next_message_read: std.atomic.Value(bool) = .init(false),
 
     fn onRead(ctx: *anyopaque, json: []const u8) void {
-        const self: *DrainProbe = @ptrCast(@alignCast(ctx));
-        if (std.mem.indexOf(u8, json, "\"workspace/didChangeWatchedFiles\"") != null) {
-            self.harness.server.wait_group.async(self.harness.io, DrainProbe.work, .{self});
-        } else if (std.mem.indexOf(u8, json, "\"shutdown\"") != null) {
+        const self: *SerializedDrainProbe = @ptrCast(@alignCast(ctx));
+        if (std.mem.indexOf(u8, json, "\"initialize\"") != null) {
+            self.harness.server.wait_group.async(self.harness.io, SerializedDrainProbe.work, .{self});
+        } else if (std.mem.indexOf(u8, json, "\"initialized\"") != null) {
             // Reading the next message means the loop finished the previous one,
             // drain included.
             self.task_ran_when_next_message_read.store(self.task_ran.load(.acquire), .release);
         }
     }
 
-    fn work(self: *DrainProbe) std.Io.Cancelable!void {
+    fn work(self: *SerializedDrainProbe) std.Io.Cancelable!void {
         self.harness.io.sleep(.fromMilliseconds(10), .awake) catch return error.Canceled;
         self.task_ran.store(true, .release);
     }
@@ -87,13 +95,12 @@ test "loop - serialized messages drain in-flight work first" {
     const harness = try LoopHarness.init();
     defer harness.deinit();
 
-    var probe: DrainProbe = .{ .harness = harness };
-    harness.transport.on_read = &DrainProbe.onRead;
+    var probe: SerializedDrainProbe = .{ .harness = harness };
+    harness.transport.on_read = &SerializedDrainProbe.onRead;
     harness.transport.on_read_ctx = &probe;
 
     try harness.enqueue(initialize_json);
     try harness.enqueue(initialized_json);
-    try harness.enqueue(did_change_watched_files_json);
     try harness.enqueue(shutdown_json);
     try harness.enqueue(exit_json);
 
@@ -101,9 +108,59 @@ test "loop - serialized messages drain in-flight work first" {
 
     try std.testing.expectEqual(ls_kit.Server.Status.exiting_success, harness.server.status);
     try std.testing.expect(probe.task_ran.load(.acquire));
-    // Without the `wait_group` drain this is false: the task would still be
-    // sleeping when the loop moved on.
+    // Without the `wait_group` drain this is false: the loop would read
+    // `initialized` while the task was still sleeping.
     try std.testing.expect(probe.task_ran_when_next_message_read.load(.acquire));
+}
+
+/// Starts a task when a serialized message that will drain is read, and records
+/// whether the message *read ahead* during that drain had already been processed
+/// when the task ran. The draining message is a no-op; the parked message is a
+/// `didOpen` whose document handle is observable.
+const ReadAheadProbe = struct {
+    harness: *LoopHarness,
+    uri: []const u8,
+    parked_message_processed_early: std.atomic.Value(bool) = .init(false),
+
+    fn onRead(ctx: *anyopaque, json: []const u8) void {
+        const self: *ReadAheadProbe = @ptrCast(@alignCast(ctx));
+        if (std.mem.indexOf(u8, json, "\"workspace/didChangeWatchedFiles\"") == null) return;
+        self.harness.server.wait_group.async(self.harness.io, ReadAheadProbe.work, .{self});
+    }
+
+    fn work(self: *ReadAheadProbe) std.Io.Cancelable!void {
+        self.harness.io.sleep(.fromMilliseconds(50), .awake) catch return error.Canceled;
+        self.parked_message_processed_early.store(
+            self.harness.server.document_store.getHandle(self.uri) != null,
+            .release,
+        );
+    }
+};
+
+test "loop - a message read ahead waits for the serialized drain" {
+    const harness = try LoopHarness.init();
+    defer harness.deinit();
+
+    var probe: ReadAheadProbe = .{ .harness = harness, .uri = drain_open_uri };
+    harness.transport.on_read = &ReadAheadProbe.onRead;
+    harness.transport.on_read_ctx = &probe;
+
+    try harness.enqueue(initialize_json);
+    try harness.enqueue(initialized_json);
+    try harness.enqueue(did_change_watched_files_json);
+    try harness.enqueue(drain_open_json);
+    try harness.enqueue(shutdown_json);
+    try harness.enqueue(exit_json);
+
+    try harness.run();
+
+    try std.testing.expectEqual(ls_kit.Server.Status.exiting_success, harness.server.status);
+    // The loop read `didOpen` ahead during the drain, but must not act on it
+    // until the drain ends: without the `wait_group` drain the task would run
+    // after `didOpen` was applied and this would be true.
+    try std.testing.expect(!probe.parked_message_processed_early.load(.acquire));
+    // The parked message was processed afterwards, not dropped.
+    try std.testing.expect(harness.server.document_store.getHandle(drain_open_uri) != null);
 }
 
 /// A task that starts when `shutdown` is read and finishes well after the
@@ -182,6 +239,56 @@ test "loop - shutdown does not wait for in-flight work and drops late output" {
     try std.testing.expectEqual(@as(usize, 3), harness.outboundCount());
 }
 
+/// Starts a task when a serialized message that will drain is read. The task
+/// records itself through the raw transport (never gated) after 100 ms, so its
+/// position relative to a response written during that drain is observable.
+const PreemptProbe = struct {
+    harness: *LoopHarness,
+
+    fn onRead(ctx: *anyopaque, json: []const u8) void {
+        const self: *PreemptProbe = @ptrCast(@alignCast(ctx));
+        if (std.mem.indexOf(u8, json, "\"workspace/didChangeWatchedFiles\"") == null) return;
+        self.harness.server.wait_group.async(self.harness.io, PreemptProbe.work, .{self});
+    }
+
+    fn work(self: *PreemptProbe) std.Io.Cancelable!void {
+        self.harness.io.sleep(.fromMilliseconds(100), .awake) catch return error.Canceled;
+
+        const marker =
+            \\{"jsonrpc":"2.0","method":"$/drain-marker"}
+        ;
+        self.harness.transport.transport.writeJsonMessage(self.harness.io, marker) catch {};
+    }
+};
+
+test "loop - shutdown is answered while a serialized drain is in progress" {
+    const harness = try LoopHarness.init();
+    defer harness.deinit();
+
+    var probe: PreemptProbe = .{ .harness = harness };
+    harness.transport.on_read = &PreemptProbe.onRead;
+    harness.transport.on_read_ctx = &probe;
+
+    try harness.enqueue(initialize_json);
+    try harness.enqueue(initialized_json);
+    try harness.enqueue(did_change_watched_files_json);
+    try harness.enqueue(shutdown_json);
+    try harness.enqueue(exit_json);
+
+    try harness.run();
+
+    try std.testing.expectEqual(ls_kit.Server.Status.exiting_success, harness.server.status);
+
+    // The drain started when `didChangeWatchedFiles` was read. Without the
+    // read-ahead, `shutdown` is not even read until the 100 ms drain ends, so
+    // its response would follow the marker.
+    const shutdown_response = (try harness.responseIndex(2)) orelse
+        return error.MissingShutdownResponse;
+    const marker = (try harness.notificationIndex("$/drain-marker")) orelse
+        return error.MissingDrainMarker;
+    try std.testing.expect(shutdown_response < marker);
+}
+
 /// Starts a task when `shutdown` is read, so the task is in flight when a
 /// message *after* shutdown is read. The task records itself through the raw
 /// transport (never gated), making its position in the transcript observable.
@@ -253,23 +360,18 @@ const configuration_response_json =
     \\{"jsonrpc":"2.0","id":"i_haz_configuration","result":[{}]}
 ;
 
-/// Records how many `workspace/configuration` requests had been written when a
-/// given inbound message was read. Reading the response means the loop is about
-/// to handle it, and reading `shutdown` means it has finished with it.
+/// Records how many `workspace/configuration` requests had been written when the
+/// configuration *response* was read. Reading the response means the loop is
+/// about to handle it. (The read may happen on a scout task during a drain, but
+/// still before the response is handled, which is what matters here.)
 const ConfigurationProbe = struct {
     harness: *LoopHarness,
     requests_when_response_read: usize = 0,
-    requests_when_shutdown_read: usize = 0,
 
     fn onRead(ctx: *anyopaque, json: []const u8) void {
         const self: *ConfigurationProbe = @ptrCast(@alignCast(ctx));
-        const requests = self.harness.countByMethod("workspace/configuration") catch return;
-
-        if (std.mem.indexOf(u8, json, "\"i_haz_configuration\"") != null) {
-            self.requests_when_response_read = requests;
-        } else if (std.mem.indexOf(u8, json, "\"shutdown\"") != null) {
-            self.requests_when_shutdown_read = requests;
-        }
+        if (std.mem.indexOf(u8, json, "\"i_haz_configuration\"") == null) return;
+        self.requests_when_response_read = self.harness.countByMethod("workspace/configuration") catch return;
     }
 };
 
@@ -286,15 +388,19 @@ test "loop - configuration requests are coalesced" {
     try harness.enqueue(did_change_configuration_json);
     try harness.enqueue(did_change_configuration_json);
     try harness.enqueue(configuration_response_json);
-    try harness.enqueue(shutdown_json);
+    // `exit` without `shutdown` (the failure path) ends the loop without
+    // preempting the response: a `shutdown` here would be read ahead and answered
+    // during the response's drain, closing the write gate before the follow-up
+    // request is sent, which is correct but not what this test measures.
     try harness.enqueue(exit_json);
 
     try harness.run();
 
+    try std.testing.expectEqual(ls_kit.Server.Status.exiting_failure, harness.server.status);
     // The two changes arrived while the initial request was still unanswered, so
     // neither of them may have produced a request of its own.
     try std.testing.expectEqual(@as(usize, 1), probe.requests_when_response_read);
-    // ...and exactly one follow-up is sent, after the response is handled.
-    try std.testing.expectEqual(@as(usize, 2), probe.requests_when_shutdown_read);
+    // ...and exactly one follow-up is sent in response, so the total is two.
+    // One request per change would have made this three, and no follow-up one.
     try std.testing.expectEqual(@as(usize, 2), try harness.countByMethod("workspace/configuration"));
 }

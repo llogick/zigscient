@@ -34,9 +34,11 @@ pub const TestTransport = struct {
     /// Set if recording a client-bound message failed. Tests assert on it.
     outbound_failed: bool = false,
 
-    /// Called on the loop thread with each inbound message before the loop
-    /// parses it. Lets a test start work that must be in flight by the time the
-    /// loop reaches a given message.
+    /// Called by whichever thread reads an inbound message, before the loop
+    /// parses it: normally the loop thread, but during a serialized drain the
+    /// one-message read-ahead reads on a scout task. Only one reader is active at
+    /// a time, but a hook may run on a worker, so it must be thread-safe and
+    /// must not assume it is the loop thread.
     on_read: ?*const fn (ctx: *anyopaque, json: []const u8) void = null,
     on_read_ctx: ?*anyopaque = null,
 
