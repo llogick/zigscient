@@ -235,10 +235,22 @@ fn parseDigitsWithSignGenericCharacter(
         const c: u8 = std.math.cast(u8, current[0]) orelse break;
 
         const digit: u6 = @intCast(std.fmt.charToDigit(c, base) catch break);
-        defer current += 1;
 
-        value = try std.math.mul(T, value, base);
-        value = try add(T, value, digit);
+        _ = err: {
+            value = std.math.mul(T, value, base) catch |e| break :err e;
+            value = add(T, value, digit) catch |e| break :err e;
+        } catch |e| switch (e) {
+            error.Overflow => {
+                while (std.math.cast(u8, current[0])) |cur| {
+                    _ = std.fmt.charToDigit(cur, base) catch break;
+                    current += 1;
+                }
+
+                return e;
+            },
+        };
+
+        current += 1;
     }
 
     return value;
