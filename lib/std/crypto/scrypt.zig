@@ -71,7 +71,7 @@ fn salsaXor(tmp: *align(16) [16]u32, in: []align(16) const u32, out: []align(16)
     blockCopy(out, tmp, 1);
 }
 
-fn blockMix(tmp: *align(16) [16]u32, in: []align(16) const u32, out: []align(16) u32, r: u30) void {
+fn blockMix(tmp: *align(16) [16]u32, in: []align(16) const u32, out: []align(16) u32, r: usize) void {
     blockCopy(tmp, @alignCast(in[(2 * r - 1) * 16 ..]), 1);
     var i: usize = 0;
     while (i < 2 * r) : (i += 2) {
@@ -80,12 +80,12 @@ fn blockMix(tmp: *align(16) [16]u32, in: []align(16) const u32, out: []align(16)
     }
 }
 
-fn integerify(b: []align(16) const u32, r: u30) u64 {
+fn integerify(b: []align(16) const u32, r: usize) u64 {
     const j = (2 * r - 1) * 16;
     return @as(u64, b[j]) | (@as(u64, b[j + 1]) << 32);
 }
 
-fn smix(b: []align(16) u8, r: u30, n: usize, v: []align(16) u32, xy: []align(16) u32) void {
+fn smix(b: []align(16) u8, r: usize, n: usize, v: []align(16) u32, xy: []align(16) u32) void {
     const x: []align(16) u32 = @alignCast(xy[0 .. 32 * r]);
     const y: []align(16) u32 = @alignCast(xy[32 * r ..]);
 
@@ -194,15 +194,15 @@ pub fn kdf(
         params.r > max_int / 256 or
         n > max_int / 128 / @as(u64, params.r)) return KdfError.WeakParameters;
 
-    const xy = try allocator.alignedAlloc(u32, .@"16", 64 * params.r);
+    const xy = try allocator.alignedAlloc(u32, .@"16", 64 * @as(usize, params.r));
     defer allocator.free(xy);
     const v = try allocator.alignedAlloc(u32, .@"16", 32 * n * params.r);
     defer allocator.free(v);
-    var dk = try allocator.alignedAlloc(u8, .@"16", params.p * 128 * params.r);
+    var dk = try allocator.alignedAlloc(u8, .@"16", @as(usize, params.p) * 128 * params.r);
     defer allocator.free(dk);
 
     try pwhash.pbkdf2(dk, password, salt, 1, HmacSha256);
-    var i: u32 = 0;
+    var i: usize = 0;
     while (i < params.p) : (i += 1) {
         smix(@alignCast(dk[i * 128 * params.r ..]), params.r, n, v, xy);
     }
