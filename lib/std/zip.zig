@@ -172,6 +172,8 @@ fn isBadFilename(filename: []const u8) bool {
     while (it.next()) |part| {
         if (std.mem.eql(u8, part, ".."))
             return true;
+        if (builtin.os.tag == .windows and Io.Dir.path.getWin32PathType(u8, part) != .relative)
+            return true;
     }
 
     return false;
@@ -719,4 +721,8 @@ test "output buffers too small" {
         num_entries += 1;
     }
     try std.testing.expect(num_entries > 0);
+}
+
+test isBadFilename {
+    try testing.expectEqual(builtin.os.tag == .windows, isBadFilename("a/C:b"));
 }

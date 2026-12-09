@@ -819,11 +819,13 @@ fn createDirAndSymlink(io: Io, dir: Io.Dir, link_name: []const u8, file_name: []
     };
 }
 
+const path_separators = "/" ++ Io.Dir.path.sep_str;
+
 fn sanitizePath(buffer: []u8, path: []const u8, strip_components: u32) error{Invalid}!usize {
-    if (path.len == 0 or path[0] == '/') return error.Invalid;
+    if (path.len == 0 or mem.findScalar(u8, path_separators, path[0]) != null) return error.Invalid;
     var i: usize = 0;
     var c = strip_components;
-    var it = mem.tokenizeScalar(u8, path, '/');
+    var it = mem.tokenizeAny(u8, path, path_separators);
     while (it.next()) |component| {
         if (mem.eql(u8, component, ".")) continue;
         if (mem.eql(u8, component, "..")) {
@@ -847,11 +849,15 @@ fn sanitizePath(buffer: []u8, path: []const u8, strip_components: u32) error{Inv
         i += component.len;
     }
     if (c > 0) return error.Invalid;
+    if (builtin.os.tag == .windows and Io.Dir.path.getWin32PathType(u8, buffer[0..i]) != .relative)
+        return error.Invalid;
     return i;
 }
 
 fn validateLinkName(file_name: []const u8, link_name: []const u8) error{TarLinkTargetOutsideStrippedPrefix}!void {
     if (mem.startsWith(u8, link_name, "/")) return error.TarLinkTargetOutsideStrippedPrefix;
+    if (builtin.os.tag == .windows and Io.Dir.path.getWin32PathType(u8, link_name) != .relative)
+        return error.TarLinkTargetOutsideStrippedPrefix;
 
     // Count the number of components of file_name which is where the link starts from.
     var n: usize = 0;
@@ -861,7 +867,7 @@ fn validateLinkName(file_name: []const u8, link_name: []const u8) error{TarLinkT
         assert(n != 0); // Caught by file path sanitization.
     }
 
-    var it = mem.tokenizeScalar(u8, link_name, '/');
+    var it = mem.tokenizeAny(u8, link_name, path_separators);
     while (it.next()) |component| {
         if (mem.eql(u8, component, ".")) {
             continue;
@@ -898,6 +904,13 @@ test sanitizePath {
     try testSanitizePathError(error.Invalid, "..", 0);
     try testSanitizePathError(error.Invalid, "a/b/../../..", 0);
     try testSanitizePathError(error.Invalid, "a/b/../..", 1);
+    if (builtin.os.tag == .windows) {
+        try testSanitizePath("a/b/c", "a\\b\\c", 0);
+        try testSanitizePath("a", "C:/a", 1);
+        try testSanitizePathError(error.Invalid, "\\a", 0);
+        try testSanitizePathError(error.Invalid, "a\\..\\..", 0);
+        try testSanitizePathError(error.Invalid, "a/C:/b", 1);
+    }
 }
 
 test validateLinkName {
@@ -908,6 +921,10 @@ test validateLinkName {
     try testing.expectError(error.TarLinkTargetOutsideStrippedPrefix, validateLinkName("a", "/"));
     try testing.expectError(error.TarLinkTargetOutsideStrippedPrefix, validateLinkName("a", "//a"));
     try testing.expectError(error.TarLinkTargetOutsideStrippedPrefix, validateLinkName("a/b/", "../../a/b"));
+    if (builtin.os.tag == .windows) {
+        try testing.expectError(error.TarLinkTargetOutsideStrippedPrefix, validateLinkName("a", "..\\b"));
+        try testing.expectError(error.TarLinkTargetOutsideStrippedPrefix, validateLinkName("a", "C:b"));
+    }
 }
 
 test PaxIterator {
