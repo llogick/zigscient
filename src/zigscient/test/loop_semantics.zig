@@ -182,6 +182,64 @@ test "loop - shutdown does not wait for in-flight work and drops late output" {
     try std.testing.expectEqual(@as(usize, 3), harness.outboundCount());
 }
 
+/// Starts a task when `shutdown` is read, so the task is in flight when a
+/// message *after* shutdown is read. The task records itself through the raw
+/// transport (never gated), making its position in the transcript observable.
+const RejectProbe = struct {
+    harness: *LoopHarness,
+
+    fn onRead(ctx: *anyopaque, json: []const u8) void {
+        const self: *RejectProbe = @ptrCast(@alignCast(ctx));
+        if (std.mem.indexOf(u8, json, "\"shutdown\"") == null) return;
+        self.harness.server.wait_group.async(self.harness.io, RejectProbe.work, .{self});
+    }
+
+    fn work(self: *RejectProbe) std.Io.Cancelable!void {
+        self.harness.io.sleep(.fromMilliseconds(100), .awake) catch return error.Canceled;
+
+        const marker =
+            \\{"jsonrpc":"2.0","method":"$/drain-marker"}
+        ;
+        self.harness.transport.transport.writeJsonMessage(self.harness.io, marker) catch {};
+    }
+};
+
+test "loop - a message read after shutdown is rejected without draining" {
+    const harness = try LoopHarness.init();
+    defer harness.deinit();
+
+    var probe: RejectProbe = .{ .harness = harness };
+    harness.transport.on_read = &RejectProbe.onRead;
+    harness.transport.on_read_ctx = &probe;
+
+    try harness.enqueue(initialize_json);
+    try harness.enqueue(initialized_json);
+    try harness.enqueue(shutdown_json);
+    // A second `initialize` is a serialized request that `validateMessage`
+    // rejects once the status is `.shutdown`. With validation at receipt the
+    // error response is written immediately; with validation in the serialized
+    // handler the loop would first drain the 100ms task and the marker would
+    // come first.
+    try harness.enqueue(
+        \\{"jsonrpc":"2.0","id":3,"method":"initialize","params":{"capabilities":{}}}
+    );
+    try harness.enqueue(exit_json);
+
+    try harness.run();
+
+    try std.testing.expectEqual(ls_kit.Server.Status.exiting_success, harness.server.status);
+
+    const rejected = (try harness.responseIndex(3)) orelse
+        return error.MissingRejectedResponse;
+    const marker = (try harness.notificationIndex("$/drain-marker")) orelse
+        return error.MissingDrainMarker;
+    try std.testing.expect(rejected < marker);
+
+    const rejected_message = harness.outbound(rejected);
+    try std.testing.expect(std.mem.indexOf(u8, rejected_message, "\"error\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, rejected_message, "-32600") != null);
+}
+
 const configuration_capabilities_json =
     \\{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{"workspace":{"configuration":true,"didChangeConfiguration":{"dynamicRegistration":true}}}}}
 ;

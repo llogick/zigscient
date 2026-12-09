@@ -286,39 +286,52 @@ pub fn loop(server: *Server) LoopError!void {
             ) catch return error.ParseError;
         };
 
-        switch (dispatchOf(message)) {
-            .concurrent => server.wait_group.async(server.io, processMessageReportError, .{ server, arena_allocator.state, message }),
-            .serialized, .ordered => |dispatch| {
-                const start = std.Io.Timestamp.now(server.io, .awake);
-                if (dispatch == .serialized) {
-                    if (message == .notification and
-                        message.notification.params == .@"textDocument/didChange")
-                    {
-                        if (server.document_store.getHandle(message.notification.params.@"textDocument/didChange".textDocument.uri)) |handle| {
-                            handle.setChangePending(true);
+        // Validate on the loop thread when the message is read, not in the worker
+        // that eventually gets to it. The decision must follow receive order: a
+        // request read before `shutdown` runs normally even if a worker reaches
+        // it afterwards, and a message read after `shutdown` is rejected here,
+        // before the drain below, instead of pointlessly waiting for in-flight
+        // work and then reporting `InvalidRequest`.
+        if (server.validateMessage(message)) |_| {
+            switch (dispatchOf(message)) {
+                .concurrent => server.wait_group.async(server.io, processMessageReportError, .{ server, arena_allocator.state, message }),
+                .serialized, .ordered => |dispatch| {
+                    const start = std.Io.Timestamp.now(server.io, .awake);
+                    if (dispatch == .serialized) {
+                        if (message == .notification and
+                            message.notification.params == .@"textDocument/didChange")
+                        {
+                            if (server.document_store.getHandle(message.notification.params.@"textDocument/didChange".textDocument.uri)) |handle| {
+                                handle.setChangePending(true);
+                            }
                         }
+                        try server.document_store.maker_run_group.await(server.io);
+                        try server.wait_group.await(server.io);
+                        server.wait_group = .init;
                     }
-                    try server.document_store.maker_run_group.await(server.io);
-                    try server.wait_group.await(server.io);
-                    server.wait_group = .init;
-                }
-                const drained_at = std.Io.Timestamp.now(server.io, .awake);
+                    const drained_at = std.Io.Timestamp.now(server.io, .awake);
 
-                try server.processMessageReportError(arena_allocator.state, message);
+                    try server.processMessageReportError(arena_allocator.state, message);
 
-                const handled_ns = std.Io.Timestamp.now(server.io, .awake).nanoseconds - start.nanoseconds;
-                const waited_ns = drained_at.nanoseconds - start.nanoseconds;
-                // Debug-only, so an editor session can be profiled after the fact
-                // without changing behavior. 1ms threshold keeps it quiet.
-                if (handled_ns > std.time.ns_per_ms) {
-                    log.debug("{t} {f}: waited {d}us for in-flight work, handled in {d}us", .{
-                        dispatch,
-                        fmtMessage(message),
-                        @divTrunc(waited_ns, std.time.ns_per_us),
-                        @divTrunc(handled_ns - waited_ns, std.time.ns_per_us),
-                    });
-                }
-            },
+                    const handled_ns = std.Io.Timestamp.now(server.io, .awake).nanoseconds - start.nanoseconds;
+                    const waited_ns = drained_at.nanoseconds - start.nanoseconds;
+                    // Debug-only, so an editor session can be profiled after the fact
+                    // without changing behavior. 1ms threshold keeps it quiet.
+                    if (handled_ns > std.time.ns_per_ms) {
+                        log.debug("{t} {f}: waited {d}us for in-flight work, handled in {d}us", .{
+                            dispatch,
+                            fmtMessage(message),
+                            @divTrunc(waited_ns, std.time.ns_per_us),
+                            @divTrunc(handled_ns - waited_ns, std.time.ns_per_us),
+                        });
+                    }
+                },
+            }
+        } else |err| {
+            // Unlike the dispatch paths, nothing takes ownership of the parsed
+            // message's arena here.
+            try server.rejectMessage(message, err);
+            arena_allocator.deinit();
         }
     }
 }
@@ -350,7 +363,9 @@ fn processMessage(server: *Server, arena: std.mem.Allocator, message: Message) E
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
-    try server.validateMessage(message);
+    // `loop` validated this message on the loop thread when it was read. Do not
+    // re-validate here: for `.concurrent` messages this runs on a worker, and
+    // the status it would read may already belong to a later message.
 
     switch (message) {
         .request => |request| switch (request.params) {
@@ -377,43 +392,74 @@ fn processMessageReportError(server: *Server, arena_state: std.heap.ArenaAllocat
         server.allocator.free(json_message orelse return);
     } else |err| {
         if (err == error.Canceled) return error.Canceled;
+        try server.reportMessageError(message, err);
+    }
+}
+
+/// Report a handler failure. Runs on whichever thread handled the message, so it
+/// must not read loop-thread state (`status`): the loop may be moving it on.
+fn reportMessageError(server: *Server, message: Message, err: Error) std.Io.Cancelable!void {
+    log.err("failed to process {f}: {}", .{ fmtMessage(message), err });
+    if (@errorReturnTrace()) |trace| {
+        std.debug.dumpErrorReturnTrace(trace);
+    }
+    return server.sendErrorMessage(message, err);
+}
+
+/// Report a message `validateMessage` rejected. Always runs on the loop thread,
+/// so `status == .shutdown` can be treated as the expected case: a client may
+/// race the server's shutdown, and a notification has no response to carry the
+/// error. A request still gets the protocol-mandated `InvalidRequest`.
+fn rejectMessage(server: *Server, message: Message, err: Error) std.Io.Cancelable!void {
+    if (server.status == .shutdown) {
+        log.debug("rejecting {f} after shutdown: {}", .{ fmtMessage(message), err });
+    } else {
         log.err("failed to process {f}: {}", .{ fmtMessage(message), err });
         if (@errorReturnTrace()) |trace| {
             std.debug.dumpErrorReturnTrace(trace);
         }
+    }
+    return server.sendErrorMessage(message, err);
+}
 
-        switch (message) {
-            .request => |request| {
-                const json_message = jsonrpc.sendToClientResponseError(server, request.id, .{
-                    .code = @fromBackingInt(@intCast(switch (err) {
-                        error.Canceled => unreachable, // checked above
-                        error.OutOfMemory => @backingInt(types.ErrorCodes.InternalError),
-                        error.ParseError => @backingInt(types.ErrorCodes.ParseError),
-                        error.InvalidRequest => @backingInt(types.ErrorCodes.InvalidRequest),
-                        error.MethodNotFound => @backingInt(types.ErrorCodes.MethodNotFound),
-                        error.InvalidParams => @backingInt(types.ErrorCodes.InvalidParams),
-                        error.InternalError => @backingInt(types.ErrorCodes.InternalError),
-                        error.ServerNotInitialized => @backingInt(types.ErrorCodes.ServerNotInitialized),
-                        error.RequestFailed => @backingInt(types.LSPErrorCodes.RequestFailed),
-                        error.ServerCancelled => @backingInt(types.LSPErrorCodes.ServerCancelled),
-                        error.ContentModified => @backingInt(types.LSPErrorCodes.ContentModified),
-                        error.RequestCancelled => @backingInt(types.LSPErrorCodes.RequestCancelled),
-                    })),
-                    .message = @errorName(err),
-                }) catch |send_err| switch (send_err) {
-                    error.Canceled => return error.Canceled,
-                    else => return,
-                };
-                server.allocator.free(json_message);
-            },
-            .notification, .response => return,
-        }
+fn sendErrorMessage(server: *Server, message: Message, err: Error) std.Io.Cancelable!void {
+    switch (message) {
+        .request => |request| {
+            const json_message = jsonrpc.sendToClientResponseError(server, request.id, .{
+                .code = @fromBackingInt(@intCast(switch (err) {
+                    error.Canceled => unreachable, // checked by the caller
+                    error.OutOfMemory => @backingInt(types.ErrorCodes.InternalError),
+                    error.ParseError => @backingInt(types.ErrorCodes.ParseError),
+                    error.InvalidRequest => @backingInt(types.ErrorCodes.InvalidRequest),
+                    error.MethodNotFound => @backingInt(types.ErrorCodes.MethodNotFound),
+                    error.InvalidParams => @backingInt(types.ErrorCodes.InvalidParams),
+                    error.InternalError => @backingInt(types.ErrorCodes.InternalError),
+                    error.ServerNotInitialized => @backingInt(types.ErrorCodes.ServerNotInitialized),
+                    error.RequestFailed => @backingInt(types.LSPErrorCodes.RequestFailed),
+                    error.ServerCancelled => @backingInt(types.LSPErrorCodes.ServerCancelled),
+                    error.ContentModified => @backingInt(types.LSPErrorCodes.ContentModified),
+                    error.RequestCancelled => @backingInt(types.LSPErrorCodes.RequestCancelled),
+                })),
+                .message = @errorName(err),
+            }) catch |send_err| switch (send_err) {
+                error.Canceled => return error.Canceled,
+                else => return,
+            };
+            server.allocator.free(json_message);
+        },
+        .notification, .response => return,
     }
 }
 
 fn validateMessage(server: *const Server, message: Message) Error!void {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
+
+    // Validation is a decision about receive order and must happen on the loop
+    // thread when `loop` reads the message. Running it on a worker would let a
+    // later lifecycle message change `status` first, misclassifying a request
+    // that the client sent before `shutdown`.
+    server.assertLoopThread();
 
     const method = switch (message) {
         .request => |request| switch (request.params) {
