@@ -79,7 +79,7 @@ test "loop - initialize, didOpen, shutdown, exit" {
 }
 
 /// Starts a task when `initialize` (serialized, and dispatched while the status
-/// is still `.uninitialized`, so no read-ahead starts) is read, and records
+/// is still `.uninitialized`, so no reader lane exists yet) is read, and records
 /// whether that task had run by the time the loop read the *next* message. The
 /// loop must drain in-flight work before handling `initialize`.
 const SerializedDrainProbe = struct {
@@ -295,7 +295,7 @@ test "loop - shutdown is answered while a serialized drain is in progress" {
     try std.testing.expectEqual(ls_kit.Server.Status.exiting_success, harness.server.status);
 
     // The drain started when `didChangeWatchedFiles` was read. Without the
-    // read-ahead, `shutdown` is not even read until the 100 ms drain ends, so
+    // reader lane, `shutdown` is not even read until the 100 ms drain ends, so
     // its response would follow the marker.
     const shutdown_response = (try harness.responseIndex(2)) orelse
         return error.MissingShutdownResponse;
@@ -315,8 +315,9 @@ test "loop - shutdown is answered behind a request burst during a drain" {
     try harness.enqueue(initialize_json);
     try harness.enqueue(initialized_json);
     try harness.enqueue(did_change_watched_files_json);
-    // The real client's follow-up burst. The one-message scout reads the first
-    // request and parks it, so `shutdown` stays unread until the drain ends.
+    // The real client's follow-up burst, all read into the lane's FIFO while
+    // the drain runs; `shutdown` is behind them and must still be answered
+    // during the drain.
     try harness.enqueue(burst_request_1_json);
     try harness.enqueue(burst_request_2_json);
     try harness.enqueue(burst_request_3_json);
@@ -345,8 +346,8 @@ test "loop - shutdown is answered behind a backlog of serialized messages" {
     try harness.enqueue(initialize_json);
     try harness.enqueue(initialized_json);
     // Rapid typing: several serialized messages, each of which would drain on
-    // its own. A per-drain scout can only see one message ahead, so `shutdown`
-    // would be behind every one of these drains.
+    // its own. A one-message-per-drain read-ahead would leave `shutdown` behind
+    // every one of these drains; the lane reads it into the queue at receipt.
     try harness.enqueue(did_change_watched_files_json);
     try harness.enqueue(did_change_watched_files_json);
     try harness.enqueue(did_change_watched_files_json);
@@ -437,8 +438,8 @@ const configuration_response_json =
 
 /// Records how many `workspace/configuration` requests had been written when the
 /// configuration *response* was read. Reading the response means the loop is
-/// about to handle it. (The read may happen on a scout task during a drain, but
-/// still before the response is handled, which is what matters here.)
+/// about to handle it. (The read may happen on the reader lane, but still before
+/// the response is handled, which is what matters here.)
 const ConfigurationProbe = struct {
     harness: *LoopHarness,
     requests_when_response_read: usize = 0,

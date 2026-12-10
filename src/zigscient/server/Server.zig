@@ -68,10 +68,10 @@ config_request_in_flight: bool = false,
 /// A change arrived while a request was in flight, so exactly one more request
 /// is needed once the current one is answered. Loop-thread only.
 config_request_pending: bool = false,
-/// Set by the read-ahead scout after it has answered a `shutdown` request while
-/// the loop was draining a serialized message. The scout has already closed the
-/// write gate and written the response; moving `status` (and therefore the
-/// validation gate) is left to the loop thread. Monotonic.
+/// Set by the reader lane after it has answered a `shutdown` request and
+/// enqueued the in-order marker. The lane has already closed the write gate and
+/// written the response; moving `status` (and therefore the validation gate) is
+/// left to the loop thread. Monotonic.
 shutdown_observed: std.atomic.Value(bool) = .init(false),
 ip: InternPool = undefined,
 /// Stores messages that should be displayed with `window/showMessage` once the server has been initialized.
@@ -155,16 +155,6 @@ const Inbound = struct {
     message: Message,
     arena: std.heap.ArenaAllocator.State,
     json: []u8,
-};
-
-/// Result of the one-message read-ahead used while a serialized message drains.
-/// A non-shutdown message is carried in the completed `Future` until the loop
-/// asks for the next message, so it is never processed out of order.
-const ScoutResult = union(enum) {
-    message: Inbound,
-    /// The scout read a `shutdown` request, closed the write gate and wrote the
-    /// response. Only `status` is left for the loop thread.
-    shutdown: void,
 };
 
 /// One item in the P2.7 reader lane's FIFO. The `.shutdown` marker is enqueued
@@ -324,30 +314,17 @@ pub fn loop(server: *Server) LoopError!void {
     var reader: ?*Reader = null;
     defer if (reader) |r| stopReader(server, r);
 
-    // P2.6b fallback: while no reader lane exists (before `initialized`, or when
-    // `io.concurrent` is unavailable), a serialized drain may read one message
-    // ahead. The message stays in the completed future's result (one slot, not a
-    // queue) until this loop asks for it, so it cannot overtake the message being
-    // drained. Only a `shutdown` is acted on before then.
-    var prefetch: ?std.Io.Future(LoopError!ScoutResult) = null;
-    defer if (prefetch) |*future| {
-        if (future.cancel(server.io)) |result| {
-            switch (result) {
-                .message => |inbound| {
-                    inbound.arena.promote(server.allocator).deinit();
-                    server.allocator.free(inbound.json);
-                },
-                .shutdown => {},
-            }
-        } else |err| {
-            log.debug("read-ahead cancelled: {}", .{err});
-        }
-    };
+    // P2.6b's one-message scout was removed: it used the same `Io.concurrent`
+    // as the lane, so every condition that stopped the lane (OOM or thread-spawn
+    // failure; `concurrent_limit` is `.unlimited` and single-threaded builds are
+    // not supported) stopped it too, and during a drain there is more in-flight
+    // work, not less. If `startReader` fails the loop simply reads directly.
 
     while (server.keepRunning()) {
-        // Start the lane as soon as the server is initialized. Retry on later
-        // iterations if the Io implementation had no unit of concurrency yet.
-        if (reader == null and prefetch == null and server.status == .initialized) {
+        // Start the lane once the server is initialized. `startReader` only
+        // returns null on a transient failure (OOM or thread-spawn); retry on
+        // later iterations, meanwhile reading directly.
+        if (reader == null and server.status == .initialized) {
             reader = try startReader(server);
         }
         // The reader publishes `shutdown_observed` only after enqueueing the
@@ -360,11 +337,11 @@ pub fn loop(server: *Server) LoopError!void {
         }
 
         var inbound: Inbound = undefined;
-        switch (try nextEntry(server, &reader, &prefetch)) {
+        switch (try nextEntry(server, &reader)) {
             .shutdown => {
-                // Either the reader lane's in-order marker or the P2.6b scout's
-                // result. Both have already answered the request and closed the
-                // write gate; only the loop-thread status transition is left.
+                // The reader lane's in-order marker. It has already answered
+                // the request and closed the write gate; only the loop-thread
+                // status transition is left.
                 server.applyObservedShutdown();
                 continue;
             },
@@ -391,15 +368,6 @@ pub fn loop(server: *Server) LoopError!void {
                                 handle.setChangePending(true);
                             }
                         }
-                        // With no reader lane, read one message ahead while the
-                        // drain runs (P2.6b fallback). This is what lets a
-                        // `shutdown` sent after an already-draining `didChange`
-                        // be answered before the drain ends. The scout only
-                        // *answers* a shutdown; every other message waits in the
-                        // future for the loop.
-                        if (prefetch == null and reader == null and server.status == .initialized) {
-                            prefetch = startScout(server);
-                        }
                         try server.document_store.maker_run_group.await(server.io);
                         try server.wait_group.await(server.io);
                         server.wait_group = .init;
@@ -407,15 +375,6 @@ pub fn loop(server: *Server) LoopError!void {
                     const drained_at = std.Io.Timestamp.now(server.io, .awake);
 
                     try server.processMessageReportError(inbound.arena, inbound.message);
-
-                    // The scout fallback answered a `shutdown` during this drain.
-                    // That request was read *after* this message, so handling
-                    // this message first preserves receive order. With the reader
-                    // lane, the top-of-loop discard performs the transition in
-                    // queue order instead.
-                    if (reader == null and server.status == .initialized and server.shutdownObserved()) {
-                        server.applyObservedShutdown();
-                    }
 
                     const handled_ns = std.Io.Timestamp.now(server.io, .awake).nanoseconds - start.nanoseconds;
                     const waited_ns = drained_at.nanoseconds - start.nanoseconds;
@@ -462,8 +421,10 @@ fn readInbound(server: *Server) LoopError!Inbound {
     return .{ .message = message, .arena = arena.state, .json = json };
 }
 
-/// Starts the P2.7 reader lane. Returns `null` when the Io implementation has no
-/// unit of concurrency; the loop then keeps the P2.6b direct-read + scout path.
+/// Starts the P2.7 reader lane. Returns `null` only when `io.concurrent` cannot
+/// give it a task (OOM or thread-spawn failure); the loop then reads directly
+/// and retries on a later iteration. `single_threaded` is not a supported build
+/// (hard-coded false in `build.zig`), so that is not a permanent failure mode.
 fn startReader(server: *Server) std.mem.Allocator.Error!?*Reader {
     const buffer = try server.allocator.alloc(Entry, reader_capacity);
     errdefer server.allocator.free(buffer);
@@ -527,32 +488,18 @@ fn enqueue(server: *Server, queue: *std.Io.Queue(Entry), entry: Entry) LoopError
 }
 
 /// The next message for the loop: from the reader lane if present, else the
-/// P2.6b scout's parked result, else the transport directly.
-fn nextEntry(
-    server: *Server,
-    reader: *?*Reader,
-    prefetch: *?std.Io.Future(LoopError!ScoutResult),
-) LoopError!Entry {
-    if (reader.*) |r| {
-        return r.queue.getOne(server.io) catch |err| switch (err) {
-            error.Canceled => return error.Canceled,
-            error.Closed => {
-                const outcome = r.future.await(server.io);
-                destroyReader(server, r);
-                reader.* = null;
-                if (outcome) |_| return error.EndOfStream else |e| return e;
-            },
-        };
-    }
-    if (prefetch.*) |*future| {
-        const result = try future.await(server.io);
-        prefetch.* = null;
-        switch (result) {
-            .shutdown => return .shutdown,
-            .message => |message| return .{ .message = message },
-        }
-    }
-    return .{ .message = try readInbound(server) };
+/// transport directly.
+fn nextEntry(server: *Server, reader: *?*Reader) LoopError!Entry {
+    const r = reader.* orelse return .{ .message = try readInbound(server) };
+    return r.queue.getOne(server.io) catch |err| switch (err) {
+        error.Canceled => return error.Canceled,
+        error.Closed => {
+            const outcome = r.future.await(server.io);
+            destroyReader(server, r);
+            reader.* = null;
+            if (outcome) |_| return error.EndOfStream else |e| return e;
+        },
+    };
 }
 
 /// D8a: after the lane has answered `shutdown`, discard the messages it queued
@@ -628,50 +575,10 @@ fn isShutdownRequest(message: Message) ?lsp.JsonRPCMessage.ID {
     };
 }
 
-/// Starts the one-message read-ahead used during a serialized drain. Returns
-/// `null` when the Io implementation has no concurrency to spare; the loop then
-/// keeps its old, non-preemptible behavior.
-fn startScout(server: *Server) ?std.Io.Future(LoopError!ScoutResult) {
-    return server.io.concurrent(scoutRead, .{server}) catch null;
-}
-
-fn scoutRead(server: *Server) LoopError!ScoutResult {
-    const json = try server.transport.?.readJsonMessage(server.io, server.allocator);
-    errdefer server.allocator.free(json);
-
-    var arena: std.heap.ArenaAllocator = .init(server.allocator);
-    errdefer arena.deinit();
-
-    const message = try parseMessage(arena.allocator(), json);
-
-    // The loop only starts a scout when `status == .initialized`, and status is
-    // written only by the loop thread, which is inside the drain. So a shutdown
-    // read here is necessarily a legal one.
-    switch (message) {
-        .request => |request| switch (request.params) {
-            .shutdown => {
-                server.answerShutdownFromScout(request.id) catch |err| {
-                    log.debug("read-ahead could not answer shutdown: {}", .{err});
-                    // Hand it to the loop and let the normal ordered path try.
-                    return .{ .message = .{ .message = message, .arena = arena.state, .json = json } };
-                };
-                arena.deinit();
-                server.allocator.free(json);
-                return .shutdown;
-            },
-            else => {},
-        },
-        else => {},
-    }
-
-    return .{ .message = .{ .message = message, .arena = arena.state, .json = json } };
-}
-
-/// Writes the `shutdown` response and closes the write gate. Used by both the
-/// P2.7 reader lane and the P2.6b scout. Deliberately does not touch `status`:
-/// there is exactly one writer of `status`, the loop thread. The reader lane
-/// publishes `shutdown_observed` after it has enqueued the marker; the scout
-/// publishes it here and lets the loop pick it up after the drain.
+/// Writes the `shutdown` response and closes the write gate. Called only by the
+/// reader lane. Deliberately does not touch `status`: there is exactly one
+/// writer of `status`, the loop thread. The lane publishes `shutdown_observed`
+/// after it has enqueued the marker.
 fn answerShutdown(server: *Server, id: lsp.JsonRPCMessage.ID) error{ Canceled, OutOfMemory }!void {
     // Same order as `shutdownHandler`: stop announcing, then answer. The client
     // is owed this response even though its `exit` is not read yet.
@@ -681,22 +588,15 @@ fn answerShutdown(server: *Server, id: lsp.JsonRPCMessage.ID) error{ Canceled, O
     server.allocator.free(json_message);
 }
 
-/// Answer a `shutdown` request from the read-ahead scout.
-fn answerShutdownFromScout(server: *Server, id: lsp.JsonRPCMessage.ID) error{ Canceled, OutOfMemory }!void {
-    try answerShutdown(server, id);
-    server.shutdown_observed.store(true, .release);
-    log.debug("answered shutdown while draining in-flight work", .{});
-}
-
 fn shutdownObserved(server: *const Server) bool {
     return server.shutdown_observed.load(.acquire);
 }
 
-/// Applies the status transition for a shutdown the scout answered during a
-/// drain. Runs on the loop thread. Idempotent: the drain check and the later
-/// prefetch await may both observe the same shutdown, and by then the status may
-/// already be `.shutdown` (or an `exit` may even have moved it to an exiting
-/// state, which must not be undone).
+/// Applies the loop-thread status transition for a shutdown the reader lane
+/// already answered. Idempotent: the top-of-loop discard and a popped marker
+/// may both observe the same shutdown, and by then the status may already be
+/// `.shutdown` (or an `exit` may even have moved it to an exiting state, which
+/// must not be undone).
 fn applyObservedShutdown(server: *Server) void {
     server.assertLoopThread();
     if (server.status == .initialized) server.status = .shutdown;

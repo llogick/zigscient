@@ -104,6 +104,19 @@ const RuntimeContext = struct {
         };
         errdefer io_impl.deinit();
 
+        switch (build_options.io_mode) {
+            .threaded => {
+                // Known floor for async concurrency. `getCpuCount` can be 1 (or
+                // fail), and `async_limit = cpu - 1` would then make every
+                // `Group.async` feature task run inline on the loop. The reader
+                // lane uses `Io.concurrent` (`concurrent_limit`), which is left
+                // `.unlimited`, so it does not depend on this floor.
+                const cpu_count = std.Thread.getCpuCount() catch 12;
+                io_impl.setAsyncLimit(.limited(@max(cpu_count, 12)));
+            },
+            .evented => {}, // Io.Evented has no setAsyncLimit.
+        }
+
         const gpa = switch (build_options.io_mode) {
             .threaded => root_gpa,
             .evented => io_impl.allocator(),

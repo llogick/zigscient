@@ -35,10 +35,9 @@ pub const TestTransport = struct {
     outbound_failed: bool = false,
 
     /// Called by whichever thread reads an inbound message, before the loop
-    /// parses it: normally the loop thread, but during a serialized drain the
-    /// one-message read-ahead reads on a scout task. Only one reader is active at
-    /// a time, but a hook may run on a worker, so it must be thread-safe and
-    /// must not assume it is the loop thread.
+    /// parses it: the loop thread until `initialized`, then the reader lane.
+    /// Only one reader is active at a time, but a hook may run on a worker, so
+    /// it must be thread-safe and must not assume it is the loop thread.
     on_read: ?*const fn (ctx: *anyopaque, json: []const u8) void = null,
     on_read_ctx: ?*anyopaque = null,
 
