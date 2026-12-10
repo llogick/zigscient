@@ -26,7 +26,20 @@ const exit_json =
 const did_change_watched_files_json =
     \\{"jsonrpc":"2.0","method":"workspace/didChangeWatchedFiles","params":{"changes":[]}}
 ;
-/// The message parked by the read-ahead in "a message read ahead waits for the
+/// Unknown concurrent requests, the shape VS Code sends after a `didChange`.
+/// They are `.other`, so they are dispatched concurrently (and answered as
+/// unknown methods); the tests only care that they sit in the reader lane's
+/// FIFO and are never dispatched on the loop.
+const burst_request_1_json =
+    \\{"jsonrpc":"2.0","id":10,"method":"textDocument/readAheadBurstOne","params":{}}
+;
+const burst_request_2_json =
+    \\{"jsonrpc":"2.0","id":11,"method":"textDocument/readAheadBurstTwo","params":{}}
+;
+const burst_request_3_json =
+    \\{"jsonrpc":"2.0","id":12,"method":"textDocument/readAheadBurstThree","params":{}}
+;
+/// The message read ahead by the lane in "a message read ahead waits for the
 /// serialized drain"; its handle is the observable side effect.
 const drain_open_uri = "file:///nonexistent/drain-read-ahead.zig";
 const drain_open_json =
@@ -149,17 +162,19 @@ test "loop - a message read ahead waits for the serialized drain" {
     try harness.enqueue(initialized_json);
     try harness.enqueue(did_change_watched_files_json);
     try harness.enqueue(drain_open_json);
-    try harness.enqueue(shutdown_json);
+    // End with `exit` rather than `shutdown`: a `shutdown` here is answered by
+    // the reader lane and the queued `didOpen` is discarded by D8a, which is a
+    // different property. This test is about ordering during the drain.
     try harness.enqueue(exit_json);
 
     try harness.run();
 
-    try std.testing.expectEqual(ls_kit.Server.Status.exiting_success, harness.server.status);
-    // The loop read `didOpen` ahead during the drain, but must not act on it
+    try std.testing.expectEqual(ls_kit.Server.Status.exiting_failure, harness.server.status);
+    // The reader lane read `didOpen` during the drain, but must not act on it
     // until the drain ends: without the `wait_group` drain the task would run
     // after `didOpen` was applied and this would be true.
     try std.testing.expect(!probe.parked_message_processed_early.load(.acquire));
-    // The parked message was processed afterwards, not dropped.
+    // The read-ahead message was processed afterwards, not dropped.
     try std.testing.expect(harness.server.document_store.getHandle(drain_open_uri) != null);
 }
 
@@ -282,6 +297,66 @@ test "loop - shutdown is answered while a serialized drain is in progress" {
     // The drain started when `didChangeWatchedFiles` was read. Without the
     // read-ahead, `shutdown` is not even read until the 100 ms drain ends, so
     // its response would follow the marker.
+    const shutdown_response = (try harness.responseIndex(2)) orelse
+        return error.MissingShutdownResponse;
+    const marker = (try harness.notificationIndex("$/drain-marker")) orelse
+        return error.MissingDrainMarker;
+    try std.testing.expect(shutdown_response < marker);
+}
+
+test "loop - shutdown is answered behind a request burst during a drain" {
+    const harness = try LoopHarness.init();
+    defer harness.deinit();
+
+    var probe: PreemptProbe = .{ .harness = harness };
+    harness.transport.on_read = &PreemptProbe.onRead;
+    harness.transport.on_read_ctx = &probe;
+
+    try harness.enqueue(initialize_json);
+    try harness.enqueue(initialized_json);
+    try harness.enqueue(did_change_watched_files_json);
+    // The real client's follow-up burst. The one-message scout reads the first
+    // request and parks it, so `shutdown` stays unread until the drain ends.
+    try harness.enqueue(burst_request_1_json);
+    try harness.enqueue(burst_request_2_json);
+    try harness.enqueue(burst_request_3_json);
+    try harness.enqueue(shutdown_json);
+    try harness.enqueue(exit_json);
+
+    try harness.run();
+
+    try std.testing.expectEqual(ls_kit.Server.Status.exiting_success, harness.server.status);
+
+    const shutdown_response = (try harness.responseIndex(2)) orelse
+        return error.MissingShutdownResponse;
+    const marker = (try harness.notificationIndex("$/drain-marker")) orelse
+        return error.MissingDrainMarker;
+    try std.testing.expect(shutdown_response < marker);
+}
+
+test "loop - shutdown is answered behind a backlog of serialized messages" {
+    const harness = try LoopHarness.init();
+    defer harness.deinit();
+
+    var probe: PreemptProbe = .{ .harness = harness };
+    harness.transport.on_read = &PreemptProbe.onRead;
+    harness.transport.on_read_ctx = &probe;
+
+    try harness.enqueue(initialize_json);
+    try harness.enqueue(initialized_json);
+    // Rapid typing: several serialized messages, each of which would drain on
+    // its own. A per-drain scout can only see one message ahead, so `shutdown`
+    // would be behind every one of these drains.
+    try harness.enqueue(did_change_watched_files_json);
+    try harness.enqueue(did_change_watched_files_json);
+    try harness.enqueue(did_change_watched_files_json);
+    try harness.enqueue(shutdown_json);
+    try harness.enqueue(exit_json);
+
+    try harness.run();
+
+    try std.testing.expectEqual(ls_kit.Server.Status.exiting_success, harness.server.status);
+
     const shutdown_response = (try harness.responseIndex(2)) orelse
         return error.MissingShutdownResponse;
     const marker = (try harness.notificationIndex("$/drain-marker")) orelse
