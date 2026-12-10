@@ -1416,3 +1416,17 @@ pub noinline fn returnError() void {
         st.instruction_addresses[st.index] = @returnAddress();
     st.index += 1;
 }
+
+/// Invokes detectable illegal behavior when `ok` is `false`.
+///
+/// In `Optimize.debug` and `Optimize.safe` modes, calls to this function are always generated, and
+/// the `unreachable` statement triggers a panic.
+///
+/// In `Optimize.fast` and `Optimize.small` modes, calls to this function are optimized away, and in
+/// fact the optimizer may use the assertion in its heuristics.
+///
+/// Inside a test block, it is better to use the `testing` module rather than this function, in
+/// order to detect a test failure in `Optimize.fast` and `Optimize.small` modes.
+pub fn assert(ok: bool) void {
+    if (!ok) unreachable; // assertion failure
+}

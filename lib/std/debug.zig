@@ -421,22 +421,8 @@ test dumpHexFallible {
 /// The pointer through which a `cpu_context.Native` is received from callers of stack tracing logic.
 pub const CpuContextPtr = if (cpu_context.Native == noreturn) noreturn else *const cpu_context.Native;
 
-/// Invokes detectable illegal behavior when `ok` is `false`.
-///
-/// In debug and safe modes, calls to this function are always
-/// generated, and the `unreachable` statement triggers a panic.
-///
-/// In fast and small modes, calls to this function are optimized
-/// away, and in fact the optimizer is able to use the assertion in its
-/// heuristics.
-///
-/// Inside a test block, it is best to use the `testing` module rather than
-/// this function, because this function may not detect a test failure in
-/// fast and small mode. Outside of a test block, this assert
-/// function is the correct function to use.
-pub fn assert(ok: bool) void {
-    if (!ok) unreachable; // assertion failure
-}
+/// Deprecated; to be removed after tagging 0.18.0
+pub const assert = std.lang.assert;
 
 /// Invokes detectable illegal behavior when the provided slice is not mapped
 /// or lacks read permissions.

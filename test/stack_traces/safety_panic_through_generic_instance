@@ -16,19 +16,19 @@ fn foo(comptime x: bool) void {
     }
 }
 fn bar() void {
-    std.debug.assert(false);
+    std.lang.assert(false);
 }
 const std = @import("std");
 #}
 #update
 #check panic {
 thread ? panic: reached unreachable code
-lib/std/debug.zig:?:?: 0x? in assert (std*)
+lib/std/lang.zig:?:?: 0x? in assert (std*)
     if (!ok) unreachable; // assertion failure
              ^
-test.zig:12:21: 0x? in bar (test*)
-    std.debug.assert(false);
-                    ^
+test.zig:12:20: 0x? in bar (test*)
+    std.lang.assert(false);
+                   ^
 test.zig:6:12: 0x? in foo[__func_?] (test*)
         bar();
            ^
