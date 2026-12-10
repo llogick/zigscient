@@ -1223,6 +1223,8 @@ pub const Step = extern struct {
             u64: Storage.EnumOptional(.flags, .tag, .u64, u64),
             ident: Storage.EnumOptional(.flags, .tag, .ident, String),
             string: Storage.EnumOptional(.flags, .tag, .string, String),
+            lazy_path: Storage.EnumOptional(.flags, .tag, .lazy_path, LazyPath.Index),
+            file_content: Storage.EnumOptional(.flags, .tag, .file_content, LazyPath.Index),
 
             pub const Flags = bitpack struct(u32) {
                 tag: Value.Tag,
@@ -1236,6 +1238,8 @@ pub const Step = extern struct {
                 small_signed,
                 i64,
                 u64,
+                lazy_path,
+                file_content,
             };
 
             pub const Pair = extern struct {
@@ -1269,6 +1273,8 @@ pub const Step = extern struct {
                                 .small_signed => .{ .i64 = @as(i29, @bitCast(value.flags.small)) },
                                 .i64 => .{ .i64 = value.i64.value.? },
                                 .u64 => .{ .u64 = value.u64.value.? },
+                                .lazy_path => .{ .lazy_path = value.lazy_path.value.? },
+                                .file_content => .{ .file_content = value.file_content.value.? },
                             };
                         },
                     };
@@ -1283,6 +1289,8 @@ pub const Step = extern struct {
                 u64: u64,
                 ident: []const u8,
                 string: []const u8,
+                lazy_path: LazyPath.Index,
+                file_content: LazyPath.Index,
             };
 
             pub fn initSigned(x: i64) @This() {
@@ -1298,6 +1306,8 @@ pub const Step = extern struct {
                         .u64 = .{ .value = null },
                         .ident = .{ .value = null },
                         .string = .{ .value = null },
+                        .lazy_path = .{ .value = null },
+                        .file_content = .{ .value = null },
                     },
                     std.math.minInt(i29)...-1 => .{
                         .flags = .{
@@ -1308,6 +1318,8 @@ pub const Step = extern struct {
                         .u64 = .{ .value = null },
                         .ident = .{ .value = null },
                         .string = .{ .value = null },
+                        .lazy_path = .{ .value = null },
+                        .file_content = .{ .value = null },
                     },
                     else => .{
                         .flags = .{
@@ -1318,6 +1330,8 @@ pub const Step = extern struct {
                         .u64 = .{ .value = null },
                         .ident = .{ .value = null },
                         .string = .{ .value = null },
+                        .lazy_path = .{ .value = null },
+                        .file_content = .{ .value = null },
                     },
                 };
             }

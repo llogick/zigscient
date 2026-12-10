@@ -20,6 +20,9 @@
 // cmakedefine — value is non-empty string (truthy) → #define ... 1
 #define STRINGVAL 1
 
+// cmakedefine — value is empty string (falsy) →/*  /* #undef ... */
+/* #undef EMPTYSTRINGVAL */
+
 // cmakedefine — leading whitespace preserved in output
     #define STRINGVAL 1
 	#define STRINGVAL 1
@@ -46,6 +49,27 @@
 // cmakedefine01 — value is non-empty string (truthy) → 1
 #define BOOLSTRINGVAL 1
 
+// file content
+// file content
+// file content
+#define FILE_CONTENT 1
+
+// empty file content
+// 
+// 
+/* #undef EMPTY_FILE_CONTENT */
+
+// bool file content
+#define BOOL_FILE_CONTENT 1
+#define BOOL_EMPTY_FILE_CONTENT 0
+
+// file path
+// file-path
+// file-path
+#define FILE_PATH 1
+
+// bool file path
+#define BOOL_FILE_PATH 1
 
 // @-substitution — value is null → empty string
 // 

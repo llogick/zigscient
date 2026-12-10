@@ -8,6 +8,16 @@ pub fn build(b: *std.Build) void {
     // https://codeberg.org/ziglang/zig/issues/36013
     if (builtin.os.tag == .freebsd) return;
 
+    const write_files = b.addWriteFiles();
+    const file = write_files.add("file name.txt", "file content");
+    const empty_file = write_files.add("empty file name.txt", "");
+
+    _ = b.addInstallFile(file, "file name.txt");
+    const file_path: std.Build.LazyPath = .{ .relative = .{
+        .base = .cwd,
+        .sub_path = "file-path",
+    } };
+
     const config_header = b.addConfigHeader(
         .{ .style = .{ .autoconf_header = b.path("autoconf_header/config.h.in") } },
         .{
@@ -27,6 +37,8 @@ pub fn build(b: *std.Build) void {
             .SOME_UNDERSCORED = true,
         },
     );
+    config_header.addFileContent("FILE_CONTENT", file);
+    config_header.addPath("FILE_PATH", file_path);
     const check_config_header = b.addCheckFile(config_header.getOutputFile(), .{
         .expected_exact = @embedFile("autoconf_header/config.h"),
     });
@@ -46,6 +58,8 @@ pub fn build(b: *std.Build) void {
             .at_sign = "@",
         },
     );
+    config_header_autoconf_file.addFileContent("file_content", file);
+    config_header_autoconf_file.addPath("file_path", file_path);
     const check_config_header_autoconf_file = b.addCheckFile(config_header_autoconf_file.getOutputFile(), .{
         .expected_exact = @embedFile("autoconf_file/autoconf_file.h"),
     });
@@ -67,6 +81,8 @@ pub fn build(b: *std.Build) void {
             .is_defined = {},
         },
     );
+    config_header_meson.addFileContent("file_content", file);
+    config_header_meson.addPath("file_path", file_path);
     const check_config_header_meson = b.addCheckFile(config_header_meson.getOutputFile(), .{
         .expected_exact = @embedFile("meson/mesondefine.h"),
     });
@@ -89,6 +105,8 @@ pub fn build(b: *std.Build) void {
             .STRING = "test",
         },
     );
+    config_header_blank.addFileContent("FILE_CONTENT", file);
+    config_header_blank.addPath("FILE_PATH", file_path);
     const check_config_header_blank = b.addCheckFile(config_header_blank.getOutputFile(), .{
         .expected_exact = @embedFile("blank/config.h"),
     });
@@ -111,15 +129,23 @@ pub fn build(b: *std.Build) void {
             .STRING = "test",
         },
     );
+    config_header_nasm.addFileContent("FILE_CONTENT", file);
+    config_header_nasm.addPath("FILE_PATH", file_path);
     const check_config_header_nasm = b.addCheckFile(config_header_nasm.getOutputFile(), .{
         .expected_exact = @embedFile("nasm/config.asm"),
     });
     test_step.dependOn(&check_config_header_nasm.step);
 
-    addCmakeChecks(b, test_step);
+    addCmakeChecks(b, test_step, file, empty_file, file_path);
 }
 
-fn addCmakeChecks(b: *std.Build, test_step: *std.Build.Step) void {
+fn addCmakeChecks(
+    b: *std.Build,
+    test_step: *std.Build.Step,
+    file: std.Build.LazyPath,
+    empty_file: std.Build.LazyPath,
+    file_path: std.Build.LazyPath,
+) void {
     const config_header = b.addConfigHeader(
         .{ .style = .{ .cmake = b.path("cmake/config.h.in") } },
         .{
@@ -130,6 +156,7 @@ fn addCmakeChecks(b: *std.Build, test_step: *std.Build.Step) void {
             .ONEVAL = 1,
             .TENVAL = 10,
             .STRINGVAL = "test",
+            .EMPTYSTRINGVAL = "",
             .BOOLNOVAL = {},
             .BOOLTRUEVAL = true,
             .BOOLFALSEVAL = false,
@@ -139,6 +166,14 @@ fn addCmakeChecks(b: *std.Build, test_step: *std.Build.Step) void {
             .BOOLSTRINGVAL = "test",
         },
     );
+    config_header.addFileContent("FILE_CONTENT", file);
+    config_header.addFileContent("EMPTY_FILE_CONTENT", empty_file);
+    config_header.addFileContent("BOOL_FILE_CONTENT", file);
+    config_header.addFileContent("BOOL_EMPTY_FILE_CONTENT", empty_file);
+
+    config_header.addPath("FILE_PATH", file_path);
+    config_header.addPath("BOOL_FILE_PATH", file_path);
+
     const check_config_header = b.addCheckFile(config_header.getOutputFile(), .{
         .expected_exact = @embedFile("cmake/config.h"),
     });

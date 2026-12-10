@@ -19,3 +19,7 @@
 #mesondefine not_defined
 
 #mesondefine is_defined
+
+#mesondefine file_content
+
+#mesondefine file_path

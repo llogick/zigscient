@@ -8,3 +8,5 @@
 %define TEN 10
 %define IDENT identifier
 %define STRING "test"
+%define FILE_CONTENT "file content"
+%define FILE_PATH "file-path"

@@ -69,6 +69,8 @@ pub const Value = union(enum) {
     int: i64,
     ident: []const u8,
     string: []const u8,
+    lazy_path: std.Build.LazyPath,
+    file_content: std.Build.LazyPath,
 };
 
 pub const Options = struct {
@@ -134,6 +136,26 @@ pub fn addIdent(config_header: *ConfigHeader, name: []const u8, value: []const u
     config_header.values.put(arena, name, .{ .ident = value }) catch @panic("OOM");
 }
 
+pub fn addPath(
+    config_header: *ConfigHeader,
+    name: []const u8,
+    value: std.Build.LazyPath,
+) void {
+    const arena = config_header.step.owner.allocator;
+    value.addStepDependencies(&config_header.step);
+    config_header.values.put(arena, name, .{ .lazy_path = value }) catch @panic("OOM");
+}
+
+pub fn addFileContent(
+    config_header: *ConfigHeader,
+    name: []const u8,
+    value: std.Build.LazyPath,
+) void {
+    const arena = config_header.step.owner.allocator;
+    value.addStepDependencies(&config_header.step);
+    config_header.values.put(arena, name, .{ .file_content = value }) catch @panic("OOM");
+}
+
 pub fn addValue(config_header: *ConfigHeader, name: []const u8, comptime T: type, value: T) void {
     return addValueInner(config_header, name, T, value) catch @panic("OOM");
 }
@@ -185,7 +207,13 @@ fn addValueInner(config_header: *ConfigHeader, name: []const u8, comptime T: typ
 
             @compileError("unsupported ConfigHeader value type: " ++ @typeName(T));
         },
-        else => @compileError("unsupported ConfigHeader value type: " ++ @typeName(T)),
+        else => {
+            if (T == std.Build.LazyPath) {
+                @compileError("Use addPath or addFileContent when passing a LazyPath to ConfigHeader");
+            } else {
+                @compileError("unsupported ConfigHeader value type: " ++ @typeName(T));
+            }
+        },
     }
 }
 

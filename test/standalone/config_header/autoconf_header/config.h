@@ -24,6 +24,9 @@ int foo();
 // #undef with underscored variable name
 #define SOME_UNDERSCORED 1
 
+#define FILE_CONTENT "file content"
+#define FILE_PATH "file-path"
+
 // #undef with extra tokens after variable name (ignored)
 #define SOME_ONE 1
 

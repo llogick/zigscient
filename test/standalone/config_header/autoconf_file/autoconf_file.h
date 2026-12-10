@@ -58,5 +58,11 @@ int foo();
 // value that is an at-sign itself
 #define AT_SIGN_VALUE @
 
+// value from file content
+#define FILE_CONTENT file content
+
+// value from file path
+#define FILE_PATH file-path
+
 // incomplete key mid-line is preserved, trailing content kept
 #define INCOMPLETE_MID @incomplete trailing content

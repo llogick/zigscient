@@ -20,3 +20,7 @@
 /* #undef not_defined */
 
 #define is_defined
+
+#define file_content "file content"
+
+#define file_path "file-path"

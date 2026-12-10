@@ -19,6 +19,9 @@
 // cmakedefine — value is non-empty string (truthy) → #define ... 1
 #cmakedefine STRINGVAL 1
 
+// cmakedefine — value is empty string (falsy) →/*  /* #undef ... */
+#cmakedefine EMPTYSTRINGVAL 1
+
 // cmakedefine — leading whitespace preserved in output
     #cmakedefine STRINGVAL 1
 	#cmakedefine STRINGVAL 1
@@ -45,6 +48,27 @@
 // cmakedefine01 — value is non-empty string (truthy) → 1
 #cmakedefine01 BOOLSTRINGVAL
 
+// file content
+// ${FILE_CONTENT}
+// @FILE_CONTENT@
+#cmakedefine FILE_CONTENT 1
+
+// empty file content
+// ${EMPTY_FILE_CONTENT}
+// @EMPTY_FILE_CONTENT@
+#cmakedefine EMPTY_FILE_CONTENT 1
+
+// bool file content
+#cmakedefine01 BOOL_FILE_CONTENT
+#cmakedefine01 BOOL_EMPTY_FILE_CONTENT
+
+// file path
+// ${FILE_PATH}
+// @FILE_PATH@
+#cmakedefine FILE_PATH 1
+
+// bool file path
+#cmakedefine01 BOOL_FILE_PATH
 
 // @-substitution — value is null → empty string
 // @NOVAL@

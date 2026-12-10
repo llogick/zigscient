@@ -568,6 +568,8 @@ pub fn write(root_package: *std.Build.Package, wc: *Configuration.Wip, writer: *
                                 .u64 = .{ .value = null },
                                 .ident = .{ .value = try wc.addString(x) },
                                 .string = .{ .value = null },
+                                .lazy_path = .{ .value = null },
+                                .file_content = .{ .value = null },
                             }),
                             .string => |x| try wc.addExtra(Configuration.Step.ConfigHeader.Value, .{
                                 .flags = .{
@@ -578,6 +580,32 @@ pub fn write(root_package: *std.Build.Package, wc: *Configuration.Wip, writer: *
                                 .u64 = .{ .value = null },
                                 .ident = .{ .value = null },
                                 .string = .{ .value = try wc.addString(x) },
+                                .lazy_path = .{ .value = null },
+                                .file_content = .{ .value = null },
+                            }),
+                            .lazy_path => |x| try wc.addExtra(Configuration.Step.ConfigHeader.Value, .{
+                                .flags = .{
+                                    .tag = .lazy_path,
+                                    .small = 0,
+                                },
+                                .i64 = .{ .value = null },
+                                .u64 = .{ .value = null },
+                                .ident = .{ .value = null },
+                                .string = .{ .value = null },
+                                .lazy_path = .{ .value = try s.addLazyPath(x) },
+                                .file_content = .{ .value = null },
+                            }),
+                            .file_content => |x| try wc.addExtra(Configuration.Step.ConfigHeader.Value, .{
+                                .flags = .{
+                                    .tag = .file_content,
+                                    .small = 0,
+                                },
+                                .i64 = .{ .value = null },
+                                .u64 = .{ .value = null },
+                                .ident = .{ .value = null },
+                                .string = .{ .value = null },
+                                .lazy_path = .{ .value = null },
+                                .file_content = .{ .value = try s.addLazyPath(x) },
                             }),
                         },
                     };

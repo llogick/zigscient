@@ -18,7 +18,48 @@ const os_newline = if (@import("builtin").os.tag == .windows) "\r\n" else "\n";
 
 /// Table value is whether the value is used.
 const ValueMap = std.array_hash_map.String(bool);
-const Value = Configuration.Step.ConfigHeader.Value;
+const ValuePair = Configuration.Step.ConfigHeader.Value.Pair;
+const ValueIndex = Configuration.Step.ConfigHeader.Value.Index;
+
+/// Similar to `Configuration.Step.ConfigHeader.Value.Unpacked`, but merges some fields.
+const Value = union(enum) {
+    undef,
+    defined,
+    bool: bool,
+    i64: i64,
+    u64: u64,
+    ident: []const u8,
+    string: []const u8,
+
+    pub fn init(
+        arena: Allocator,
+        maker: *Maker,
+        step_index: Configuration.Step.Index,
+        conf: *const Configuration,
+        value: ValueIndex,
+    ) !Value {
+        return switch (value.unpack(conf)) {
+            .undef => .undef,
+            .defined => .defined,
+            .bool => |b| .{ .bool = b },
+            .i64 => |n| .{ .i64 = n },
+            .u64 => |n| .{ .u64 = n },
+            .ident => |i| .{ .ident = i },
+            .string => |s| .{ .string = s },
+            .lazy_path => |p| .{ .string = try convertPathValue(
+                arena,
+                maker,
+                step_index,
+                p,
+            ) },
+            .file_content => |p| {
+                var allocating: Io.Writer.Allocating = .init(arena);
+                try streamFileContent(arena, maker, step_index, &allocating.writer, p);
+                return .{ .string = allocating.writer.buffered() };
+            },
+        };
+    }
+};
 
 pub fn make(
     config_header: *ConfigHeader,
@@ -69,7 +110,7 @@ pub fn make(
             const tf = template_file.?;
             const contents = tf.root_dir.handle.readFileAlloc(io, tf.sub_path, arena, input_size_limit) catch |err|
                 return step.fail(maker, "unable to read autoconf input file {f}: {t}", .{ tf, err });
-            renderAutoConfHeader(maker, step, contents, &aw.writer, value_pairs, &value_map, tf) catch |err| switch (err) {
+            renderAutoConfHeader(arena, maker, step_index, contents, &aw.writer, value_pairs, &value_map, tf) catch |err| switch (err) {
                 error.WriteFailed => return error.OutOfMemory,
                 else => |e| return e,
             };
@@ -78,7 +119,7 @@ pub fn make(
             const tf = template_file.?;
             const contents = tf.root_dir.handle.readFileAlloc(io, tf.sub_path, arena, input_size_limit) catch |err|
                 return step.fail(maker, "unable to read autoconf input file {f}: {t}", .{ tf, err });
-            renderAutoconfFile(maker, step, contents, &aw, value_pairs, &value_map, tf) catch |err| switch (err) {
+            renderAutoconfFile(arena, maker, step_index, contents, &aw, value_pairs, &value_map, tf) catch |err| switch (err) {
                 error.WriteFailed => return error.OutOfMemory,
                 else => |e| return e,
             };
@@ -87,7 +128,7 @@ pub fn make(
             const tf = template_file.?;
             const contents = tf.root_dir.handle.readFileAlloc(io, tf.sub_path, arena, input_size_limit) catch |err|
                 return step.fail(maker, "unable to read cmake input file {f}: {t}", .{ tf, err });
-            renderCmake(arena, maker, step, contents, &aw.writer, value_pairs, &value_map, tf) catch |err| switch (err) {
+            renderCmake(arena, maker, step_index, contents, &aw.writer, value_pairs, &value_map, tf) catch |err| switch (err) {
                 error.WriteFailed => return error.OutOfMemory,
                 else => |e| return e,
             };
@@ -106,8 +147,9 @@ pub fn make(
             );
 
             renderMeson(
+                arena,
                 maker,
-                step,
+                step_index,
                 contents,
                 &aw,
                 value_pairs,
@@ -119,13 +161,13 @@ pub fn make(
             };
         },
         .blank => {
-            renderBlank(conf, &aw.writer, value_pairs, &value_map, include_path, include_guard_override) catch |err| switch (err) {
+            renderBlank(arena, maker, step_index, conf, &aw.writer, value_pairs, &value_map, include_path, include_guard_override) catch |err| switch (err) {
                 error.WriteFailed => return error.OutOfMemory,
                 else => |e| return e,
             };
         },
         .nasm => {
-            renderNasm(conf, &aw.writer, value_pairs, &value_map) catch |err| switch (err) {
+            renderNasm(arena, maker, step_index, conf, &aw.writer, value_pairs, &value_map) catch |err| switch (err) {
                 error.WriteFailed => return error.OutOfMemory,
                 else => |e| return e,
             };
@@ -183,15 +225,17 @@ fn detectNewline(contents: []const u8) []const u8 {
 }
 
 fn renderAutoConfHeader(
+    arena: Allocator,
     maker: *Maker,
-    step: *Step,
+    step_index: Configuration.Step.Index,
     contents: []const u8,
     w: *Writer,
-    value_pairs: []const Value.Pair,
+    value_pairs: []const ValuePair,
     value_map: *ValueMap,
     src_path: Path,
 ) !void {
     const conf = &maker.scanned_config.configuration;
+    const step = maker.stepByIndex(step_index);
     const newline = detectNewline(contents);
 
     try w.writeAll(c_generated_line);
@@ -225,7 +269,8 @@ fn renderAutoConfHeader(
             continue;
         };
         value_map.values()[index] = true; // Set to used.
-        try renderValueC(conf, w, newline, name, value_pairs[index].index);
+        const value: Value = try .init(arena, maker, step_index, conf, value_pairs[index].index);
+        try renderValueC(w, newline, name, value);
     }
 
     try ensureAllValuesUsed(maker, step, value_map, src_path);
@@ -233,16 +278,18 @@ fn renderAutoConfHeader(
 }
 
 fn renderAutoconfFile(
+    arena: Allocator,
     maker: *Maker,
-    step: *Step,
+    step_index: Configuration.Step.Index,
     contents: []const u8,
     aw: *Writer.Allocating,
-    value_pairs: []const Value.Pair,
+    value_pairs: []const ValuePair,
     value_map: *const ValueMap,
     src_path: Path,
 ) !void {
     const w = &aw.writer;
     const conf = &maker.scanned_config.configuration;
+    const step = maker.stepByIndex(step_index);
     const newline = detectNewline(contents);
 
     var any_errors = false;
@@ -253,7 +300,16 @@ fn renderAutoconfFile(
         const line = std.mem.trimEnd(u8, raw_line, "\r");
 
         const old_len = aw.written().len;
-        expandVariablesAutoconfAt(w, line, conf, value_pairs, value_map) catch |err| switch (err) {
+        expandVariablesAutoconfFile(
+            arena,
+            maker,
+            step_index,
+            w,
+            line,
+            conf,
+            value_pairs,
+            value_map,
+        ) catch |err| switch (err) {
             error.MissingValue => {
                 const name = aw.written()[old_len..];
                 defer aw.shrinkRetainingCapacity(old_len);
@@ -281,14 +337,15 @@ fn renderAutoconfFile(
 fn renderCmake(
     arena: Allocator,
     maker: *Maker,
-    step: *Step,
+    step_index: Configuration.Step.Index,
     contents: []const u8,
     w: *Writer,
-    value_pairs: []const Value.Pair,
+    value_pairs: []const ValuePair,
     value_map: *ValueMap,
     src_path: Path,
 ) !void {
     const conf = &maker.scanned_config.configuration;
+    const step = maker.stepByIndex(step_index);
     const newline = detectNewline(contents);
 
     try w.writeAll(c_generated_line);
@@ -301,7 +358,15 @@ fn renderCmake(
         const last_line = line_it.index == line_it.buffer.len;
         const stripped_line = std.mem.trimEnd(u8, raw_line, "\r");
 
-        const line = expandVariablesCmake(arena, stripped_line, conf, value_pairs, value_map) catch |err| switch (err) {
+        const line = expandVariablesCmake(
+            arena,
+            maker,
+            step_index,
+            stripped_line,
+            conf,
+            value_pairs,
+            value_map,
+        ) catch |err| switch (err) {
             error.InvalidCharacter => {
                 try step.addError(maker, "{f}:{d}: invalid character in a variable name", .{
                     src_path, line_index + 1,
@@ -350,22 +415,24 @@ fn renderCmake(
             any_errors = true;
             continue;
         };
-        const orig_value: Value.Index = v: {
+        const orig_value_index: ValueIndex = v: {
             const index = value_map.getIndex(name) orelse break :v if (booldefine) .int_0 else .undef;
             value_map.values()[index] = true; // Mark as used.
             break :v value_pairs[index].index;
         };
-        const value = switch (orig_value.unpack(conf)) {
+        const orig_value: Value = try .init(arena, maker, step_index, conf, orig_value_index);
+        const value = switch (orig_value) {
             .bool => |b| if (!b) .undef else orig_value,
             inline .i64, .u64 => |i| if (i == 0) .undef else orig_value,
+            .ident => orig_value,
             .string => |s| if (s.len == 0) .undef else orig_value,
-            else => orig_value,
+            .undef, .defined => orig_value,
         };
 
         try w.writeAll(whitespace_prefix);
 
         if (booldefine) {
-            try renderValueCBool(w, newline, name, switch (value.unpack(conf)) {
+            try renderValueCBool(w, newline, name, switch (value) {
                 .undef, .defined => false,
                 .bool => |b| b,
                 inline .u64, .i64 => |i| i != 0,
@@ -375,7 +442,7 @@ fn renderCmake(
         } else if (value != .undef) {
             try renderValueCIdent(w, newline, name, it.rest());
         } else {
-            try renderValueC(conf, w, newline, name, value);
+            try renderValueC(w, newline, name, value);
         }
     }
 
@@ -384,15 +451,17 @@ fn renderCmake(
 }
 
 fn renderMeson(
+    arena: Allocator,
     maker: *Maker,
-    step: *Step,
+    step_index: Configuration.Step.Index,
     contents: []const u8,
     aw: *Writer.Allocating,
-    value_pairs: []const Value.Pair,
+    value_pairs: []const ValuePair,
     value_map: *const ValueMap,
     src_path: Path,
 ) !void {
     const w = &aw.writer;
+    const step = maker.stepByIndex(step_index);
     const conf = &maker.scanned_config.configuration;
     const newline = detectNewline(contents);
 
@@ -408,7 +477,16 @@ fn renderMeson(
         const line = std.mem.trimEnd(u8, raw_line, "\r");
 
         const old_len = aw.written().len;
-        expandVariablesMeson(w, conf, line, value_pairs, value_map) catch |err| switch (err) {
+        expandVariablesMeson(
+            arena,
+            maker,
+            step_index,
+            w,
+            conf,
+            line,
+            value_pairs,
+            value_map,
+        ) catch |err| switch (err) {
             error.MissingToken => {
                 try step.addError(maker, "{f}:{d}: error: missing define name", .{ src_path, line_index + 1 });
                 any_errors = true;
@@ -440,9 +518,12 @@ fn renderMeson(
 }
 
 fn renderBlank(
+    arena: Allocator,
+    maker: *Maker,
+    step_index: Configuration.Step.Index,
     conf: *const Configuration,
     w: *Writer,
-    value_pairs: []const Value.Pair,
+    value_pairs: []const ValuePair,
     value_map: *const ValueMap,
     include_path: []const u8,
     include_guard_override: ?[]const u8,
@@ -460,7 +541,10 @@ fn renderBlank(
         .{ include_guard_fmt, os_newline },
     );
 
-    for (value_map.keys(), value_pairs) |name, pair| try renderValueC(conf, w, os_newline, name, pair.index);
+    for (value_map.keys(), value_pairs) |name, pair| {
+        const value: Value = try .init(arena, maker, step_index, conf, pair.index);
+        try renderValueC(w, os_newline, name, value);
+    }
 
     try w.print("#endif /* {f} */{s}", .{ include_guard_fmt, os_newline });
 }
@@ -480,18 +564,24 @@ const IncludeGuardFmt = struct {
 };
 
 fn renderNasm(
+    arena: Allocator,
+    maker: *Maker,
+    step_index: Configuration.Step.Index,
     conf: *const Configuration,
     w: *Writer,
-    value_pairs: []const Value.Pair,
+    value_pairs: []const ValuePair,
     value_map: *const ValueMap,
 ) !void {
     try w.writeAll(asm_generated_line);
     try w.writeAll(os_newline);
-    for (value_map.keys(), value_pairs) |name, pair| try renderValueNasm(conf, w, os_newline, name, pair.index);
+    for (value_map.keys(), value_pairs) |name, pair| {
+        const value: Value = try .init(arena, maker, step_index, conf, pair.index);
+        try renderValueNasm(w, os_newline, name, value);
+    }
 }
 
-fn renderValueC(conf: *const Configuration, w: *Writer, newline: []const u8, name: []const u8, value: Value.Index) !void {
-    switch (value.unpack(conf)) {
+fn renderValueC(w: *Writer, newline: []const u8, name: []const u8, value: Value) !void {
+    switch (value) {
         .undef => try w.print("/* #undef {s} */{s}", .{ name, newline }),
         .defined => try w.print("#define {s}{s}", .{ name, newline }),
         .bool => |b| return renderValueCBool(w, newline, name, b),
@@ -501,13 +591,8 @@ fn renderValueC(conf: *const Configuration, w: *Writer, newline: []const u8, nam
     }
 }
 
-fn renderValueMeson(
-    conf: *const Configuration,
-    w: *Writer,
-    name: []const u8,
-    value: Value.Index,
-) !void {
-    switch (value.unpack(conf)) {
+fn renderValueMeson(w: *Writer, name: []const u8, value: Value) !void {
+    switch (value) {
         .undef => try w.print("/* #undef {s} */", .{name}),
         .defined => try w.print("#define {s}", .{name}),
         .bool => |b| {
@@ -536,8 +621,8 @@ fn renderValueCBool(w: *Writer, newline: []const u8, name: []const u8, b: bool) 
     return w.print("#define {s} {c}{s}", .{ name, @as(u8, '0') + @intFromBool(b), newline });
 }
 
-fn renderValueNasm(conf: *const Configuration, w: *Writer, newline: []const u8, name: []const u8, value: Value.Index) !void {
-    switch (value.unpack(conf)) {
+fn renderValueNasm(w: *Writer, newline: []const u8, name: []const u8, value: Value) !void {
+    switch (value) {
         .undef => try w.print("; %undef {s}{s}", .{ name, newline }),
         .defined => try w.print("%define {s}{s}", .{ name, newline }),
         .bool => |b| try w.print("%define {s} {c}{s}", .{ name, @as(u8, '0') + @intFromBool(b), newline }),
@@ -547,11 +632,14 @@ fn renderValueNasm(conf: *const Configuration, w: *Writer, newline: []const u8, 
     }
 }
 
-fn expandVariablesAutoconfAt(
+fn expandVariablesAutoconfFile(
+    arena: Allocator,
+    maker: *Maker,
+    step_index: Configuration.Step.Index,
     w: *Writer,
     contents: []const u8,
     conf: *const Configuration,
-    value_pairs: []const Value.Pair,
+    value_pairs: []const ValuePair,
     value_map: *const ValueMap,
 ) !void {
     const valid_varname_chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_";
@@ -585,6 +673,19 @@ fn expandVariablesAutoconfAt(
                 .bool => |b| try w.writeByte(@as(u8, '0') + @intFromBool(b)),
                 inline .u64, .i64 => |i| try w.print("{d}", .{i}),
                 .ident, .string => |s| try w.writeAll(s),
+                .lazy_path => |p| try w.writeAll(try convertPathValue(
+                    arena,
+                    maker,
+                    step_index,
+                    p,
+                )),
+                .file_content => |lazy_path_index| try streamFileContent(
+                    arena,
+                    maker,
+                    step_index,
+                    w,
+                    lazy_path_index,
+                ),
             }
 
             curr = close_pos;
@@ -597,9 +698,11 @@ fn expandVariablesAutoconfAt(
 
 fn expandVariablesCmake(
     arena: Allocator,
+    maker: *Maker,
+    step_index: Configuration.Step.Index,
     contents: []const u8,
     conf: *const Configuration,
-    value_pairs: []const Value.Pair,
+    value_pairs: []const ValuePair,
     value_map: *const ValueMap,
 ) ![]const u8 {
     var result: std.ArrayList(u8) = .empty;
@@ -639,6 +742,23 @@ fn expandVariablesCmake(
                         .bool => |b| try result.append(arena, if (b) '1' else '0'),
                         inline .i64, .u64 => |i| try result.print(arena, "{d}", .{i}),
                         .ident, .string => |s| try result.appendSlice(arena, s),
+                        .lazy_path => |p| try result.appendSlice(arena, try convertPathValue(
+                            arena,
+                            maker,
+                            step_index,
+                            p,
+                        )),
+                        .file_content => |lazy_path_index| {
+                            var allocating: Io.Writer.Allocating = .fromArrayList(arena, &result);
+                            try streamFileContent(
+                                arena,
+                                maker,
+                                step_index,
+                                &allocating.writer,
+                                lazy_path_index,
+                            );
+                            result = allocating.toArrayList();
+                        },
                     }
 
                     curr = close_pos;
@@ -692,6 +812,23 @@ fn expandVariablesCmake(
                     .bool => |b| try result.append(arena, if (b) '1' else '0'),
                     inline .i64, .u64 => |i| try result.print(arena, "{d}", .{i}),
                     .ident, .string => |s| try result.appendSlice(arena, s),
+                    .lazy_path => |p| try result.appendSlice(arena, try convertPathValue(
+                        arena,
+                        maker,
+                        step_index,
+                        p,
+                    )),
+                    .file_content => |lazy_path_index| {
+                        var allocating: Io.Writer.Allocating = .fromArrayList(arena, &result);
+                        try streamFileContent(
+                            arena,
+                            maker,
+                            step_index,
+                            &allocating.writer,
+                            lazy_path_index,
+                        );
+                        result = allocating.toArrayList();
+                    },
                 }
 
                 source_offset = curr + 1;
@@ -721,10 +858,13 @@ fn expandVariablesCmake(
 }
 
 fn expandVariablesMeson(
+    arena: Allocator,
+    maker: *Maker,
+    step_index: Configuration.Step.Index,
     w: *Writer,
     conf: *const Configuration,
     line: []const u8,
-    value_pairs: []const Value.Pair,
+    value_pairs: []const ValuePair,
     value_map: *const ValueMap,
 ) !void {
     const mesondefine = "#mesondefine";
@@ -741,14 +881,58 @@ fn expandVariablesMeson(
             return error.MissingValue;
         };
 
-        const value = value_pairs[index].index;
+        const value_index = value_pairs[index].index;
         value_map.values()[index] = true; // Mark as used.
 
-        try renderValueMeson(conf, w, name, value);
+        const value: Value = try .init(arena, maker, step_index, conf, value_index);
+        try renderValueMeson(w, name, value);
 
         // comments/any other text passthrough unaffected
         return try w.writeAll(line[line_offset + name.len ..]);
     }
 
-    try expandVariablesAutoconfAt(w, line, conf, value_pairs, value_map);
+    try expandVariablesAutoconfFile(
+        arena,
+        maker,
+        step_index,
+        w,
+        line,
+        conf,
+        value_pairs,
+        value_map,
+    );
+}
+
+fn streamFileContent(
+    arena: Allocator,
+    maker: *Maker,
+    step_index: Configuration.Step.Index,
+    w: *Io.Writer,
+    lazy_path_index: Configuration.LazyPath.Index,
+) !void {
+    const io = maker.graph.io;
+    const step = maker.stepByIndex(step_index);
+    const file_path = try maker.resolveLazyPathIndex(arena, lazy_path_index, step_index);
+    const file = file_path.root_dir.handle.openFile(io, file_path.sub_path, .{}) catch |err|
+        return step.fail(maker, "unable to open file {qf}: {t}", .{ file_path, err });
+    defer file.close(io);
+
+    var file_reader = file.reader(io, &.{});
+    _ = file_reader.interface.streamRemaining(w) catch |err| switch (err) {
+        error.ReadFailed => switch (file_reader.err.?) {
+            error.Canceled => |e| return e,
+            else => |e| return step.fail(maker, "failed to read from {qf}: {t}", .{ file_path, e }),
+        },
+        error.WriteFailed => return error.OutOfMemory,
+    };
+}
+
+fn convertPathValue(
+    arena: Allocator,
+    maker: *Maker,
+    step_index: Configuration.Step.Index,
+    lazy_path_index: Configuration.LazyPath.Index,
+) ![]u8 {
+    const path = try maker.resolveLazyPathIndex(arena, lazy_path_index, step_index);
+    return path.toString(arena);
 }

@@ -23,6 +23,9 @@ int foo();
 // #undef with underscored variable name
 #undef SOME_UNDERSCORED
 
+#undef FILE_CONTENT
+#undef FILE_PATH
+
 // #undef with extra tokens after variable name (ignored)
 #undef SOME_ONE extra ignored tokens
 
