@@ -2209,6 +2209,7 @@ pub fn create(gpa: Allocator, arena: Allocator, io: Io, diag: *CreateDiagnostic,
 
                 // Synchronize with other matching comments: ZigOnlyHashStuff
                 hash.add(use_llvm);
+                hash.add(options.config.legalize_all);
                 hash.add(options.config.use_lib_llvm);
                 hash.add(options.config.use_lld);
                 hash.add(options.config.use_new_linker);
@@ -3326,6 +3327,7 @@ fn addNonIncrementalStuffToCacheManifest(comp: *Compilation, man: *Cache.Manifes
     }
 
     man.hash.add(comp.config.use_llvm);
+    man.hash.add(comp.config.legalize_all);
     man.hash.add(comp.config.use_lib_llvm);
     man.hash.add(comp.config.use_lld);
     man.hash.add(comp.config.use_new_linker);
