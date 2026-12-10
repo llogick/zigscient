@@ -179,6 +179,13 @@ const Reader = struct {
     future: std.Io.Future(LoopError!void),
 };
 
+/// Loop-thread-only tracking for the reader lane's start diagnostics. `.failed`
+/// means `startReader` returned `null` at least once since the last successful
+/// start. The first failure and the recovery are each logged once at `debug`, so
+/// a transient `ConcurrencyUnavailable` is visible without logging on every
+/// retry (the loop retries once per inbound message).
+const LaneState = enum { not_started, failed, running };
+
 /// Whether client-bound announcements are closed; see `client_writes_closed`.
 pub fn clientWritesClosed(server: *const Server) bool {
     return server.client_writes_closed.load(.acquire);
@@ -314,6 +321,11 @@ pub fn loop(server: *Server) LoopError!void {
     var reader: ?*Reader = null;
     defer if (reader) |r| stopReader(server, r);
 
+    // Diagnostics for a lane that cannot start: the first failure and the
+    // recovery are logged once at `debug`, never per retry. Loop-thread only.
+    var lane_state: LaneState = .not_started;
+    var lane_failures: usize = 0;
+
     // P2.6b's one-message scout was removed: it used the same `Io.concurrent`
     // as the lane, so every condition that stopped the lane (OOM or thread-spawn
     // failure; `concurrent_limit` is `.unlimited` and single-threaded builds are
@@ -326,6 +338,19 @@ pub fn loop(server: *Server) LoopError!void {
         // later iterations, meanwhile reading directly.
         if (reader == null and server.status == .initialized) {
             reader = try startReader(server);
+            if (reader) |_| {
+                if (lane_state == .failed) {
+                    log.debug("reader lane started after {d} failed attempts", .{lane_failures});
+                    lane_failures = 0;
+                }
+                lane_state = .running;
+            } else {
+                lane_failures +|= 1;
+                if (lane_state != .failed) {
+                    log.debug("reader lane could not start; reading directly and retrying, so shutdown may wait for in-flight work", .{});
+                    lane_state = .failed;
+                }
+            }
         }
         // The reader publishes `shutdown_observed` only after enqueueing the
         // marker, so once the flag is visible the marker is in the queue. Drop
