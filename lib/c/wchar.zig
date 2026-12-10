@@ -137,16 +137,14 @@ fn wcsncat(noalias dst: [*:0]wchar_t, noalias src: [*:0]const wchar_t, max: usiz
     return dst[0..(dst_len + copying_len) :0].ptr;
 }
 
-fn wcschr(str: [*:0]const wchar_t, value: wchar_t) callconv(.c) ?[*:0]wchar_t {
-    const len = std.mem.len(str);
-
-    if (value == 0) return @constCast(str + len);
-    return @constCast(str[std.mem.findScalar(wchar_t, str[0..len], value) orelse return null ..]);
+fn wcschr(p: [*:0]const wchar_t, value: wchar_t) callconv(.c) ?[*:0]wchar_t {
+    const n = std.mem.findScalarSentinel(wchar_t, 0, p, value);
+    return if (p[n] == value) @constCast(p[n..]) else null;
 }
 
-fn wcsrchr(str: [*:0]const wchar_t, value: wchar_t) callconv(.c) ?[*:0]wchar_t {
-    // std.mem.len(str) + 1 to not special case '\0'
-    return @constCast(str[std.mem.findScalarLast(wchar_t, str[0..(std.mem.len(str) + 1)], value) orelse return null ..]);
+fn wcsrchr(p: [*:0]const wchar_t, value: wchar_t) callconv(.c) ?[*:0]wchar_t {
+    const n = std.mem.findScalarLastSentinel(wchar_t, 0, p, value);
+    return if (p[n] == value) @constCast(p[n..]) else null;
 }
 
 fn wcsspn(p: [*:0]const wchar_t, values: [*:0]const wchar_t) callconv(.c) usize {

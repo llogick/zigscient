@@ -1236,6 +1236,33 @@ test findScalarSentinel {
     try testing.expectEqual(7, findScalarSentinel(u8, 0, "foo bar", 0));
 }
 
+/// Returns the last index of a particular value in a sentinel-terminated pointer, or the index of the
+/// sentinel, if the searched for value is not found.
+///
+/// To distinguish between these two scenarios, make an equality check of the element at the
+/// returned index.
+///
+/// https://codeberg.org/ziglang/zig/issues/31630
+pub fn findScalarLastSentinel(comptime T: type, comptime sentinel: T, p: [*:sentinel]const T, value: T) usize {
+    if (value == sentinel) return findSentinel(T, sentinel, p);
+
+    var current = p;
+    var found: ?[*:sentinel]const T = null;
+    while (current[0] != sentinel) : (current += 1) {
+        if (current[0] == value) found = current;
+    }
+
+    return (found orelse current) - p;
+}
+
+test findScalarLastSentinel {
+    try testing.expectEqual(3, findScalarLastSentinel(u8, 0, "foo bar", ' '));
+    try testing.expectEqual(7, findScalarLastSentinel(u8, 0, "foo bar", 'x'));
+    try testing.expectEqual(7, findScalarLastSentinel(u8, 0, "foo bar", 0));
+    try testing.expectEqual(4, findScalarLastSentinel(u8, 0, "foo foo", 'f'));
+    try testing.expectEqual(6, findScalarLastSentinel(u8, 0, "foo foo", 'o'));
+}
+
 /// Returns the index of the first found value not equal to a particular value in a
 /// sentinel-terminated pointer, or the index of the sentinel, if no different value is found.
 ///
