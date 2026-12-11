@@ -1,5 +1,5 @@
 //! Completions based on a `InternPool.Index`.
-//! This is not the main implementation of code completions of ZLS!
+//! This is not the main implementation of the server's code completions!
 
 const std = @import("std");
 const InternPool = @import("InternPool.zig");

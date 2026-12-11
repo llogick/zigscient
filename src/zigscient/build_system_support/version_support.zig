@@ -2,12 +2,12 @@ const std = @import("std");
 
 pub fn isBuildSystemSupported(runtime_zig_version: std.SemanticVersion) bool {
     const build_options = @import("build_options");
-    const is_zls_version_tagged = build_options.semantic_version.pre == null;
+    const is_tagged_release = build_options.semantic_version.pre == null;
     const min_runtime_zig_version = comptime std.SemanticVersion.parse(build_options.minimum_runtime_zig_version_string) catch unreachable;
     return isBuildSystemSupportedInternal(
         min_runtime_zig_version,
         runtime_zig_version,
-        is_zls_version_tagged,
+        is_tagged_release,
     );
 }
 
@@ -17,7 +17,7 @@ fn isBuildSystemSupportedInternal(
     /// If set, a non-tagged zig version cannot be used when `minimum_runtime_zig_version` is a tagged version.
     /// Example: Zig `0.13.0-dev` cannot be used when the minimum Zig version is `0.12.0`.
     ///
-    /// Will be set iff ZLS is a tagged release.
+    /// Will be set if this server is a tagged release.
     strict: bool,
 ) bool {
     const minimum_version_is_tagged = minimum_zig_version.pre == null;
@@ -34,7 +34,7 @@ fn isBuildSystemSupportedInternal(
 
     if (strict and !version_is_tagged) {
         std.debug.assert(minimum_version_is_tagged);
-        // A tagged release of ZLS must be used with a tagged release of Zig.
+        // A tagged release of this server must be used with a tagged release of Zig.
         return false;
     }
 
@@ -61,14 +61,14 @@ fn isBuildSystemSupportedInternal(
 }
 
 test {
-    // The build system support must support the Zig version that ZLS is being built with
+    // The build system support must support the Zig version this server is built with
     const current_zig_version = @import("builtin").zig_version;
     try std.testing.expect(isBuildSystemSupported(current_zig_version));
-    const is_zls_version_tagged_release = current_zig_version.pre == null;
+    const zig_version_tagged = current_zig_version.pre == null;
 
-    if (is_zls_version_tagged_release) {
-        // A tagged release of ZLS should support the same tagged release of Zig
-        // Example: ZLS 0.12.0 should support Zig 0.12.x -- It is possible that ZLS requires a minimum patch version
+    if (zig_version_tagged) {
+        // A tagged release of this server should support the same tagged release of Zig
+        // Example: this server's 0.12.0 release should support Zig 0.12.x -- it may require a minimum patch version
         try std.testing.expect(isBuildSystemSupported(.{ .major = current_zig_version.major, .minor = current_zig_version.minor, .patch = 999 }));
     }
 }

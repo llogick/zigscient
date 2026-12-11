@@ -1,4 +1,4 @@
-//! Contains shared code between ZLS and its custom build system runner
+//! Contains shared code between the server and its custom build system runner
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -58,8 +58,8 @@ pub const BuildOnSaveSupport = union(enum) {
     unsupported_os: if (@TypeOf(os_support) == bool and !os_support) void else noreturn,
 
     // We can't rely on `std.Build.Watch.have_impl` because we need to
-    // check the runtime Zig version instead of Zig version that ZLS
-    // has been built with.
+    // check the runtime Zig version instead of the version this server
+    // was built with.
     pub const os_support = switch (builtin.os.tag) {
         .linux,
         .windows,

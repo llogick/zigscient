@@ -214,7 +214,7 @@ fn dispatchOf(msg: Message) Dispatch {
 pub const CreateOptions = struct {
     /// An implementation that doesn't support `concurrent` is permitted but will not be able to provide some features like build on save.
     io: std.Io,
-    /// Must be thread-safe unless the ZLS module is in single_threaded mode or the Io implementation has no parallelism.
+    /// Must be thread-safe unless this module is in single_threaded mode or the Io implementation has no parallelism.
     allocator: std.mem.Allocator,
     /// Must be set when running `loop`. Controls how the server will send and receive messages.
     transport: ?*lsp.Transport,
@@ -305,7 +305,7 @@ pub const LoopError = std.mem.Allocator.Error ||
     lsp.BaseProtocolHeader.ParseError ||
     error{ EndOfStream, ParseError };
 
-/// The main loop of ZLS
+/// The server's main loop
 pub fn loop(server: *Server) LoopError!void {
     std.debug.assert(server.transport != null);
     std.debug.assert(server.loop_thread == null); // one loop per server
