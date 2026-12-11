@@ -1,0 +1,39 @@
+#zig build-obj {
+--name test -fno-emit-bin
+-Mroot=test.zig
+#}
+
+#write test.zig {
+const Foo = struct {
+    a: undefined,
+};
+export fn entry1() void {
+    const foo: Foo = undefined;
+    _ = foo;
+}
+const global: undefined = undefined;
+export fn entry2() void {
+    _ = global;
+}
+export fn entry3() void {
+    const local: undefined = undefined;
+    _ = local;
+}
+export fn entry4() void {
+    const destructure: undefined, _ = undefined;
+    _ = destructure;
+}
+export fn entry5(param: undefined) void {
+    _ = param;
+}
+export fn entry6() undefined {}
+#}
+#update
+#check errors {
+test.zig:2:8: error: use of undefined value here causes illegal behavior
+test.zig:8:15: error: use of undefined value here causes illegal behavior
+test.zig:13:30: error: use of undefined value here causes illegal behavior
+test.zig:17:24: error: use of undefined value here causes illegal behavior
+test.zig:20:18: error: use of undefined value here causes illegal behavior
+test.zig:23:20: error: use of undefined value here causes illegal behavior
+#}

@@ -3513,9 +3513,9 @@ fn assignDestructureMaybeDecls(
                             .alloc
                         else
                             .alloc_mut;
-                        break :ptr try gz.addUnNode(tag, type_inst, node);
+                        break :ptr try gz.addUnNode(tag, type_inst, variable_node);
                     } else try gz.addAllocExtended(.{
-                        .node = node,
+                        .node = variable_node,
                         .type_inst = type_inst,
                         .align_inst = align_inst,
                         .is_const = is_const,
@@ -3530,9 +3530,9 @@ fn assignDestructureMaybeDecls(
                         } else tag: {
                             break :tag if (this_variable_comptime) .alloc_inferred_comptime_mut else .alloc_inferred_mut;
                         };
-                        break :ptr try gz.addNode(tag, node);
+                        break :ptr try gz.addNode(tag, variable_node);
                     } else try gz.addAllocExtended(.{
-                        .node = node,
+                        .node = variable_node,
                         .type_inst = .none,
                         .align_inst = align_inst,
                         .is_const = is_const,

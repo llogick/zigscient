@@ -2193,8 +2193,7 @@ fn analyzeNavType(
 
     const resolved_ty: Type = ty: {
         const uncoerced_type_ref = try sema.resolveInlineBody(&block, type_body, inst_resolved.inst);
-        const type_ref = try sema.coerce(&block, .type, uncoerced_type_ref, ty_src);
-        break :ty .fromInterned(type_ref.toInterned().?);
+        break :ty try sema.analyzeAsType(&block, ty_src, .type, uncoerced_type_ref);
     };
 
     try sema.ensureLayoutResolved(resolved_ty, block.nodeOffset(.zero), if (zir_decl.kind == .@"var") .variable else .constant);
