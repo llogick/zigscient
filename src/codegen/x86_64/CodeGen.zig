@@ -79714,6 +79714,18 @@ fn genBody(cg: *CodeGen, body: []const Air.Inst.Index) InnerError!void {
                 };
                 try res[0].finish(inst, &.{un_op}, &ops, cg);
             },
+            .freeze => {
+                const operand = air_datas[@backingInt(inst)].un_op;
+                var ops = try cg.tempsFromOperands(inst, .{operand});
+                ops[0].wrapInt(cg) catch |err| switch (err) {
+                    error.SelectFailed => return cg.fail("failed to select freeze {f} {f}", .{
+                        cg.typeOf(operand).fmt(zcu),
+                        ops[0].tracking(cg),
+                    }),
+                    else => |e| return e,
+                };
+                try ops[0].finish(inst, &.{operand}, &ops, cg);
+            },
             .cmp_lt,
             .cmp_lt_optimized,
             .cmp_lte,
@@ -186343,6 +186355,48 @@ const Temp = struct {
                 .{ ._, ._, .mov, .tmp0q, .ua(.src0, .add_umax), ._, ._ },
                 .{ ._, ._, .@"and", .memad(.dst0q, .add_size, -8), .tmp0q, ._, ._ },
             } },
+        }, .{
+            .src_constraints = .{ .{ .bool_vec = .dword }, .any, .any },
+            .patterns = &.{
+                .{ .src = .{ .mut_mem, .none, .none } },
+                .{ .src = .{ .to_mut_gpr, .none, .none } },
+            },
+            .dst_temps = .{ .{ .ref = .src0 }, .unused },
+            .each = .{ .once = &.{} },
+        }, .{
+            .required_features = .{ .@"64bit", null, null, null },
+            .src_constraints = .{ .{ .bool_vec = .qword }, .any, .any },
+            .patterns = &.{
+                .{ .src = .{ .mut_mem, .none, .none } },
+                .{ .src = .{ .to_mut_gpr, .none, .none } },
+            },
+            .dst_temps = .{ .{ .ref = .src0 }, .unused },
+            .each = .{ .once = &.{} },
+        }, .{
+            .required_features = .{ .sse, null, null, null },
+            .src_constraints = .{ .{ .bool_vec = .xword }, .any, .any },
+            .patterns = &.{
+                .{ .src = .{ .mut_mem, .none, .none } },
+                .{ .src = .{ .to_mut_sse, .none, .none } },
+            },
+            .dst_temps = .{ .{ .ref = .src0 }, .unused },
+            .each = .{ .once = &.{} },
+        }, .{
+            .required_features = .{ .avx, null, null, null },
+            .src_constraints = .{ .{ .bool_vec = .yword }, .any, .any },
+            .patterns = &.{
+                .{ .src = .{ .mut_mem, .none, .none } },
+                .{ .src = .{ .to_mut_sse, .none, .none } },
+            },
+            .dst_temps = .{ .{ .ref = .src0 }, .unused },
+            .each = .{ .once = &.{} },
+        }, .{
+            .src_constraints = .{ .any_bool_vec, .any, .any },
+            .patterns = &.{
+                .{ .src = .{ .to_mut_mem, .none, .none } },
+            },
+            .dst_temps = .{ .{ .ref = .src0 }, .unused },
+            .each = .{ .once = &.{} },
         }, .{
             .required_features = .{ .sse, null, null, null },
             .src_constraints = .{ .{ .scalar_exact_int = .{ .of = .xword, .is = 8 } }, .any, .any },

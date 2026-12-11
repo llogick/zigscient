@@ -2824,6 +2824,7 @@ fn genBodyInner(f: *Function, body: []const Air.Inst.Index) Error!void {
             .div_ceil  => try airBinBuiltinCall(f, inst, "divCeil", .big_temp_bits),
             .mod       => try airBinBuiltinCall(f, inst, "mod", .big_temp_bits),
             .abs       => try airUnBuiltinCall(f, inst, air_datas[@intFromEnum(inst)].ty_op.operand, "abs", .none),
+            .freeze    => try airUnBuiltinCall(f, inst, air_datas[@intFromEnum(inst)].un_op, "freeze", .bits),
 
             .add_wrap => try airBinBuiltinCall(f, inst, "addw", .bits),
             .sub_wrap => try airBinBuiltinCall(f, inst, "subw", .bits),

@@ -534,6 +534,7 @@ pub fn analyze(isel: *Select, air_body: []const Air.Inst.Index) !void {
         .tag_name,
         .error_name,
         .cmp_lte_errors_len,
+        .freeze,
         => {
             const un_op = air_data[@backingInt(air_inst_index)].un_op;
 

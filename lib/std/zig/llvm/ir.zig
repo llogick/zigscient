@@ -687,6 +687,7 @@ pub const ModuleBlock = struct {
             ModuleBlock.FunctionBlock.CallFast,
             ModuleBlock.FunctionBlock.FNeg,
             ModuleBlock.FunctionBlock.FNegFast,
+            ModuleBlock.FunctionBlock.Freeze,
             ModuleBlock.FunctionBlock.Binary,
             ModuleBlock.FunctionBlock.BinaryNoWrap,
             ModuleBlock.FunctionBlock.BinaryExact,
@@ -949,6 +950,15 @@ pub const ModuleBlock = struct {
 
             val: u32,
             fast_math: Builder.FastMath,
+        };
+
+        pub const Freeze = struct {
+            pub const ops = [_]AbbrevOp{
+                .{ .literal = @backingInt(ModuleBlock.FunctionBlock.Code.INST_FREEZE) },
+                ValueAbbrev,
+            };
+
+            val: u32,
         };
 
         pub const Binary = struct {

@@ -51,6 +51,7 @@ pub const Tag = enum {
     frame,
     Frame,
     frame_address,
+    freeze,
     has_decl,
     has_field,
     import,
@@ -529,6 +530,13 @@ pub const list = list: {
                 .tag = .frame_address,
                 .param_count = 0,
                 .illegal_outside_function = true,
+            },
+        },
+        .{
+            "@freeze",
+            .{
+                .tag = .freeze,
+                .param_count = 1,
             },
         },
         .{

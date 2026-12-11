@@ -465,6 +465,7 @@ fn genBody(self: *FuncGen, body: []const Air.Inst.Index, coverage_point: Air.Cov
             .int_from_ptr    => try self.airIntFromPtr(inst),
             .error_cast      => try self.airNopCast(inst),
             .error_from_int  => try self.airNopCast(inst),
+            .freeze          => try self.airFreeze(inst),
             .int_from_error  => try self.airNopCast(inst),
             .union_from_enum => try self.airUnionFromEnum(inst),
             .breakpoint      => try self.airBreakpoint(inst),
@@ -4948,6 +4949,12 @@ fn airNopCast(fg: *FuncGen, inst: Air.Inst.Index) Allocator.Error!Builder.Value 
     assert(isByRef(operand_ty, zcu) == isByRef(dest_ty, zcu));
     assert(operand_ty.abiSize(zcu) == dest_ty.abiSize(zcu));
     return fg.resolveInst(ty_op.operand);
+}
+
+fn airFreeze(fg: *FuncGen, inst: Air.Inst.Index) Allocator.Error!Builder.Value {
+    const un_op = fg.air.instructions.items(.data)[@backingInt(inst)].un_op;
+    const operand = try fg.resolveInst(un_op);
+    return fg.wip.un(.freeze, operand, "");
 }
 
 fn airPtrFromInt(fg: *FuncGen, inst: Air.Inst.Index) Allocator.Error!Builder.Value {

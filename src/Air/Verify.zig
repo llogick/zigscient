@@ -317,6 +317,22 @@ fn body(verify: *Verify, body_insts: []const Air.Inst.Index) Error!void {
                 }
             },
 
+            .freeze => {
+                const operand = data[@backingInt(inst)].un_op;
+                const operand_ty = air.typeOf(operand, ip);
+                if (!switch (operand_ty.scalarType(zcu).zigTypeTag(zcu)) {
+                    .int, .float, .bool => true,
+                    .optional, .pointer => operand_ty.isPtrAtRuntime(zcu),
+                    else => false,
+                }) {
+                    return verify.fail("operand is not a valid vector element type");
+                }
+
+                if (operand_ty.classify(zcu) != .runtime) {
+                    return verify.fail("operand type lacks runtime bits or is comptime-only");
+                }
+            },
+
             // int/float binary ops
             .add,
             .add_safe,
@@ -908,6 +924,22 @@ fn body(verify: *Verify, body_insts: []const Air.Inst.Index) Error!void {
                 }
             },
 
+            .trunc => {
+                const ty_op = data[@backingInt(inst)].ty_op;
+                const result_ty = ty_op.ty;
+                const operand_ty = air.typeOf(ty_op.operand, ip);
+                const scalar_ty = operand_ty.scalarType(zcu);
+                const result_scalar_ty = result_ty.scalarType(zcu);
+                if (scalar_ty.zigTypeTag(zcu) != .int) return verify.fail("operand is not an int or vector");
+                if (result_scalar_ty.zigTypeTag(zcu) != .int) return verify.fail("result is not an int or vector");
+                if (operand_ty.isVector(zcu) != result_ty.isVector(zcu))
+                    return verify.fail("operand and result type disagree on vectorness");
+                if (result_scalar_ty.intInfo(zcu).bits == scalar_ty.intInfo(zcu).bits)
+                    return verify.fail("trunc is a no-op");
+                if (result_scalar_ty.intInfo(zcu).bits > scalar_ty.intInfo(zcu).bits)
+                    return verify.fail("trunc result type has more bits than operand");
+            },
+
             .arg,
             .alloc,
             .ret_ptr,
@@ -939,7 +971,6 @@ fn body(verify: *Verify, body_insts: []const Air.Inst.Index) Error!void {
             .fpext,
             .int_cast,
             .int_cast_safe,
-            .trunc,
             .optional_payload,
             .optional_payload_ptr,
             .optional_payload_ptr_set,

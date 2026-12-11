@@ -1097,6 +1097,14 @@ pub const Inst = struct {
         /// Uses the `un_node` field.
         restore_err_ret_index_fn_entry,
 
+        /// Given a possibly undefined value, if it is undefined, returns an arbitrary but not
+        /// undefined value that is valid for that type.
+        ///
+        /// Supports types that are valid vector element types, and vectors of them.
+        ///
+        /// Uses the `un_node` field.
+        freeze,
+
         /// The ZIR instruction tag is one of the `Extended` ones.
         /// Uses the `extended` union field.
         extended,
@@ -1343,6 +1351,7 @@ pub const Inst = struct {
                 .validate_const,
                 .restore_err_ret_index_unconditional,
                 .restore_err_ret_index_fn_entry,
+                .freeze,
                 => false,
 
                 .@"break",
@@ -1625,6 +1634,7 @@ pub const Inst = struct {
                 .validate_array_init_ref_ty,
                 .array_init_elem_type,
                 .array_init_elem_ptr,
+                .freeze,
                 => false,
 
                 .extended => switch (data.extended.opcode) {
@@ -1722,6 +1732,7 @@ pub const Inst = struct {
                 .field_ptr_load = .pl_node,
                 .field_ptr_named = .pl_node,
                 .field_ptr_named_load = .pl_node,
+                .freeze = .un_node,
                 .func = .pl_node,
                 .func_inferred = .pl_node,
                 .func_fancy = .pl_node,
@@ -4377,6 +4388,7 @@ fn findTrackableInner(
         .save_err_ret_index,
         .restore_err_ret_index_unconditional,
         .restore_err_ret_index_fn_entry,
+        .freeze,
         => return,
 
         // Struct initializations need tracking, as they may create anonymous struct types.

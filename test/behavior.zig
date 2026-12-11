@@ -40,6 +40,7 @@ test {
     _ = @import("behavior/fn_delegation.zig");
     _ = @import("behavior/fn_in_struct_in_comptime.zig");
     _ = @import("behavior/for.zig");
+    _ = @import("behavior/freeze.zig");
     _ = @import("behavior/generics.zig");
     _ = @import("behavior/globals.zig");
     _ = @import("behavior/hasdecl.zig");

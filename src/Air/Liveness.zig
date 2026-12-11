@@ -577,6 +577,7 @@ fn analyzeInst(
         .cmp_lte_errors_len,
         .set_err_return_trace,
         .c_va_end,
+        .freeze,
         => {
             const operand = inst_datas[@backingInt(inst)].un_op;
             return analyzeOperands(a, pass, data, inst, .{ operand, .none, .none });

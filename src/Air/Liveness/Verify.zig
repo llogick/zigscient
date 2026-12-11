@@ -164,6 +164,7 @@ fn verifyBody(self: *Verify, body: []const Air.Inst.Index) Error!void {
             .cmp_lte_errors_len,
             .set_err_return_trace,
             .c_va_end,
+            .freeze,
             => {
                 const un_op = data[@backingInt(inst)].un_op;
                 try self.verifyInstOperands(inst, .{ un_op, .none, .none });

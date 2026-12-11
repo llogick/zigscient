@@ -2220,6 +2220,12 @@ pub fn isVector(ty: Type, zcu: *const Zcu) bool {
     return ty.zigTypeTag(zcu) == .vector;
 }
 
+/// If `ty` is a vector, returns the element type, otherwise returns `null`.
+pub fn vectorElemType(ty: Type, zcu: *const Zcu) ?Type {
+    if (!isVector(ty, zcu)) return null;
+    return childType(ty, zcu);
+}
+
 pub fn isArrayOrVector(ty: Type, zcu: *const Zcu) bool {
     return switch (ty.zigTypeTag(zcu)) {
         .array, .vector => true,

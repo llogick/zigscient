@@ -4,13 +4,13 @@
     .version = "0.18.0-dev",
     // The minimum Zig version that is required to compile and test this project.
     // Must be a Zig version that is downloadable from https://ziglang.org/download/ or a mirror.
-    .minimum_zig_version = "0.18.0-dev.1698+3099f2cc8",
+    .minimum_zig_version = "0.18.0-dev.1768+f02883736",
     // The minimum Zig version that the server's build system support can handle:
     // A breaking change to the Zig Build System should be handled by updating the server's build system support (see src/zigscient/build_system_support)
-    .minimum_runtime_zig_version = "0.18.0-dev.1698+3099f2cc8",
+    .minimum_runtime_zig_version = "0.18.0-dev.1768+f02883736",
     // Would like to be accurate even during a dev cycle,
     // but there isn't an easy way to automate this based on the last cherry-picked commit
-    .compiler_internals_version = "0.18.0-dev.1698+3099f2cc8",
+    .compiler_internals_version = "0.18.0-dev.1768+f02883736",
     // The integrated langref version. A valid Zig release version or "master"
     // Used in links to documentation, ie https://ziglang.org/documentation/0.16.0/
     .langref_version = "master",
@@ -31,8 +31,8 @@
             // .path = "../../../lws-lsp-kit",
         },
         .extended_zccs = .{
-            .url = "https://github.com/llogick/extended-zccs/archive/a0e224556bbae0b4bde4f8a04c33971dbf724895.tar.gz",
-            .hash = "extended_zccs-0.17.0-dev-zEaUNmWVDgDADYoP7BOnXF-iBoOda0qfnAWsdoZ2G89R",
+            .url = "https://github.com/llogick/extended-zccs/archive/b4684d7c37549d3292970a09f80d4f01fa2eda8b.tar.gz",
+            .hash = "extended_zccs-0.18.0-dev-zEaUNs6VDgCFMWMjr_ValjM1NP0nNxs_znCfm4ceDfnd",
             // .path = "../../../extended-zccs",
         },
         .tracy = .{

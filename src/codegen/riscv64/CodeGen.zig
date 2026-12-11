@@ -1450,6 +1450,8 @@ fn genBody(func: *Func, body: []const Air.Inst.Index) InnerError!void {
             .neg,
             => try func.airUnaryMath(inst, tag),
 
+            .freeze => @panic("TODO implement freeze instruction"),
+
             .add_with_overflow => try func.airAddWithOverflow(inst),
             .sub_with_overflow => try func.airSubWithOverflow(inst),
             .mul_with_overflow => try func.airMulWithOverflow(inst),

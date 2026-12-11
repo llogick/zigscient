@@ -932,6 +932,7 @@ fn builtinCall(astrl: *AstRlAnnotate, block: ?*Block, ri: ResultInfo, node: Ast.
         .pop_count,
         .byte_swap,
         .bit_reverse,
+        .freeze,
         => {
             _ = try astrl.expr(args[0], block, ResultInfo.none);
             return false;

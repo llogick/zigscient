@@ -1,0 +1,14 @@
+#zig build-obj {
+--name test -fno-emit-bin
+-Mroot=test.zig
+#}
+
+#write test.zig {
+export fn entry(a: f32) f32 {
+    return @freeze(a);
+}
+#}
+#update
+#check errors {
+test.zig:2:20: error: expected integer, bool, or vector; found "f32"
+#}

@@ -1768,6 +1768,22 @@ fn genInst(cg: *CodeGen, inst: Air.Inst.Index) InnerError!void {
             try cg.finishAir(inst, result, &.{un_op});
         },
 
+        .freeze => {
+            const un_op = cg.air.instructions.items(.data)[@backingInt(inst)].un_op;
+            const operand = try cg.resolveInst(un_op);
+            const ty = cg.typeOfIndex(inst);
+            const operand_ty = cg.typeOf(un_op);
+
+            if (ty.isVector(zcu) or operand_ty.isVector(zcu)) {
+                return cg.fail("TODO: implement AIR op: freeze for vectors", .{});
+            }
+
+            const int_ty: IntType = .fromType(cg, operand_ty);
+            const result = try cg.intWrap(int_ty, operand);
+
+            try cg.finishAir(inst, result, &.{un_op});
+        },
+
         .cmp_eq => cg.airCmp(inst, .eq),
         .cmp_gte => cg.airCmp(inst, .gte),
         .cmp_gt => cg.airCmp(inst, .gt),

@@ -13,5 +13,5 @@ export fn entry() void {
 #}
 #update
 #check errors {
-test.zig:3:27: error: expected integer, float, bool, or pointer for the vector element type; found '@Vector(4, u8)'
+test.zig:3:27: error: expected integer, float, bool, or pointer for the vector element type; found "@Vector(4, u8)"
 #}

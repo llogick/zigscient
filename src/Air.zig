@@ -292,6 +292,13 @@ pub const Inst = struct {
         /// enum and the operand is not a valid value of this type;
         /// i.e. equivalent to a safety check based on `.is_named_enum_value`
         bit_cast_safe,
+        /// Given a possibly undefined value, if it is undefined, returns an arbitrary but not
+        /// undefined value that is valid for that type.
+        ///
+        /// Supports types that are valid vector element types, and vectors of them.
+        ///
+        /// Uses the `un_op` field. Type is same as operand.
+        freeze,
         /// Cast a pointer to a different pointer type. The result type is a slice iff the operand
         /// type is a slice (the length of the slice does not change). All other pointer attributes
         /// except for the address space may change.
@@ -1668,6 +1675,7 @@ pub fn typeOfIndex(air: *const Air, inst: Air.Inst.Index, ip: *const InternPool)
         .trunc_float,
         .neg,
         .neg_optimized,
+        .freeze,
         => return air.typeOf(datas[@backingInt(inst)].un_op, ip),
 
         .cmp_lt,
@@ -2147,6 +2155,7 @@ pub fn mustLower(air: Air, inst: Air.Inst.Index, ip: *const InternPool) bool {
         .work_group_id,
         .legalize_vec_elem_val,
         .spirv_runtime_array_len,
+        .freeze,
         => false,
 
         .is_non_null_ptr, .is_null_ptr, .is_non_err_ptr, .is_err_ptr => air.typeOf(data.un_op, ip).isVolatilePtrIp(ip),

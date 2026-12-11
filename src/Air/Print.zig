@@ -230,6 +230,7 @@ const Writer = struct {
             .cmp_lte_errors_len,
             .set_err_return_trace,
             .c_va_end,
+            .freeze,
             => try w.writeUnOp(s, inst),
 
             .trap,

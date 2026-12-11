@@ -5117,6 +5117,26 @@ fn cmpxchgWeakButNotAtomic(comptime T: type, ptr: *T, expected_value: T, new_val
     </p>
     {#header_close#}
 
+{#header_open|@freeze#}
+<pre>{#syntax#}@freeze(value: anytype) @TypeOf(value){#endsyntax#}</pre>
+<p>If the argument is {#syntax#}undefined{#endsyntax#}, returns an arbitrary, but not
+{#syntax#}undefined{#endsyntax#}, value of the type.
+Otherwise, this builtin is a no-op and returns the input argument. All uses of a value returned
+by the same {#syntax#}@freeze{#endsyntax#} call are guaranteed to always observe the same value, while different
+{#syntax#}@freeze{#endsyntax#} calls may yield different values.</p>
+
+<p>Only {#link|Integers#}, {#syntax#}bool{#endsyntax#}, and {#link|Vectors#}
+are allowed. Vectors are frozen element-wise.</p>
+
+<p>A value that is known to be {#syntax#}undefined{#endsyntax#} at {#link|comptime#} always returns these values:</p>
+<table>
+<tr><th>Type</th><th>{#syntax#}comptime{#endsyntax#} value</th></tr>
+<tr><td>{#syntax#}bool{#endsyntax#}</td><td>{#syntax#}false{#endsyntax#}</td></tr>
+<tr><td>{#link|Integers#}</td><td>{#syntax#}0{#endsyntax#}</td></tr>
+</table>
+
+{#header_close#}
+
     {#header_open|@fromBackingInt#}
     <pre>{#syntax#}@fromBackingInt(backing_int: BackingInt(T)) T{#endsyntax#}</pre>
     <p>
