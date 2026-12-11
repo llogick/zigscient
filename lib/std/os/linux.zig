@@ -193,7 +193,7 @@ pub const SYS = switch (native_arch) {
     else
         syscalls.X64,
     .xtensa, .xtensaeb => syscalls.Xtensa,
-    else => @compileError("The Zig Standard Library is missing syscall definitions for the target CPU architecture"),
+    else => @compileError("The Zig Standard Module is missing syscall definitions for the target CPU architecture"),
 };
 
 pub const MAP_TYPE = enum(u4) {

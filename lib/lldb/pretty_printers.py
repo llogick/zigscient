@@ -1,8 +1,8 @@
-# pretty printing for the zig language, zig standard library, and zig compiler.
+# pretty printing for the zig language, Zig Standard Module, and zig compiler.
 # put commands in ~/.lldbinit to run them automatically when starting lldb
 # `command script import /path/to/zig/lib/lldb/pretty_printers.py` to import this file
 # `type category enable zig.lang` to enable pretty printing for the zig language
-# `type category enable zig.std` to enable pretty printing for the zig standard library
+# `type category enable zig.std` to enable pretty printing for the Zig Standard Module
 # `type category enable zig.compiler` to enable pretty printing for the zig compiler
 import lldb
 import re
@@ -244,7 +244,7 @@ class zig_TaggedUnion_SynthProvider:
         except: return -1
     def get_child_at_index(self, index): return (self.tag, self.payload)[index] if index in range(2) else None
 
-# Define Zig Standard Library (for programs compiled with the llvm backend)
+# Define Zig Standard Module (for programs compiled with the llvm backend)
 
 class std_MultiArrayList_SynthProvider:
     def __init__(self, value, _=None): self.value = value
@@ -958,7 +958,7 @@ def __lldb_init_module(debugger, _=None):
     add(debugger, category='zig.lang', regex=True, type='^\\?', identifier='zig_Optional', synth=True, summary=True)
     add(debugger, category='zig.lang', regex=True, type='^(error{.*}|anyerror)!', identifier='zig_ErrorUnion', synth=True, inline_children=True, summary=True)
 
-    # Initialize Zig Standard Library (for programs compiled with the llvm backend)
+    # Initialize Zig Standard Module (for programs compiled with the llvm backend)
     add(debugger, category='zig.std', type='mem.Allocator', summary='${var.ptr}')
     add(debugger, category='zig.std', regex=True, type='^multi_array_list\\.MultiArrayList\\(.*\\)$', identifier='std_MultiArrayList', synth=True, expand=True, summary='len=${var.len} capacity=${var.capacity}')
     add(debugger, category='zig.std', regex=True, type='^multi_array_list\\.MultiArrayList\\(.*\\)\\.Slice$', identifier='std_MultiArrayList_Slice', synth=True, expand=True, summary='len=${var.len} capacity=${var.capacity}')

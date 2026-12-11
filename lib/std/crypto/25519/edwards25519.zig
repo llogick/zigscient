@@ -239,7 +239,7 @@ pub const Edwards25519 = struct {
     // This requires the scalar to be converted to non-adjacent form.
     // Based on real-world benchmarks, we only use this for multi-scalar multiplication.
     // NAF could be useful to half the size of precomputation tables, but we intentionally
-    // avoid these to keep the standard library lightweight.
+    // avoid these to keep the Zig Standard Module lightweight.
     fn pcMul(pc: *const [9]Edwards25519, s: [32]u8, comptime vartime: bool) IdentityElementError!Edwards25519 {
         std.debug.assert(vartime);
         const e = slide(s);

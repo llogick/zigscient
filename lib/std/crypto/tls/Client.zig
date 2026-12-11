@@ -1691,9 +1691,9 @@ fn tryDownloadRootCert(chain: *Certificate.Chain, options: *const Options) !void
     return error.TlsCertificateNotVerified;
 }
 
-/// The priority order here is chosen based on what crypto algorithms Zig has
-/// available in the standard library as well as what is faster. Following are
-/// a few data points on the relative performance of these algorithms.
+/// The priority order here is chosen based on what crypto algorithms Zig has available in the Zig
+/// Standard Module as well as what is faster. Following are a few data points on the relative
+/// performance of these algorithms.
 ///
 /// Measurement taken with 0.11.0-dev.810+c2f5848fe
 /// on x86_64-linux Intel(R) Core(TM) i9-9980HK CPU @ 2.40GHz:

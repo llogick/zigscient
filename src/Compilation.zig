@@ -1384,10 +1384,11 @@ pub const CreateOptions = struct {
     /// test`, in which `root_mod` is the test runner, and `main_mod` is the
     /// user's source file which has the tests.
     main_mod: ?*Module = null,
-    /// This is provided so that the API user has a chance to tweak the
-    /// per-module settings of the standard library.
-    /// When this is null, a default configuration of the std lib is created
-    /// based on the settings of root_mod.
+    /// This is provided so that the API user has a chance to tweak the per-module settings of the
+    /// Zig Standard Module.
+    ///
+    /// When this is null, a default configuration of the std lib is created based on the settings
+    /// of root_mod.
     std_mod: ?*Module = null,
     root_name: []const u8,
     sysroot: ?[]const u8 = null,
@@ -1778,9 +1779,9 @@ pub fn create(gpa: Allocator, arena: Allocator, io: Io, diag: *CreateDiagnostic,
             try options.root_mod.deps.putNoClobber(arena, "ubsan_rt", ubsan_rt_mod);
         }
 
-        // Like with ubsan_rt we want to go through the `_ = @import("zigc")`
-        // approach if possible since it uses even more of the standard library
-        // and can thus reduce further unnecesary bloat.
+        // Like with ubsan_rt we want to go through the `_ = @import("zigc")` approach if possible
+        // since it uses even more of the Zig Standard Module and can thus reduce further unnecesary
+        // bloat.
         const zigc_strat: RtStrat = s: {
             if (options.skip_linker_dependencies) break :s .none;
             if (target.ofmt == .c) break :s .none;

@@ -448,7 +448,7 @@ pub fn build(b: *std.Build) !void {
         null;
 
     const fmt_include_paths = b.pathList(&.{ "lib", "src", "test", "tools", "build.zig", "build.zig.zon" });
-    const fmt_exclude_paths = b.pathList(&.{"test/behavior/zon"});
+    const fmt_exclude_paths = b.pathList(&.{ "test/behavior/zon", "doc/build/fmt_check" });
     const do_fmt = b.addFmt(.{
         .paths = fmt_include_paths,
         .exclude_paths = fmt_exclude_paths,

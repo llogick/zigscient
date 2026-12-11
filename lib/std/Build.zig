@@ -702,6 +702,9 @@ pub fn addFail(b: *Build, error_msg: []const u8) *Step.Fail {
     return Step.Fail.create(b, error_msg);
 }
 
+/// This step has two modes:
+/// * Modify mode: directly modify source files, formatting them in place.
+/// * Check mode: fail the step if a non-conforming file is found.
 pub fn addFmt(b: *Build, options: Step.Fmt.Options) *Step.Fmt {
     return Step.Fmt.create(b, options);
 }

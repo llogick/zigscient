@@ -1908,7 +1908,7 @@ const X86 = struct {
             //
             // x86-macos sometimes uses different mappings (ebp and esp are reversed when the unwind
             // information is from `__eh_frame`). This deviation is not considered here, because
-            // x86-macos is a deprecated target which is not supported by the Zig Standard Library.
+            // x86-macos is a deprecated target which is not supported by the Zig Standard Module.
             0...8 => return @ptrCast(&ctx.gprs.values[register_num]),
 
             9 => return error.UnsupportedRegister, // eflags

@@ -349,7 +349,7 @@ pub const Os = struct {
 
     /// The version ranges here represent the minimum OS version to be supported
     /// and the maximum OS version to be supported. The default values represent
-    /// the range that the Zig Standard Library bases its abstractions on.
+    /// the range that the Zig Standard Module bases its abstractions on.
     ///
     /// The minimum version of the range is the main setting to tweak for a target.
     /// Usually, the maximum target OS version will remain the default, which is
@@ -378,7 +378,7 @@ pub const Os = struct {
         linux: LinuxVersionRange,
         windows: WindowsVersion.Range,
 
-        /// The default `VersionRange` represents the range that the Zig Standard Library
+        /// The default `VersionRange` represents the range that the Zig Standard Module
         /// bases its abstractions on.
         pub fn default(arch: Cpu.Arch, tag: Tag, abi: Abi) VersionRange {
             return switch (tag) {

@@ -385,26 +385,10 @@ th pre code {
   <dt>Maintainable</dt><dd>Precisely communicate intent to the compiler and
     other programmers. The language imposes a low overhead to reading code and is
     resilient to changing requirements and environments.</dd>
+  <dt>General-Purpose</dt><dd>If it's a computer, Zig is the right tool for the job.</dd>
 </dl>
-<p>
-Often the most efficient way to learn something new is to see examples, so
-this documentation shows how to use each of Zig's features. It is
-all on one page so you can search with your browser's search tool.
-</p>
-<p>
-The code samples in this document are compiled and tested as part of the main test suite of Zig.
-</p>
-<p>
-This HTML document depends on no external files, so you can use it offline.
-</p>
-{#header_close#}
-
-{#header_open|Zig Standard Module#}
-<p>Zig is distributed with commonly used algorithms, data structures, and definitions that are always
-available using {#syntax#}@import("std"){#endsyntax#}.</p>
-<p>Standard module documentation can be viewed via:</p>
-{#shell_samp#}zig std{#end_shell_samp#}
-{#see_also|@import#}
+<p>The code samples in this document are compiled and tested as part of the main test suite of Zig.
+It depends on no external files so it can be used offline.</p>
 {#header_close#}
 
 {#header_open|Hello World#}
@@ -423,7 +407,7 @@ there is a simpler API:
 In this case, the {#syntax#}!{#endsyntax#} may be omitted from the return
 type of <code>main</code> because no errors are returned from the function.
 </p>
-{#see_also|Values|Tuples|@import|Errors|Entry Point|Source Encoding|try#}
+{#see_also|@import|Standard Module|Errors|Entry Point|Values|Tuples|try#}
 {#header_close#}
 
 {#header_open|Comments#}
@@ -889,13 +873,14 @@ implementation feature, not a language semantic, so it is not guaranteed to be o
 </p>
 <p>
   <kbd>zig test</kbd> is a tool that creates and runs a test build. By default, it builds and runs an
-  executable program using the <em>default test runner</em> provided by the {#link|Zig Standard Module#}
+  executable program using the <em>default test runner</em> provided by the {#link|Standard Module#}
   as its main entry point. During the build, {#syntax#}test{#endsyntax#} declarations found while
   {#link|resolving|File and Declaration Discovery#} the given Zig source file are included for the default test runner
   to run and report on.
 </p>
 <aside>
-  This documentation discusses the features of the default test runner as provided by the Zig Standard Module.
+  This documentation discusses the features of the default test runner as provided by the
+  {#link|Standard Module#}.
   Its source code is located in <code class="file">lib/compiler/test_runner.zig</code>.
 </aside>
 <p>
@@ -978,7 +963,7 @@ implementation feature, not a language semantic, so it is not guaranteed to be o
 
 {#header_open|Report Memory Leaks#}
 <p>
-  When code allocates {#link|Memory#} using the {#link|Zig Standard Module#}'s testing allocator,
+  When code allocates {#link|Memory#} using the {#link|Standard Module#}'s testing allocator,
   {#syntax#}std.testing.allocator{#endsyntax#}, the default test runner will report any leaks that are
   found from using the testing allocator:
 </p>
@@ -996,19 +981,19 @@ implementation feature, not a language semantic, so it is not guaranteed to be o
 {#header_close#}
 {#header_open|Test Output and Logging#}
 <p>
-  The default test runner and the Zig Standard Module's testing namespace output messages to standard error.
+  The default test runner and the {#link|Standard Module#}'s testing namespace output messages to standard error.
 </p>
 {#header_close#}
 {#header_open|The Testing Namespace#}
 <p>
-  The Zig Standard Module's <code>testing</code> namespace contains useful functions to help
+  The {#link|Standard Module#}'s <code>testing</code> namespace contains useful functions to help
   you create tests. In addition to the <code>expect</code> function, this document uses a couple of more functions
   as exemplified here:
 </p>
 {#code|testing_namespace.zig#}
 
-<p>The Zig Standard Module also contains functions to compare {#link|Slices#}, strings, and more. See the rest of the
-  {#syntax#}std.testing{#endsyntax#} namespace in the {#link|Zig Standard Module#} for more available functions.</p>
+<p>The {#link|Standard Module#} also contains functions to compare {#link|Slices#}, strings, and more. See the rest of the
+  {#syntax#}std.testing{#endsyntax#} namespace in the {#link|Standard Module#} for more available functions.</p>
 {#header_close#}
 {#header_open|Test Tool Documentation#}
 <p>
@@ -1151,7 +1136,7 @@ and to any {#link|integer|Integers#} type when there is no fractional component.
 
 <p>
 There is no syntax for NaN, infinity, or negative infinity. For these special values,
-one must use the standard library:
+one must use the {#link|Standard Module#}:
 </p>
 {#code|float_special_values.zig#}
 
@@ -3332,7 +3317,7 @@ fn createFoo(param: i32) !Foo {
     </p>
     <p>
     This is especially useful for functions which return different error sets depending
-    on {#link|comptime#} branches. For example, the Zig Standard Module uses
+    on {#link|comptime#} branches. For example, the {#link|Standard Module#} uses
     {#syntax#}LinuxFileOpenError || WindowsFileOpenError{#endsyntax#} for the error set of opening
     files.
     </p>
@@ -4321,11 +4306,12 @@ fn performFn(start_value: i32) i32 {
     {#code|poc_print_fn.zig#}
 
     <p>
-    This is a proof of concept implementation; the actual function in the standard library has more
+    This is a proof of concept implementation; the actual function in the {#link|Standard Module#} has more
     formatting capabilities.
     </p>
     <p>
-    Note that this is not hard-coded into the Zig compiler; this is userland code in the standard library.
+    Note that this is not hard-coded into the Zig compiler; this is userland code in the
+    {#link|Standard Module#}.
     </p>
     <p>
     When this function is analyzed from our example code above, Zig partially evaluates the function
@@ -5200,7 +5186,7 @@ are allowed. Vectors are frozen element-wise.</p>
     if the builtin call was replaced by the ZON file contents.</p>
     <p>The following modules are always available for import:</p>
     <ul>
-        <li>{#syntax#}@import("std"){#endsyntax#} - Zig Standard Module</li>
+        <li>{#syntax#}@import("std"){#endsyntax#} - {#link|Standard Module#}</li>
         <li>{#syntax#}@import("builtin"){#endsyntax#} - Target-specific information. The command <code>zig build-exe --show-builtin</code> outputs the source to stdout for reference.</li>
         <li>{#syntax#}@import("root"){#endsyntax#} - Alias for the root module. In typical project structures, this means it refers back to <code>src/main.zig</code>.
         </li>
@@ -6342,8 +6328,8 @@ are allowed. Vectors are frozen element-wise.</p>
     {#code|runtime_overflow.zig#}
 
     {#header_close#}
-    {#header_open|Standard Library Math Functions#}
-    <p>These functions provided by the standard library return possible errors.</p>
+    {#header_open|Standard Module Math Functions#}
+    <p>These functions provided by the {#link|Standard Module#} return possible errors.</p>
     <ul>
         <li>{#syntax#}@import("std").math.add{#endsyntax#}</li>
         <li>{#syntax#}@import("std").math.sub{#endsyntax#}</li>
@@ -6764,73 +6750,81 @@ are allowed. Vectors are frozen element-wise.</p>
     {#builtin#}
     {#see_also|Optimization Mode#}
     {#header_close#}
-    {#header_open|Compilation Model#}
-    <p>
-    A Zig compilation is separated into <em>modules</em>. Each module is a collection of Zig source files,
-    one of which is the module's <em>root source file</em>. Each module can <em>depend</em> on any number of
-    other modules, forming a directed graph (dependency loops between modules are allowed). If module A
-    depends on module B, then any Zig source file in module A can import the <em>root source file</em> of
-    module B using {#syntax#}@import{#endsyntax#} with the module's name. In essence, a module acts as an
-    alias to import a Zig source file (which might exist in a completely separate part of the filesystem).
-    </p>
-    <p>
-    A simple Zig program compiled with <code>zig build-exe</code> has two key modules: the one containing your
-    code, known as the "main" or "root" module, and the standard library. Your module <em>depends on</em>
-    the standard library module under the name "std", which is what allows you to write
-    {#syntax#}@import("std"){#endsyntax#}! In fact, every single module in a Zig compilation &mdash; including
-    the standard library itself &mdash; implicitly depends on the standard library module under the name "std".
-    </p>
-    <p>
-    The "root module" (the one provided by you in the <code>zig build-exe</code> example) has a special
-    property. Like the standard library, it is implicitly made available to all modules (including itself),
-    this time under the name "root". So, {#syntax#}@import("root"){#endsyntax#} will always be equivalent to
-    {#syntax#}@import{#endsyntax#} of your "main" source file (often, but not necessarily, named
-    <code>main.zig</code>).
-    </p>
-    {#header_open|Source File Structs#}
-    <p>
-    Every Zig source file is implicitly a {#syntax#}struct{#endsyntax#} declaration; you can imagine that
-    the file's contents are literally surrounded by {#syntax#}struct { ... }{#endsyntax#}. This means that
-    as well as declarations, the top level of a file is permitted to contain fields:
-    </p>
-    {#code|TopLevelFields.zig#}
-    <p>
-    Such files can be instantiated just like any other {#syntax#}struct{#endsyntax#} type. A file's "root
-    struct type" can be referred to within that file using {#link|@This#}.
-    </p>
-    {#header_close#}
-    {#header_open|File and Declaration Discovery#}
-    <p>
-    Zig places importance on the concept of whether any piece of code is <em>semantically analyzed</em>; in
-    essence, whether the compiler "looks at" it. What code is analyzed is based on what files and
-    declarations are "discovered" from a certain point. This process of "discovery" is based on a simple set
-    of recursive rules:
-    </p>
-    <ul>
-      <li>If a call to {#syntax#}@import{#endsyntax#} is analyzed, the file being imported is analyzed.</li>
-      <li>If a type (including a file) is analyzed, all {#syntax#}comptime{#endsyntax#} and {#syntax#}export{#endsyntax#} declarations within it are analyzed.</li>
-      <li>If a type (including a file) is analyzed, and the compilation is for a {#link|test|Zig Test#}, and the module the type is within is the root module of the compilation, then all {#syntax#}test{#endsyntax#} declarations within it are also analyzed.</li>
-      <li>If a reference to a named declaration (i.e. a usage of it) is analyzed, the declaration being referenced is analyzed. Declarations are order-independent, so this reference may be above or below the declaration being referenced, or even in another file entirely.</li>
-    </ul>
-    <p>
-    That's it! Those rules define how Zig files and declarations are discovered. All that remains is to
-    understand where this process <em>starts</em>.
-    </p>
-    <p>
-    The answer to that is the root of the standard library: every Zig compilation begins by analyzing the
-    file <code>lib/std/std.zig</code>. This file contains a {#syntax#}comptime{#endsyntax#} declaration
-    which imports {#syntax#}lib/std/start.zig{#endsyntax#}, and that file in turn uses
-    {#syntax#}@import("root"){#endsyntax#} to reference the "root module"; so, the file you provide as your
-    main module's root source file is effectively also a root, because the standard library will always
-    reference it.
-    </p>
-    <p>
-    It is often desirable to make sure that certain declarations &mdash; particularly {#syntax#}test{#endsyntax#}
-    or {#syntax#}export{#endsyntax#} declarations &mdash; are discovered. Based on the above rules, a common
-    strategy for this is to use {#syntax#}@import{#endsyntax#} within a {#syntax#}comptime{#endsyntax#} or
-    {#syntax#}test{#endsyntax#} block:
-    </p>
-    {#syntax_block|zig|force_file_discovery.zig#}
+
+{#header_open|Compilation Model#}
+<p>
+A Zig compilation is separated into <em>modules</em>. Each module is a collection of Zig source files,
+one of which is the module's <em>root source file</em>. Each module can <em>depend</em> on any number of
+other modules, forming a directed graph (dependency loops between modules are allowed). If module A
+depends on module B, then any Zig source file in module A can import the <em>root source file</em> of
+module B using {#syntax#}@import{#endsyntax#} with the module's name. In essence, a module acts as an
+alias to import a Zig source file (which might exist in a completely separate part of the filesystem).
+</p>
+<p>
+A simple Zig program compiled with <code>zig build-exe</code> has two key modules: the one containing your
+code, known as the "main" or "root" module, and the {#link|Standard Module#}. Your module <em>depends on</em>
+the {#link|Standard Module#} under the name "std", which is what allows you to write
+{#syntax#}@import("std"){#endsyntax#}! In fact, every single module in a Zig compilation &mdash; including
+the {#link|Standard Module#} itself &mdash; implicitly depends on the {#link|Standard Module#} under the name "std".
+</p>
+<p>
+The "root module" (the one provided by you in the <code>zig build-exe</code> example) has a special
+property. Like the {#link|Standard Module#}, it is implicitly made available to all modules (including itself),
+this time under the name "root". So, {#syntax#}@import("root"){#endsyntax#} will always be equivalent to
+{#syntax#}@import{#endsyntax#} of your "main" source file (often, but not necessarily, named
+<code>main.zig</code>).
+</p>
+
+{#header_open|Standard Module#}
+<p>Zig is distributed with commonly used algorithms, data structures, and definitions that are always
+available using {#syntax#}@import("std"){#endsyntax#}.</p>
+{#see_also|@import#}
+{#header_close#}
+
+{#header_open|Source File Structs#}
+<p>
+Every Zig source file is implicitly a {#syntax#}struct{#endsyntax#} declaration; you can imagine that
+the file's contents are literally surrounded by {#syntax#}struct { ... }{#endsyntax#}. This means that
+as well as declarations, the top level of a file is permitted to contain fields:
+</p>
+{#code|TopLevelFields.zig#}
+<p>
+Such files can be instantiated just like any other {#syntax#}struct{#endsyntax#} type. A file's "root
+struct type" can be referred to within that file using {#link|@This#}.
+</p>
+{#header_close#}
+{#header_open|File and Declaration Discovery#}
+<p>
+Zig places importance on the concept of whether any piece of code is <em>semantically analyzed</em>; in
+essence, whether the compiler "looks at" it. What code is analyzed is based on what files and
+declarations are "discovered" from a certain point. This process of "discovery" is based on a simple set
+of recursive rules:
+</p>
+<ul>
+  <li>If a call to {#syntax#}@import{#endsyntax#} is analyzed, the file being imported is analyzed.</li>
+  <li>If a type (including a file) is analyzed, all {#syntax#}comptime{#endsyntax#} and {#syntax#}export{#endsyntax#} declarations within it are analyzed.</li>
+  <li>If a type (including a file) is analyzed, and the compilation is for a {#link|test|Zig Test#}, and the module the type is within is the root module of the compilation, then all {#syntax#}test{#endsyntax#} declarations within it are also analyzed.</li>
+  <li>If a reference to a named declaration (i.e. a usage of it) is analyzed, the declaration being referenced is analyzed. Declarations are order-independent, so this reference may be above or below the declaration being referenced, or even in another file entirely.</li>
+</ul>
+<p>
+That's it! Those rules define how Zig files and declarations are discovered. All that remains is to
+understand where this process <em>starts</em>.
+</p>
+<p>
+The answer to that is the root of the {#link|Standard Module#}: every Zig compilation begins by analyzing the
+file <code>lib/std/std.zig</code>. This file contains a {#syntax#}comptime{#endsyntax#} declaration
+which imports {#syntax#}lib/std/start.zig{#endsyntax#}, and that file in turn uses
+{#syntax#}@import("root"){#endsyntax#} to reference the "root module"; so, the file you provide as your
+main module's root source file is effectively also a root, because the {#link|Standard Module#} will always
+reference it.
+</p>
+<p>
+It is often desirable to make sure that certain declarations &mdash; particularly {#syntax#}test{#endsyntax#}
+or {#syntax#}export{#endsyntax#} declarations &mdash; are discovered. Based on the above rules, a common
+strategy for this is to use {#syntax#}@import{#endsyntax#} within a {#syntax#}comptime{#endsyntax#} or
+{#syntax#}test{#endsyntax#} block:
+</p>
+{#syntax_block|zig|force_file_discovery.zig#}
 comptime {
   // This will ensure that the file 'api.zig' is always discovered (as long as this file is discovered).
   // It is useful if 'api.zig' contains important exported declarations.
@@ -6856,64 +6850,68 @@ test {
 }
 
 const builtin = @import("builtin");
-    {#end_syntax_block#}
-    {#header_close#}
-    {#header_open|Special Root Declarations#}
-    <p>
-    Because the root module's root source file is always accessible using
-    {#syntax#}@import("root"){#endsyntax#}, is is sometimes used by libraries &mdash; including the Zig Standard
-    Library &mdash; as a place for the program to expose some "global" information to that library. The Zig
-    Standard Library will look for several declarations in this file.
-    </p>
-    {#header_open|Entry Point#}
-    <p>
-    When building an executable, the most important thing to be looked up in this file is the program's
-    <em>entry point</em>. Most commonly, this is a function named {#syntax#}main{#endsyntax#}, which
-    {#syntax#}std.start{#endsyntax#} will call just after performing important initialization work.
-    </p>
-    <p>
-    Alternatively, the presence of a declaration named {#syntax#}_start{#endsyntax#} (for instance,
-    {#syntax#}pub const _start = {};{#endsyntax#}) will disable the default {#syntax#}std.start{#endsyntax#}
-    logic, allowing your root source file to export a low-level entry point as needed.
-    </p>
-    {#code|entry_point.zig#}
-    <p>
-    If the Zig compilation links libc, the {#syntax#}main{#endsyntax#} function can optionally be an
-    {#syntax#}export fn{#endsyntax#} which matches the signature of the C <code>main</code> function:
-    </p>
-    {#code|libc_export_entry_point.zig#}
-    <p>
-    {#syntax#}std.start{#endsyntax#} may also use other entry point declarations in certain situations, such
-    as {#syntax#}wWinMain{#endsyntax#} or {#syntax#}EfiMain{#endsyntax#}. Refer to the
-    {#syntax#}lib/std/start.zig{#endsyntax#} logic for details of these declarations.
-    </p>
-    {#header_close#}
-    {#header_open|Standard Library Options#}
-    <p>
-    The standard library also looks for a declaration in the root module's root source file named
-    {#syntax#}std_options{#endsyntax#}. If present, this declaration is expected to be a struct of type
-    {#syntax#}std.Options{#endsyntax#}, and allows the program to customize some standard library
-    functionality, such as the {#syntax#}std.log{#endsyntax#} implementation.
-    </p>
-    {#code|std_options.zig#}
-    {#header_close#}
-    {#header_open|Panic Handler#}
-    <p>
-    The Zig Standard Module looks for a declaration named {#syntax#}panic{#endsyntax#} in the root module's
-    root source file. If present, it is expected to be a {#link|Namespace#} with declarations
-    providing different panic handlers.
-    </p>
-    <p>
-    See {#syntax#}std.debug.simple_panic{#endsyntax#} for a basic implementation of this namespace.
-    </p>
-    <p>
-    Overriding how the panic handler actually outputs messages, but keeping the formatted safety panics
-    which are enabled by default, can be easily achieved with {#syntax#}std.debug.FullPanic{#endsyntax#}:
-    </p>
-    {#code|panic_handler.zig#}
-    {#header_close#}
-    {#header_close#}
-    {#header_close#}
+{#end_syntax_block#}
+{#header_close#}
+
+{#header_open|Special Root Declarations#}
+<p>Because the root module's root source file is always accessible using
+{#syntax#}@import("root"){#endsyntax#}, is is sometimes used by libraries &mdash; including the
+{#link|Standard Module#} &mdash; as a place for the program to expose some "global" information to that library.
+The {#link|Standard Module#} will look for several declarations in this file.</p>
+
+{#header_open|Entry Point#}
+<p>
+When building an executable, the most important thing to be looked up in this file is the program's
+<em>entry point</em>. Most commonly, this is a function named {#syntax#}main{#endsyntax#}, which
+{#syntax#}std.start{#endsyntax#} will call just after performing important initialization work.
+</p>
+<p>
+Alternatively, the presence of a declaration named {#syntax#}_start{#endsyntax#} (for instance,
+{#syntax#}pub const _start = {};{#endsyntax#}) will disable the default {#syntax#}std.start{#endsyntax#}
+logic, allowing your root source file to export a low-level entry point as needed.
+</p>
+{#code|entry_point.zig#}
+<p>
+If the Zig compilation links libc, the {#syntax#}main{#endsyntax#} function can optionally be an
+{#syntax#}export fn{#endsyntax#} which matches the signature of the C <code>main</code> function:
+</p>
+{#code|libc_export_entry_point.zig#}
+<p>
+{#syntax#}std.start{#endsyntax#} may also use other entry point declarations in certain situations, such
+as {#syntax#}wWinMain{#endsyntax#} or {#syntax#}EfiMain{#endsyntax#}. Refer to the
+{#syntax#}lib/std/start.zig{#endsyntax#} logic for details of these declarations.
+</p>
+{#header_close#}
+
+{#header_open|Standard Module Options#}
+<p>
+The {#link|Standard Module#} also looks for a declaration in the root module's root source file named
+{#syntax#}std_options{#endsyntax#}. If present, this declaration is expected to be a struct of type
+{#syntax#}std.Options{#endsyntax#}, and allows the program to customize some
+{#link|Standard Module#}
+functionality, such as the {#syntax#}std.log{#endsyntax#} implementation.
+</p>
+{#code|std_options.zig#}
+{#header_close#}
+
+{#header_open|Panic Handler#}
+<p>
+The {#link|Standard Module#} looks for a declaration named {#syntax#}panic{#endsyntax#} in the root module's
+root source file. If present, it is expected to be a {#link|Namespace#} with declarations
+providing different panic handlers.
+</p>
+<p>
+See {#syntax#}std.debug.simple_panic{#endsyntax#} for a basic implementation of this namespace.
+</p>
+<p>
+Overriding how the panic handler actually outputs messages, but keeping the formatted safety panics
+which are enabled by default, can be easily achieved with {#syntax#}std.debug.FullPanic{#endsyntax#}:
+</p>
+{#code|panic_handler.zig#}
+{#header_close#}
+{#header_close#}
+{#header_close#}
+
     {#header_open|C#}
     <p>
     Although Zig is independent of C, and, unlike most other languages, does not depend on libc,
@@ -7146,7 +7144,7 @@ add(1, 2);
 The result is 3{#end_shell_samp#}
     {#header_close#}
     {#header_open|WASI#}
-    <p>Zig Standard Module has first-class support for WebAssembly System Interface.</p>
+    <p>{#link|Standard Module#} has first-class support for WebAssembly System Interface.</p>
     {#code|wasi_args.zig#}
 
     {#shell_samp#}$ wasmtime wasi_args.wasm 123 hello
@@ -7154,7 +7152,7 @@ The result is 3{#end_shell_samp#}
 1: 123
 2: hello{#end_shell_samp#}
     <p>A more interesting example would be extracting the list of preopens from the runtime.
-    This is now supported in the standard library via {#syntax#}std.fs.wasi.Preopens{#endsyntax#}:</p>
+    This is now supported in the {#link|Standard Module#} via {#syntax#}std.fs.wasi.Preopens{#endsyntax#}:</p>
     {#code|wasi_preopens.zig#}
 
     {#shell_samp#}$ wasmtime --dir=. wasi_preopens.wasm
@@ -7182,7 +7180,7 @@ The result is 3{#end_shell_samp#}
     needs to know about the target requirements via the <code>-target</code> option.
     </p>
     <p>
-    The Zig Standard Module ({#syntax#}@import("std"){#endsyntax#}) has
+    The {#link|Standard Module#} ({#syntax#}@import("std"){#endsyntax#}) has
     cross-platform abstractions, making the same source code viable on many targets.
     Some code is more portable than other code. In general, Zig code is extremely
     portable compared to other programming languages.
@@ -7366,7 +7364,7 @@ const XmlParser = struct {
 fn readU32Be() u32 {}
 {#end_syntax_block#}
 <p>
-See the {#link|Zig Standard Module#} for more examples.
+See the {#link|Standard Module#} for more examples.
 </p>
 {#header_close#}
 {#header_open|Doc Comment Guidance#}

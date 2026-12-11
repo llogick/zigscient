@@ -424,6 +424,7 @@ pub fn pruneTopLevelSteps(b: *std.Build) void {
         "uninstall",
         "test-zig",
         "test-docs",
+        "build-docs",
         "langref",
         "std-docs",
         "docs",

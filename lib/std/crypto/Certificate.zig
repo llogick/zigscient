@@ -1054,7 +1054,7 @@ pub const rsa = struct {
             // 1.   If the length of M is greater than the input limitation for
             //      the hash function (2^61 - 1 octets for SHA-1), output
             //      "inconsistent" and stop.
-            // All the cryptographic hash functions in the standard library have a limit of >= 2^61 - 1.
+            // All the cryptographic hash functions in the Zig Standard Module have a limit of >= 2^61 - 1.
             // Even then, this check is only there for paranoia. In the context of TLS certificates, emBit cannot exceed 4096.
             if (emBit >= 1 << 61) return error.InvalidSignature;
 

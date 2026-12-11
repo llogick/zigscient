@@ -374,8 +374,7 @@ th pre code {
   <p>If any of these apply, the project will benefit from using the Zig Build System.</p>
   {#header_close#}
 
-  {#header_open|Getting Started#}
-
+  {#header_open|Basics#}
   {#header_open|Installing Build Artifacts#}
   <p>This <strong>build script</strong> creates an executable from a Zig file that contains a public
   {#syntax#}main{#endsyntax#} function definition by using a {#link|Compile#} step followed by a
@@ -424,9 +423,6 @@ th pre code {
   {#code|convenience-run-step/hello.zig#}
   {#code|convenience-run-step/build.zig#}
   {#header_close#}
-  {#header_close#}
-
-  {#header_open|Basics#}
 
   {#header_open|User-Provided Options#}
   <p>Use <code>b.option</code> to make the build script configurable to end users as well as other
@@ -511,30 +507,85 @@ th pre code {
   </ul>
   {#header_close#}
 
-  {#header_open|Testing#}
-  <p>Individual files can be tested directly with <code>zig test foo.zig</code>, however, more
-  complex use cases can be solved by orchestrating testing via the build script.</p>
-  <p>When using the build script, unit tests are broken into two different steps in
-  the build graph, the {#link|Compile#} step and the {#link|Run#} step. Without a call to
-  {#syntax#}addRunArtifact{#endsyntax#}, which establishes a dependency edge between these two steps,
-  the unit tests will not be executed.</p>
-  <p>The <em>Compile</em> step can be configured the same as any executable, library, or object
-  file, for example by {#link|Depending on a Library#}, setting target options, or adding
-  additional compilation units.</p>
-  <p>The <em>Run</em> step can be configured the same as any Run step, for example by skipping
-  execution when the host is not capable of executing the binary.</p>
-  <p>When using the build system to run unit tests, the build runner and the test runner
-  communicate via <em>stdin</em> and <em>stdout</em> in order to run multiple unit test suites
-  concurrently, and report test failures in a meaningful way without having their output jumbled
-  together. This is one reason why writing to <em>standard out</em> in unit tests is problematic -
-  it interferes with this communication channel. On the flip side, this mechanism enables useful
-  features such as crash handling and unit test timeouts.</p>
-  {#code|unit-testing/main.zig#}
-  {#code|unit-testing/build.zig#}
-  <p>In this case it might be a nice adjustment to enable <code>skip_foreign_checks</code> for
-  the unit tests:</p>
-  {#code|unit-testing-skip-foreign/patch.diff#}
-  {#code|unit-testing-skip-foreign/build.zig#}
+{#header_open|Testing#}
+<p>Individual files can be tested directly with <code>zig test foo.zig</code>, however, more
+complex use cases can be solved by orchestrating testing via the build script.</p>
+<p>When using the build script, unit tests are broken into two different steps in
+the build graph, the {#link|Compile#} step and the {#link|Run#} step. Without a call to
+{#syntax#}addRunArtifact{#endsyntax#}, which establishes a dependency edge between these two steps,
+the unit tests will not be executed.</p>
+<p>The <em>Compile</em> step can be configured the same as any executable, library, or object
+file, for example by {#link|Depending on a Library#}, setting target options, or adding
+additional compilation units.</p>
+<p>The <em>Run</em> step can be configured the same as any Run step, for example by skipping
+execution when the host is not capable of executing the binary.</p>
+<p>When using the build system to run unit tests, the build runner and the test runner
+communicate via <em>stdin</em> and <em>stdout</em> in order to run multiple unit test suites
+concurrently, and report test failures in a meaningful way without having their output jumbled
+together. This is one reason why writing to <em>standard out</em> in unit tests is problematic -
+it interferes with this communication channel. On the flip side, this mechanism enables useful
+features such as crash handling and unit test timeouts.</p>
+{#code|unit-testing/main.zig#}
+{#code|unit-testing/build.zig#}
+<p>In this case it might be a nice adjustment to enable <code>skip_foreign_checks</code> for
+the unit tests:</p>
+{#code|unit-testing-skip-foreign/patch.diff#}
+{#code|unit-testing-skip-foreign/build.zig#}
+{#header_open|Testing Cross-Compiled Executables#}
+<p>These command line options to <code>zig build</code> allow you to run or test your code even
+on foreign architectures or operating systems, if you have the respective third-party program
+installed.</p>
+<table>
+<tr>
+<th>Command Line Option</th>
+<td>Description</td>
+</tr>
+<tr>
+<th><code>-fqemu</code></th>
+<td>Enables integration with <a href="https://www.qemu.org/">QEMU</a> to execute
+foreign-architecture programs on Linux hosts. The <code>--libc-runtimes</code> option enhances QEMU
+integration by providing dynamic libc (e.g. glibc or musl) built for multiple foreign architectures,
+allowing execution of non-native programs that dynamically link with libc.</td>
+</tr>
+<tr>
+<th><code>-fwine</code></th>
+<td>Enables integration with <a href="https://www.winehq.org/">Wine</a> to execute Windows programs on Linux hosts.</td>
+</tr>
+<tr>
+<th><code>-fwasmtime</code></th>
+<td>Enables integration with <a href="https://wasmtime.dev/">Wasmtime</a> to execute WebAssembly programs.</td>
+</tr>
+<tr>
+<th><code>-fdarling</code></th>
+<td>Enables integration with <a href="https://www.darlinghq.org/">Darling</a> to execute macOS programs on Linux hosts.</td>
+</tr>
+</table>
+{#code|cross-run/hello.zig#}
+{#code|cross-run/build.zig#}
+<figure><figcaption class="shell-cap">Shell</figcaption><pre><samp>$ <kbd>zig build test -Dtarget=riscv64-linux --summary all</kbd>
+<span class="sgr-0_2">test
+└─ run test hello</span><span class="sgr-31_2"> failure
+</span><span class="sgr-31_0">error:</span> unable to spawn foreign binary './.zig-cache/o/0ad821985c1ccfdae05e87bfbf284a45/hello' (riscv64-linux.5.10...7.3-musl.1.2.3) on host system (x86_64-linux.7.2.6...7.2.6-gnu.2.42)
+         consider using -fqemu or enabling skip_foreign_checks in the Run step
+<span class="sgr-31_0">failed command: </span>./.zig-cache/o/0ad821985c1ccfdae05e87bfbf284a45/hello --cache-dir=./.zig-cache --seed=0x11ccd33e --listen=-
+
+<span class="sgr-36_1">Build Summary: </span>1/3 steps succeeded<span class="sgr-0_2"> (1 failed)</span>
+test<span class="sgr-0_2"> transitive failure
+</span>└─ run test hello<span class="sgr-31_0"> failure
+</span>   └─ compile test hello debug riscv64-linux<span class="sgr-32_0"> cached</span><span class="sgr-0_2"> 5ms MaxRSS:71M</span>
+
+(process exited with code 1)
+</samp></pre></figure>
+<p>Here, we could enable {#syntax#}skip_foreign_checks{#endsyntax#} on the {#link|Run#} step,
+causing the step to be skipped rather than fail if it could not be executed. Or, we can pass
+<code>-fqemu</code> to actually run them:</p>
+<figure><figcaption class="shell-cap">Shell</figcaption><pre><samp>$ <kbd>zig build test -Dtarget=riscv64-linux --summary all -fqemu</kbd>
+<span class="sgr-36_1">Build Summary: </span>3/3 steps succeeded; 1/1 tests passed
+test<span class="sgr-32_0"> success</span>
+└─ run test hello<span class="sgr-32_0"> 1 pass</span> (1 total)<span class="sgr-0_2"> 40ms MaxRSS:19M</span>
+   └─ compile test hello debug riscv64-linux<span class="sgr-32_0"> cached</span><span class="sgr-0_2"> 6ms MaxRSS:71M</span>
+</samp></pre></figure>
+{#header_close#}
   {#header_close#}
 
 
@@ -692,10 +743,51 @@ th pre code {
   </ul>
   {#header_close#}
 
-  {#header_open|System Integration#}
-  <p>TODO</p>
-  {#header_close#}
-  {#header_close#}
+{#header_open|System Integration#}
+<p>Zig generally avoids introducing dependencies on the host computer running the build. When
+contributing to a project written in Zig, one typically expects the "how to build from source"
+instructions to be as simple as <code>zig build</code>, without requirement to install
+additional software or configure one's environment in order to satisfy the build requirements.</p>
+<p>However, sometimes it is important to intentionally <em>integrate</em> with the host computer.
+For instance, when doing {#link|System Packaging#}, the desired outcome is generally for all
+libraries to be dynamically linked and provided by the system package manager rather than via Zig
+{#link|Package Management#}. For this use case, Zig provides <strong>system integration options</strong>.</p>
+{#syntax_block|zig|system_integration_option.zig#}
+if (b.systemIntegrationOption("zlib", .{})) {
+    // Configuration when it is enabled:
+    exe.root_module.linkSystemLibrary("z", .{});
+} else {
+    // Configuration when it is disabled:
+    const zlib_dep = b.dependency("zlib", .{
+        .optimize = optimize,
+        .target = target,
+    });
+    exe.root_module.linkLibrary(zlib_dep.artifact("z"));
+}
+{#end_syntax_block#}
+<p>This will populate the <code>--help</code> menu with the option:</p>
+<pre><code>  Available System Integrations:                Enabled:
+  zlib                                          no</code></pre>
+<p>The option can be toggled with <code>-fsys=zlib</code> and <code>-fno-sys=zlib</code>.</p>
+<p>In particular, when {#link|Depending on a Library#}, this pattern works well combined with
+{#link|Lazy Dependencies#}.</p>
+<p>Since the option specifically has to do with the host computer, defaults can be chosen more
+appropriately:</p>
+<ul>
+<li>When <code>--system</code> is passed, all system integration options default to enabled. When
+doing {#link|System Packaging#}, it is appropriate to unconditionally pass <code>--system</code></li>
+<li>Build scripts can take into account whether cross-compiling before choosing to default a system
+integration option to enabled.</li>
+</ul>
+<p>Before {#link|Running System Tools#}, consider instead
+{#link|Compiling a Tool from Source and Running It#} or {#link|Running a Tool from a Dependency#}.</p>
+<p>When a project depends on libraries, headers, and programs installed on the host
+computer in order to build, the <code>--search-prefix</code> command line option adds additional paths in which look
+for binaries, libraries, and headers. It can be used multiple times to add an arbitrary number of
+paths. This could be used, for example, to link against a library that one has sitting around in
+their home folder.</p>
+{#header_close#}
+{#header_close#}
 
   {#header_open|Generating Files#}
 
@@ -898,7 +990,7 @@ update-protocol<span class="sgr-32m"> success</span>
   {#code|system-libraries/build.zig#}
   <p>Note in particular this part from the help menu:</p>
 <pre><code>  Available System Integrations:                Enabled:
-  zlib                                        yes</code></pre>
+  zlib                                          yes</code></pre>
   <p>This option comes from the call to {#syntax#}b.systemIntegrationOption{#endsyntax#} in the
   build script, and it is enabled because we passed <code>-fsys=yes</code> on the command
   line. System package maintainers are expected to pass <code>--system [pkgdir]</code>, which flips the
@@ -962,6 +1054,10 @@ update-protocol<span class="sgr-32m"> success</span>
   <ul>
     <li><a href="https://codeberg.org/ziglang/zig/issues/37889">make zig fetch be able to install package by name from global cache #37889</a></li>
   </ul>
+  {#header_close#}
+
+  {#header_open|Running a Tool from a Dependency#}
+  <p>TODO</p>
   {#header_close#}
 
   {#header_open|Importing Configuration Logic#}
@@ -1391,86 +1487,95 @@ nasm<span class="sgr-0_2"> nasm-3.0.1-B_NnpQpTAAA25UxvqONakXtmj-a78PGe3xfgyDFget
   {#header_close#}
   {#header_close#}
 
-  {#header_open|Tooling#}
-  {#header_open|File System Watching#}
-  <p>Pass <code>--watch</code> to <code>zig build</code> to enable file system watching. This
-  causes the build system to stay running indefinitely until killed with Ctrl+C. During that time,
-  outdated steps of the build pipeline will automatically re-run based on file system notifications.</p>
-  <p>When changes are detected, the build system waits for a short amount of time before
-  triggering the rebuild, in case other changes arrive during that time. If they do, the timer is
-  reset. This is called <em>debouncing</em>, and the default interval is 50 milliseconds. This is
-  adjustable via the <code>--debounce</code> CLI parameter.</p>
-  <p>Sometimes, the <code>build.zig</code> logic itself should be rerun depending on when certain
-  files change. These functions address that use case:</p>
-  <ul>
-  <li>{#syntax#}std.Build.dependOnFileContents{#endsyntax#}</li>
-  <li>{#syntax#}std.Build.dependOnFileMetadata{#endsyntax#}</li>
-  <li>{#syntax#}std.Build.dependOnDirectoryContents{#endsyntax#}</li>
-  <li>{#syntax#}std.Build.dependOnDirectoryMetadata{#endsyntax#}</li>
-  </ul>
-  <p>Currently, in order to enable {#link|Incremental Compilation#} it is required to also enable
-  file system watching.</p>
-  {#header_close#}
+{#header_open|Tooling#}
+{#header_open|Code Formatting#}
+<p>The {#link|Fmt#} step satisfies these use cases:</p>
+<ul>
+  <li>{#link|Checking source code format conformance#}</li>
+  <li>{#link|Adding a step that formats source code#}</li>
+</ul>
+{#header_close#}
 
-  {#header_open|Incremental Compilation#}
-  <p>Incremental compilation is a feature of the Zig compiler that enables rapid edit-compile-test
-  cycles.</p>
-  <p>It is not yet enabled by default, so you can opt in to using it by adding
-  <code>-fincremental</code> and <code>--watch</code> to the <code>zig build</code> command line.
-  Currently, in order to enable incremental compilation, it is required to also enable
-  {#link|File System Watching#}. This causes all {#link|Compile#} steps to default to
-  <code>incremental</code> being set to {#syntax#}true{#endsyntax#} rather than default, which is
-  currently {#syntax#}false{#endsyntax#}. Individual Compile steps can be configured independently
-  via setting the {#syntax#}incremental{#endsyntax#} field, which will override the setting from
-  the command line.</p>
-  <p>Normally, every combination of source files and corresponding output files are cached separately.
-  In incremental mode, when source files change, the same output files are updated in-place. This
-  has the benefit of preventing the zig-cache directory from growing with each update.</p>
-  <p>Incremental compilation is available in the following backends:</p>
-  <ul>
-  <li>x86_64 backend on ELF targets</li>
-  <li>WebAssembly backend</li>
-  <li>C backend (but then you presumably will still have to wait for a C compiler to produce an object file, and
-  then a separate linking step)</li>
-  <li>LLVM backend (but then you presumably still have to wait for LLVM to convert the bitcode file to an object
-  file, and then a separate linking step)</li>
-  </ul>
-  <p>Incremental compilation is not yet available for:</p>
-  <ul>
-  <li><a href="https://codeberg.org/ziglang/zig/issues/37871">Windows</a></li>
-  <li><a href="https://codeberg.org/ziglang/zig/issues/37868">macOS</a></li>
-  <li><a href="https://codeberg.org/ziglang/zig/issues/36609">Aarch64 (64-bit ARM)</a></li>
-  </ul>
-  {#header_close#}
+{#header_open|File System Watching#}
+<p>Pass <code>--watch</code> to <code>zig build</code> to enable file system watching. This
+causes the build system to stay running indefinitely until killed with Ctrl+C. During that time,
+outdated steps of the build pipeline will automatically re-run based on file system notifications.</p>
+<p>When changes are detected, the build system waits for a short amount of time before
+triggering the rebuild, in case other changes arrive during that time. If they do, the timer is
+reset. This is called <em>debouncing</em>, and the default interval is 50 milliseconds. This is
+adjustable via the <code>--debounce</code> CLI parameter.</p>
+<p>Sometimes, the <code>build.zig</code> logic itself should be rerun depending on when certain
+files change. These functions address that use case:</p>
+<ul>
+<li>{#syntax#}std.Build.dependOnFileContents{#endsyntax#}</li>
+<li>{#syntax#}std.Build.dependOnFileMetadata{#endsyntax#}</li>
+<li>{#syntax#}std.Build.dependOnDirectoryContents{#endsyntax#}</li>
+<li>{#syntax#}std.Build.dependOnDirectoryMetadata{#endsyntax#}</li>
+</ul>
+<p>Currently, in order to enable {#link|Incremental Compilation#} it is required to also enable
+file system watching.</p>
+{#header_close#}
 
-  {#header_open|Web Interface#}
-  <p>Pass <code>--webui</code> to <code>zig build</code> to enable the web interface, optionaolly
-  providing a specific IP address.</p>
-  <p>Provides a live, interactive view of the state of the build pipeline.</p>
-  <p>This {#link|Fuzzing#} and {#link|Time Report#} user interface.</p>
-  {#header_close#}
+{#header_open|Incremental Compilation#}
+<p>Incremental compilation is a feature of the Zig compiler that enables rapid edit-compile-test
+cycles.</p>
+<p>It is not yet enabled by default, so you can opt in to using it by adding
+<code>-fincremental</code> and <code>--watch</code> to the <code>zig build</code> command line.
+Currently, in order to enable incremental compilation, it is required to also enable
+{#link|File System Watching#}. This causes all {#link|Compile#} steps to default to
+<code>incremental</code> being set to {#syntax#}true{#endsyntax#} rather than default, which is
+currently {#syntax#}false{#endsyntax#}. Individual Compile steps can be configured independently
+via setting the {#syntax#}incremental{#endsyntax#} field, which will override the setting from
+the command line.</p>
+<p>Normally, every combination of source files and corresponding output files are cached separately.
+In incremental mode, when source files change, the same output files are updated in-place. This
+has the benefit of preventing the zig-cache directory from growing with each update.</p>
+<p>Incremental compilation is available in the following backends:</p>
+<ul>
+<li>x86_64 backend on ELF targets</li>
+<li>WebAssembly backend</li>
+<li>C backend (but then you presumably will still have to wait for a C compiler to produce an object file, and
+then a separate linking step)</li>
+<li>LLVM backend (but then you presumably still have to wait for LLVM to convert the bitcode file to an object
+file, and then a separate linking step)</li>
+</ul>
+<p>Incremental compilation is not yet available for:</p>
+<ul>
+<li><a href="https://codeberg.org/ziglang/zig/issues/37871">Windows</a></li>
+<li><a href="https://codeberg.org/ziglang/zig/issues/37868">macOS</a></li>
+<li><a href="https://codeberg.org/ziglang/zig/issues/36609">Aarch64 (64-bit ARM)</a></li>
+</ul>
+{#header_close#}
 
-  {#header_open|Time Report#}
-  <p>Pass <code>--time-report</code> to <code>zig build</code> for a detailed breakdown of where
-  all the time was spent during {#link|Compile#} steps.</p>
-  <p>This automatically enables the {#link|Web Interface#}.</p>
-  {#header_close#}
+{#header_open|Web Interface#}
+<p>Pass <code>--webui</code> to <code>zig build</code> to enable the web interface, optionaolly
+providing a specific IP address.</p>
+<p>Provides a live, interactive view of the state of the build pipeline.</p>
+<p>This {#link|Fuzzing#} and {#link|Time Report#} user interface.</p>
+{#header_close#}
 
-  {#header_open|Fuzzing#}
-  <p>Fuzzing is automatic property-based testing using a genetic algorithm to seek code
-  coverage and thereby find useful test inputs.</p>
-  <p>Pass <code>--fuzz</code> for <strong>continuous mode</strong> and <code>--fuzz=&lt;limit&gt;</code>
-  for <strong>limited mode</strong>. The limit argument supports an optional 'K', 'M', or 'G' suffix
-  (e.g. "10K"). Continuous mode automatically enables the {#link|Web Interface#}.</p>
-  <p>It is highly recommended to use <code>safe</code> optimization mode when fuzz testing,
-  because you want bugs to trip assertions, but you also want the code to run fast to give more
-  chances for the genetic algorithm to stumble upon interesting inputs.</p>
-  <p>TODO example of using the fuzz test API when making a unit test</p>
-  <p>TODO explain the concept of oracles</p>
-  <p>TODO explain the concept of smiths and show the smith API</p>
-  <p>Fuzzing is currently <strong>experimental</strong>.</p>
-  {#header_close#}
-  {#header_close#}
+{#header_open|Time Report#}
+<p>Pass <code>--time-report</code> to <code>zig build</code> for a detailed breakdown of where
+all the time was spent during {#link|Compile#} steps.</p>
+<p>This automatically enables the {#link|Web Interface#}.</p>
+{#header_close#}
+
+{#header_open|Fuzzing#}
+<p>Fuzzing is automatic property-based testing using a genetic algorithm to seek code
+coverage and thereby find useful test inputs.</p>
+<p>Pass <code>--fuzz</code> for <strong>continuous mode</strong> and <code>--fuzz=&lt;limit&gt;</code>
+for <strong>limited mode</strong>. The limit argument supports an optional 'K', 'M', or 'G' suffix
+(e.g. "10K"). Continuous mode automatically enables the {#link|Web Interface#}.</p>
+<p>It is highly recommended to use <code>safe</code> optimization mode when fuzz testing,
+because you want bugs to trip assertions, but you also want the code to run fast to give more
+chances for the genetic algorithm to stumble upon interesting inputs.</p>
+<p>TODO example of using the fuzz test API when making a unit test</p>
+<p>TODO explain the concept of oracles</p>
+<p>TODO explain the concept of smiths and show the smith API</p>
+<p>Fuzzing is currently <strong>experimental</strong>.</p>
+{#header_close#}
+
+{#header_close#}
 
   {#header_open|Build Server Protocol#}
   <p>Advanced users, such as text editors, can run <code>zig build</code> in a child process and
@@ -1520,9 +1625,18 @@ $ tree zig-out
   different target options, thereby doing {#link|Conflict Resolution via Namespacing#}.</p>
   {#header_close#}
 
-  {#header_open|Walking a directory during configuration#}
-  <p>TODO documentation</p>
-  {#header_close#}
+{#header_open|Walking a directory during configuration#}
+<p>TODO documentation</p>
+{#header_close#}
+
+{#header_open|Checking source code format conformance#}
+{#code|fmt_check/src/example.zig#}
+{#code|fmt_check/build.zig#}
+{#header_close#}
+
+{#header_open|Adding a step that formats source code#}
+{#code|fmt_do/build.zig#}
+{#header_close#}
 
   {#header_close#}
 
@@ -1600,7 +1714,13 @@ $ tree zig-out
   {#header_close#}
 
   {#header_open|Fmt#}
-  <p>TODO documentation</p>
+  <p><a href="./std/#std.Build.Step.Fmt">API Documentation</a></p>
+  <p>Ensures {#link|Code Formatting#} conforms to the standard style.</p>
+  <p>Usage examples:</p>
+  <ul>
+    <li>{#link|Checking source code format conformance#}</li>
+    <li>{#link|Adding a step that formats source code#}</li>
+  </ul>
   {#header_close#}
 
   {#header_open|InstallArtifact#}

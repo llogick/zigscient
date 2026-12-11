@@ -156,8 +156,7 @@ pub const Specifier = union(enum) {
 
 /// A stream based parser for format strings.
 ///
-/// Allows to implement formatters compatible with std.fmt without replicating
-/// the standard library behavior.
+/// Facilitates implementation of formatters compatible with the Zig Standard Module behavior.
 pub const Parser = struct {
     bytes: []const u8,
     i: usize,

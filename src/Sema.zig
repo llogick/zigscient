@@ -35260,7 +35260,7 @@ pub fn analyzeMemoizedState(sema: *Sema, stage: InternPool.MemoizedStateStage) C
     const ip = &zcu.intern_pool;
 
     // This `Block` acts kind of like it's evaluating a `comptime` declaration in the root source
-    // file of the standard library. In particular, its namespace is the root std namespace.
+    // file of the Zig Standard Module. In particular, its namespace is the root std namespace.
     var block: Block = block: {
         // Get the main struct type of the root source file of `std`. No need for a reference entry
         // because `std` is always an analysis root.
