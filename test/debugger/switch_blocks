@@ -21,26 +21,27 @@ pub fn main() void {
 #}
 #update
 #check lldb {
-#...
 (lldb) breakpoint set --file switch_blocks.zig --source-pattern-regexp '_ = &x;'
 Breakpoint 1: 2 locations.
 (lldb) process launch
-Process #... launched: '#.../switch_blocks' (#...)
-Process #... stopped
+Process ? launched: '**' (*)
+Process ? stopped
 * thread #1, name = 'switch_blocks', stop reason = breakpoint 1.1
        frame #0: switch_blocks`switch_blocks.main at switch_blocks.zig:6:17
 (lldb) frame variable --show-all-children
-(usize) i = 0
-(u32) x = 123
+i: usize = 0
+x: u32 = 123
 (lldb) process continue
-Process #... resuming
-Process #... stopped
+Process ? resuming
+Process ? stopped
 * thread #1, name = 'switch_blocks', stop reason = breakpoint 1.2
        frame #0: switch_blocks`switch_blocks.main at switch_blocks.zig:10:17
 (lldb) frame variable --show-all-children
-(usize) i = 1
-(f32) x = 4.5
+i: usize = 1
+x: f32 = 4.5
 (lldb) breakpoint delete --force 1
 1 breakpoints deleted; 0 breakpoint locations disabled.
-#...
+(lldb) process continue
+Process ? resuming
+Process ? exited with status = 0 (0x00000000)
 #}

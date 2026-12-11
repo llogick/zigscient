@@ -44,26 +44,27 @@ pub fn main() void {
 #}
 #update
 #check lldb {
-#...
 (lldb) breakpoint set --file types.zig --source-pattern-regexp '_ = Undefined;'
-Breakpoint 1: where = types`types.testTypes#... + #... at types.zig:23:1, address = 0x#...
+Breakpoint 1: where = types`types.testTypes__func_? + ? at types.zig:23:1, address = 0x?
 (lldb) process launch
-Process #... launched: '#.../types' (#...)
-Process #... stopped
+Process ? launched: '**' (*)
+Process ? stopped
 * thread #1, name = 'types', stop reason = breakpoint 1.1
-       frame #0: types`types.testTypes#...(anyopaque=anyopaque, bool=bool, void=void, type=type, comptime_int=comptime_int, comptime_float=comptime_float, noreturn=noreturn, @TypeOf(null)=@TypeOf(null), @TypeOf(undefined)=@TypeOf(undefined), @EnumLiteral()=@EnumLiteral()) at types.zig:23:1
+       frame #0: types`types.testTypes__func_?(Anyopaque=anyopaque, Bool=bool, Void=void, Type=type, ComptimeInt=comptime_int, ComptimeFloat=comptime_float, Noreturn=noreturn, Null=@TypeOf(null), Undefined=@TypeOf(undefined), EnumLiteral=@EnumLiteral()) at types.zig:23:1
 (lldb) frame variable --show-all-children --show-types -- Anyopaque Bool Void Type ComptimeInt ComptimeFloat Noreturn Null Undefined EnumLiteral
-(type) Anyopaque = anyopaque
-(type) Bool = bool
-(type) Void = void
-(type) Type = type
-(type) ComptimeInt = comptime_int
-(type) ComptimeFloat = comptime_float
-(type) Noreturn = noreturn
-(type) Null = @TypeOf(null)
-(type) Undefined = @TypeOf(undefined)
-(type) EnumLiteral = @EnumLiteral()
+Anyopaque: type = anyopaque
+Bool: type = bool
+Void: type = void
+Type: type = type
+ComptimeInt: type = comptime_int
+ComptimeFloat: type = comptime_float
+Noreturn: type = noreturn
+Null: type = @TypeOf(null)
+Undefined: type = @TypeOf(undefined)
+EnumLiteral: type = @EnumLiteral()
 (lldb) breakpoint delete --force 1
 1 breakpoints deleted; 0 breakpoint locations disabled.
-#...
+(lldb) process continue
+Process ? resuming
+Process ? exited with status = 0 (0x00000000)
 #}

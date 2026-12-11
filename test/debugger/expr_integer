@@ -1,0 +1,31 @@
+#zig build-exe {
+--name expr_integer
+-Mroot=integer.zig
+#}
+
+#write integer.zig {
+pub fn main() void {
+    @breakpoint();
+}
+#}
+#update
+#check lldb {
+(lldb) process launch
+Process ? launched: '**' (*)
+Process ? stopped
+* thread #1, name = 'expr_integer', stop reason = signal SIGTRAP
+       frame #0: expr_integer`integer.main at integer.zig:3:1
+(lldb) expression -- -1
+$0: comptime_int = -1
+(lldb) expression -- @as(i1, -1)
+$1: i1 = -1
+(lldb) expression --format octal -- @as(u9, 0x53)
+$2: u9 = 0o123
+(lldb) expression --format hex -- @as(i12, -0o1021)
+$3: i12 = 0xdef
+(lldb) expression --format "uppercase hex" -- @as(u24, 7903932)
+$4: u24 = 0x789ABC
+(lldb) process continue
+Process ? resuming
+Process ? exited with status = 0 (0x00000000)
+#}

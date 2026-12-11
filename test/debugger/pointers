@@ -61,77 +61,78 @@ pub fn main() void {
 #}
 #update
 #check lldb {
-#...
 (lldb) breakpoint set --file pointers.zig --source-pattern-regexp '_ = access;'
-Breakpoint 1: where = pointers`pointers.testPointers + #... at pointers.zig:51:1, address = 0x#...
+Breakpoint 1: where = pointers`pointers.testPointers + ? at pointers.zig:51:1, address = 0x?
 (lldb) process launch
-Process #... launched: '#.../pointers' (#...)
-Process #... stopped
+Process ? launched: '**' (*)
+Process ? stopped
 * thread #1, name = 'pointers', stop reason = breakpoint 1.1
-       frame #0: pointers`pointers.testPointers(pointers=Pointers @ 0x#..., access=Access @ 0x#...) at pointers.zig:51:1
+       frame #0: pointers`pointers.testPointers(pointers=Pointers @ 0x?, access=Access @ 0x?) at pointers.zig:51:1
 (lldb) frame variable --show-all-children --show-types -- pointers access.single.* access.many[0] access.many[1] access.slice[0] access.slice[1] access.c.* access.c[0] access.c[1]
-(root.pointers.Pointers) pointers = {
-  (*u32) .single = 0x0000000000001010
-  (*const u32) .single_const = 0x0000000000001014
-  (*volatile u32) .single_volatile = 0x0000000000001018
-  (*const volatile u32) .single_const_volatile = 0x000000000000101c
-  (*allowzero u32) .single_allowzero = 0x0000000000001020
-  (*allowzero const u32) .single_allowzero_const = 0x0000000000001024
-  (*allowzero volatile u32) .single_allowzero_volatile = 0x0000000000001028
-  (*allowzero const volatile u32) .single_allowzero_const_volatile = 0x000000000000102c
-  ([*]u32) .many = 0x0000000000002010
-  ([*]const u32) .many_const = 0x0000000000002014
-  ([*]volatile u32) .many_volatile = 0x0000000000002018
-  ([*]const volatile u32) .many_const_volatile = 0x000000000000201c
-  ([*]allowzero u32) .many_allowzero = 0x0000000000002020
-  ([*]allowzero const u32) .many_allowzero_const = 0x0000000000002024
-  ([*]allowzero volatile u32) .many_allowzero_volatile = 0x0000000000002028
-  ([*]allowzero const volatile u32) .many_allowzero_const_volatile = 0x000000000000202c
-  ([]u32) .slice = len=1 {
-    (u32) [0] = 3010
+pointers: root.pointers.Pointers = .{
+  .single: *u32 = 0x0000000000001010
+  .single_const: *const u32 = 0x0000000000001014
+  .single_volatile: *volatile u32 = 0x0000000000001018
+  .single_const_volatile: *const volatile u32 = 0x000000000000101c
+  .single_allowzero: *allowzero u32 = 0x0000000000001020
+  .single_allowzero_const: *allowzero const u32 = 0x0000000000001024
+  .single_allowzero_volatile: *allowzero volatile u32 = 0x0000000000001028
+  .single_allowzero_const_volatile: *allowzero const volatile u32 = 0x000000000000102c
+  .many: [*]u32 = 0x0000000000002010
+  .many_const: [*]const u32 = 0x0000000000002014
+  .many_volatile: [*]volatile u32 = 0x0000000000002018
+  .many_const_volatile: [*]const volatile u32 = 0x000000000000201c
+  .many_allowzero: [*]allowzero u32 = 0x0000000000002020
+  .many_allowzero_const: [*]allowzero const u32 = 0x0000000000002024
+  .many_allowzero_volatile: [*]allowzero volatile u32 = 0x0000000000002028
+  .many_allowzero_const_volatile: [*]allowzero const volatile u32 = 0x000000000000202c
+  .slice: []u32 = len=1 .{
+    [0]: u32 = 3010
   }
-  ([]const u32) .slice_const = len=2 {
-    (u32) [0] = 3010
-    (u32) [1] = 3014
+  .slice_const: []const u32 = len=2 .{
+    [0]: u32 = 3010
+    [1]: u32 = 3014
   }
-  ([]volatile u32) .slice_volatile = len=3 {
-    (u32) [0] = 3010
-    (u32) [1] = 3014
-    (u32) [2] = 3018
+  .slice_volatile: []volatile u32 = len=3 .{
+    [0]: u32 = 3010
+    [1]: u32 = 3014
+    [2]: u32 = 3018
   }
-  ([]const volatile u32) .slice_const_volatile = len=4 {
-    (u32) [0] = 3010
-    (u32) [1] = 3014
-    (u32) [2] = 3018
-    (u32) [3] = 3022
+  .slice_const_volatile: []const volatile u32 = len=4 .{
+    [0]: u32 = 3010
+    [1]: u32 = 3014
+    [2]: u32 = 3018
+    [3]: u32 = 3022
   }
-  ([]allowzero u32) .slice_allowzero = len=0 {}
-  ([]allowzero const u32) .slice_allowzero_const = len=1 {
-    (u32) [0] = 3026
+  .slice_allowzero: []allowzero u32 = len=0 .{}
+  .slice_allowzero_const: []allowzero const u32 = len=1 .{
+    [0]: u32 = 3026
   }
-  ([]allowzero volatile u32) .slice_allowzero_volatile = len=2 {
-    (u32) [0] = 3026
-    (u32) [1] = 3030
+  .slice_allowzero_volatile: []allowzero volatile u32 = len=2 .{
+    [0]: u32 = 3026
+    [1]: u32 = 3030
   }
-  ([]allowzero const volatile u32) .slice_allowzero_const_volatile = len=3 {
-    (u32) [0] = 3026
-    (u32) [1] = 3030
-    (u32) [2] = 3034
+  .slice_allowzero_const_volatile: []allowzero const volatile u32 = len=3 .{
+    [0]: u32 = 3026
+    [1]: u32 = 3030
+    [2]: u32 = 3034
   }
-  ([*c]u32) .c = 0x0000000000004010
-  ([*c]const u32) .c_const = 0x0000000000004014
-  ([*c]volatile u32) .c_volatile = 0x0000000000004018
-  ([*c]const volatile u32) .c_const_volatile = 0x000000000000401c
+  .c: [*c]u32 = 0x0000000000004010
+  .c_const: [*c]const u32 = 0x0000000000004014
+  .c_volatile: [*c]volatile u32 = 0x0000000000004018
+  .c_const_volatile: [*c]const volatile u32 = 0x000000000000401c
 }
-(u32) access.single.* = 3010
-(u32) access.many[0] = 3014
-(u32) access.many[1] = 3018
-(u32) access.slice[0] = 3022
-(u32) access.slice[1] = 3026
-(u32) access.c.* = 3030
-(u32) access.c[0] = 3030
-(u32) access.c[1] = 3034
+access.single.*: u32 = 3010
+access.many[0]: u32 = 3014
+access.many[1]: u32 = 3018
+access.slice[0]: u32 = 3022
+access.slice[1]: u32 = 3026
+access.c.*: u32 = 3030
+access.c[0]: u32 = 3030
+access.c[1]: u32 = 3034
 (lldb) breakpoint delete --force 1
 1 breakpoints deleted; 0 breakpoint locations disabled.
-#...
+(lldb) process continue
+Process ? resuming
+Process ? exited with status = 0 (0x00000000)
 #}

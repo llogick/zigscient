@@ -13,29 +13,30 @@ pub fn main() void {
 #}
 #update
 #check lldb {
-#...
 (lldb) breakpoint set --file main.zig --source-pattern-regexp 'x = fabsf\(x\);'
-Breakpoint 1: where = link_object`main.main + #... at main.zig:4:14, address = 0x#...
+Breakpoint 1: where = link_object`main.main + ? at main.zig:4:14, address = 0x?
 (lldb) process launch
-Process #... launched: '#.../link_object' (#...)
-Process #... stopped
+Process ? launched: '**' (*)
+Process ? stopped
 * thread #1, name = 'link_object', stop reason = breakpoint 1.1
        frame #0: link_object`main.main at main.zig:4:14
 (lldb) frame variable --show-all-children -- x
-(f32) x = -1234.5
+x: f32 = -1234.5
 (lldb) breakpoint delete --force 1
 1 breakpoints deleted; 0 breakpoint locations disabled.
 (lldb) #---
 (lldb) breakpoint set --file main.zig --source-pattern-regexp '_ = &x;'
-Breakpoint 2: where = link_object`main.main + #... at main.zig:5:5, address = 0x#...
+Breakpoint 2: where = link_object`main.main + ? at main.zig:5:5, address = 0x?
 (lldb) process continue
-Process #... resuming
-Process #... stopped
+Process ? resuming
+Process ? stopped
 * thread #1, name = 'link_object', stop reason = breakpoint 2.1
        frame #0: link_object`main.main at main.zig:5:5
 (lldb) frame variable --show-all-children -- x
-(f32) x = 1234.5
+x: f32 = 1234.5
 (lldb) breakpoint delete --force 2
 1 breakpoints deleted; 0 breakpoint locations disabled.
-#...
+(lldb) process continue
+Process ? resuming
+Process ? exited with status = 0 (0x00000000)
 #}

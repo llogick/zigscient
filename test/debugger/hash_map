@@ -32,38 +32,39 @@ pub fn main() !void {
 #}
 #update
 #check lldb {
-#...
 (lldb) breakpoint set --file main.zig --source-pattern-regexp '_ = map;'
-Breakpoint 1: where = hash_map`main.testHashMap + #... at main.zig:13:1, address = 0x#...
+Breakpoint 1: where = hash_map`main.testHashMap + ? at main.zig:13:1, address = 0x?
 (lldb) process launch
-Process #... launched: '#.../hash_map' (#...)
-Process #... stopped
+Process ? launched: '**' (*)
+Process ? stopped
 * thread #1, name = 'hash_map', stop reason = breakpoint 1.1
        frame #0: hash_map`main.testHashMap(map=len=5 capacity=16) at main.zig:13:1
 (lldb) frame variable --show-all-children --show-types -- map
-(std.hash_map.Custom(u32,u32,main.Context,63)) map = len=5 capacity=16 {
-  (std.hash_map.Custom(u32,u32,main.Context,63).KV) [0] = {
-    (u32) .key = 0
-    (u32) .value = 1
+map: std.hash_map.Custom(u32,u32,main.Context,63) = len=5 capacity=16 .{
+  [0]: std.hash_map.Custom(u32,u32,main.Context,63).KV = .{
+    .key: u32 = 0
+    .value: u32 = 1
   }
-  (std.hash_map.Custom(u32,u32,main.Context,63).KV) [1] = {
-    (u32) .key = 2
-    (u32) .value = 3
+  [1]: std.hash_map.Custom(u32,u32,main.Context,63).KV = .{
+    .key: u32 = 2
+    .value: u32 = 3
   }
-  (std.hash_map.Custom(u32,u32,main.Context,63).KV) [2] = {
-    (u32) .key = 4
-    (u32) .value = 5
+  [2]: std.hash_map.Custom(u32,u32,main.Context,63).KV = .{
+    .key: u32 = 4
+    .value: u32 = 5
   }
-  (std.hash_map.Custom(u32,u32,main.Context,63).KV) [3] = {
-    (u32) .key = 6
-    (u32) .value = 7
+  [3]: std.hash_map.Custom(u32,u32,main.Context,63).KV = .{
+    .key: u32 = 6
+    .value: u32 = 7
   }
-  (std.hash_map.Custom(u32,u32,main.Context,63).KV) [4] = {
-    (u32) .key = 8
-    (u32) .value = 9
+  [4]: std.hash_map.Custom(u32,u32,main.Context,63).KV = .{
+    .key: u32 = 8
+    .value: u32 = 9
   }
 }
 (lldb) breakpoint delete --force 1
 1 breakpoints deleted; 0 breakpoint locations disabled.
-#...
+(lldb) process continue
+Process ? resuming
+Process ? exited with status = 0 (0x00000000)
 #}

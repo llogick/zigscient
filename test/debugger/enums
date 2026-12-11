@@ -24,38 +24,39 @@ pub fn main() void {
 #}
 #update
 #check lldb {
-#...
 (lldb) breakpoint set --file enums.zig --source-pattern-regexp '_ = enums;'
-Breakpoint 1: where = enums`enums.testEnums + #... at enums.zig:14:1, address = 0x#...
+Breakpoint 1: where = enums`enums.testEnums + ? at enums.zig:14:1, address = 0x?
 (lldb) process launch
-Process #... launched: '#.../enums' (#...)
-Process #... stopped
+Process ? launched: '**' (*)
+Process ? stopped
 * thread #1, name = 'enums', stop reason = breakpoint 1.1
        frame #0: enums`enums.testEnums(enums=(.zero = @fromBackingInt(13), .one = .first, .two = @fromBackingInt(-1234), .three = .second)) at enums.zig:14:1
 (lldb) expression --show-types -- Enums
-(type) $0 = struct {
-  (type) Zero = enum {}
-  (type) One = enum {
-    (root.enums.Enums.One) first = .first
+$0: type = struct {
+  Zero: type = enum {}
+  One: type = enum {
+    first: root.enums.Enums.One = .first
   }
-  (type) Two = enum {
-    (root.enums.Enums.Two) first = .first
-    (root.enums.Enums.Two) second = .second
+  Two: type = enum {
+    first: root.enums.Enums.Two = .first
+    second: root.enums.Enums.Two = .second
   }
-  (type) Three = enum {
-    (root.enums.Enums.Three) first = .first
-    (root.enums.Enums.Three) second = .second
-    (root.enums.Enums.Three) third = .third
+  Three: type = enum {
+    first: root.enums.Enums.Three = .first
+    second: root.enums.Enums.Three = .second
+    third: root.enums.Enums.Three = .third
   }
 }
 (lldb) frame variable --show-all-children --show-types -- enums
-(root.enums.Enums) enums = {
-  (root.enums.Enums.Zero) .zero = @fromBackingInt(13)
-  (root.enums.Enums.One) .one = .first
-  (root.enums.Enums.Two) .two = @fromBackingInt(-1234)
-  (root.enums.Enums.Three) .three = .second
+enums: root.enums.Enums = .{
+  .zero: root.enums.Enums.Zero = @fromBackingInt(13)
+  .one: root.enums.Enums.One = .first
+  .two: root.enums.Enums.Two = @fromBackingInt(-1234)
+  .three: root.enums.Enums.Three = .second
 }
 (lldb) breakpoint delete --force 1
 1 breakpoints deleted; 0 breakpoint locations disabled.
-#...
+(lldb) process continue
+Process ? resuming
+Process ? exited with status = 0 (0x00000000)
 #}

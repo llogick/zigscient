@@ -1,211 +1,212 @@
-#...
 (lldb) breakpoint set --file main.zig --source-pattern-regexp '_ = \.{ list0, slice0, list1, slice1 };'
-Breakpoint 1: where = mal`main.testMultiArrayList + #... at main.zig:11:1, address = 0x#...
+Breakpoint 1: where = mal`main.testMultiArrayList + ? at main.zig:11:1, address = 0x?
 (lldb) process launch
-Process #... launched: '#.../mal' (#...)
-Process #... stopped
+Process ? launched: '**' (*)
+Process ? stopped
 * thread #1, name = 'mal', stop reason = breakpoint 1.1
        frame #0: mal`main.testMultiArrayList(list0=len=3 capacity=8, slice0=len=3 capacity=8, list1=len=3 capacity=12, slice1=len=3 capacity=12) at main.zig:11:1
 (lldb) frame variable --show-all-children --show-types -- list0 list0.len list0.capacity list0[0] list0[1] list0[2] 'list0.@"0"' 'list0.@"1"' 'list0.@"2"'
-(std.multi_array_list.MultiArrayList(struct { u32, u8, u16 })) list0 = len=3 capacity=8 {
-  (struct { u32, u8, u16 }) [0] = {
-    (u32) .@"0" = 1
-    (u8) .@"1" = 2
-    (u16) .@"2" = 3
+list0: std.multi_array_list.MultiArrayList(struct { u32, u8, u16 }) = len=3 capacity=8 .{
+  [0]: struct { u32, u8, u16 } = .{
+    .@"0": u32 = 1
+    .@"1": u8 = 2
+    .@"2": u16 = 3
   }
-  (struct { u32, u8, u16 }) [1] = {
-    (u32) .@"0" = 4
-    (u8) .@"1" = 5
-    (u16) .@"2" = 6
+  [1]: struct { u32, u8, u16 } = .{
+    .@"0": u32 = 4
+    .@"1": u8 = 5
+    .@"2": u16 = 6
   }
-  (struct { u32, u8, u16 }) [2] = {
-    (u32) .@"0" = 7
-    (u8) .@"1" = 8
-    (u16) .@"2" = 9
+  [2]: struct { u32, u8, u16 } = .{
+    .@"0": u32 = 7
+    .@"1": u8 = 8
+    .@"2": u16 = 9
   }
 }
-(usize) list0.len = 3
-(usize) list0.capacity = 8
-(struct { u32, u8, u16 }) list0[0] = {
-  (u32) .@"0" = 1
-  (u8) .@"1" = 2
-  (u16) .@"2" = 3
+list0.len: usize = 3
+list0.capacity: usize = 8
+list0[0]: struct { u32, u8, u16 } = .{
+  .@"0": u32 = 1
+  .@"1": u8 = 2
+  .@"2": u16 = 3
 }
-(struct { u32, u8, u16 }) list0[1] = {
-  (u32) .@"0" = 4
-  (u8) .@"1" = 5
-  (u16) .@"2" = 6
+list0[1]: struct { u32, u8, u16 } = .{
+  .@"0": u32 = 4
+  .@"1": u8 = 5
+  .@"2": u16 = 6
 }
-(struct { u32, u8, u16 }) list0[2] = {
-  (u32) .@"0" = 7
-  (u8) .@"1" = 8
-  (u16) .@"2" = 9
+list0[2]: struct { u32, u8, u16 } = .{
+  .@"0": u32 = 7
+  .@"1": u8 = 8
+  .@"2": u16 = 9
 }
-([3]u32) list0.@"0" = {
-  (u32) [0] = 1
-  (u32) [1] = 4
-  (u32) [2] = 7
+list0.@"0": [3]u32 = .{
+  [0]: u32 = 1
+  [1]: u32 = 4
+  [2]: u32 = 7
 }
-([3]u8) list0.@"1" = {
-  (u8) [0] = 2
-  (u8) [1] = 5
-  (u8) [2] = 8
+list0.@"1": [3]u8 = .{
+  [0]: u8 = 2
+  [1]: u8 = 5
+  [2]: u8 = 8
 }
-([3]u16) list0.@"2" = {
-  (u16) [0] = 3
-  (u16) [1] = 6
-  (u16) [2] = 9
+list0.@"2": [3]u16 = .{
+  [0]: u16 = 3
+  [1]: u16 = 6
+  [2]: u16 = 9
 }
 (lldb) frame variable --show-all-children --show-types -- slice0 slice0.len slice0.capacity slice0[0] slice0[1] slice0[2] 'slice0.@"0"' 'slice0.@"1"' 'slice0.@"2"'
-(std.multi_array_list.MultiArrayList(struct { u32, u8, u16 }).Slice) slice0 = len=3 capacity=8 {
-  (struct { u32, u8, u16 }) [0] = {
-    (u32) .@"0" = 1
-    (u8) .@"1" = 2
-    (u16) .@"2" = 3
+slice0: std.multi_array_list.MultiArrayList(struct { u32, u8, u16 }).Slice = len=3 capacity=8 .{
+  [0]: struct { u32, u8, u16 } = .{
+    .@"0": u32 = 1
+    .@"1": u8 = 2
+    .@"2": u16 = 3
   }
-  (struct { u32, u8, u16 }) [1] = {
-    (u32) .@"0" = 4
-    (u8) .@"1" = 5
-    (u16) .@"2" = 6
+  [1]: struct { u32, u8, u16 } = .{
+    .@"0": u32 = 4
+    .@"1": u8 = 5
+    .@"2": u16 = 6
   }
-  (struct { u32, u8, u16 }) [2] = {
-    (u32) .@"0" = 7
-    (u8) .@"1" = 8
-    (u16) .@"2" = 9
+  [2]: struct { u32, u8, u16 } = .{
+    .@"0": u32 = 7
+    .@"1": u8 = 8
+    .@"2": u16 = 9
   }
 }
-(usize) slice0.len = 3
-(usize) slice0.capacity = 8
-(struct { u32, u8, u16 }) slice0[0] = {
-  (u32) .@"0" = 1
-  (u8) .@"1" = 2
-  (u16) .@"2" = 3
+slice0.len: usize = 3
+slice0.capacity: usize = 8
+slice0[0]: struct { u32, u8, u16 } = .{
+  .@"0": u32 = 1
+  .@"1": u8 = 2
+  .@"2": u16 = 3
 }
-(struct { u32, u8, u16 }) slice0[1] = {
-  (u32) .@"0" = 4
-  (u8) .@"1" = 5
-  (u16) .@"2" = 6
+slice0[1]: struct { u32, u8, u16 } = .{
+  .@"0": u32 = 4
+  .@"1": u8 = 5
+  .@"2": u16 = 6
 }
-(struct { u32, u8, u16 }) slice0[2] = {
-  (u32) .@"0" = 7
-  (u8) .@"1" = 8
-  (u16) .@"2" = 9
+slice0[2]: struct { u32, u8, u16 } = .{
+  .@"0": u32 = 7
+  .@"1": u8 = 8
+  .@"2": u16 = 9
 }
-([3]u32) slice0.@"0" = {
-  (u32) [0] = 1
-  (u32) [1] = 4
-  (u32) [2] = 7
+slice0.@"0": [3]u32 = .{
+  [0]: u32 = 1
+  [1]: u32 = 4
+  [2]: u32 = 7
 }
-([3]u8) slice0.@"1" = {
-  (u8) [0] = 2
-  (u8) [1] = 5
-  (u8) [2] = 8
+slice0.@"1": [3]u8 = .{
+  [0]: u8 = 2
+  [1]: u8 = 5
+  [2]: u8 = 8
 }
-([3]u16) slice0.@"2" = {
-  (u16) [0] = 3
-  (u16) [1] = 6
-  (u16) [2] = 9
+slice0.@"2": [3]u16 = .{
+  [0]: u16 = 3
+  [1]: u16 = 6
+  [2]: u16 = 9
 }
 (lldb) frame variable --show-all-children --show-types -- list1 list1.len list1.capacity list1[0] list1[1] list1[2] list1.a list1.b list1.c
-(std.multi_array_list.MultiArrayList(main.Elem1)) list1 = len=3 capacity=12 {
-  (root.main.Elem1) [0] = {
-    (u32) .a = 1
-    (u8) .b = 2
-    (u16) .c = 3
+list1: std.multi_array_list.MultiArrayList(main.Elem1) = len=3 capacity=12 .{
+  [0]: root.main.Elem1 = .{
+    .a: u32 = 1
+    .b: u8 = 2
+    .c: u16 = 3
   }
-  (root.main.Elem1) [1] = {
-    (u32) .a = 4
-    (u8) .b = 5
-    (u16) .c = 6
+  [1]: root.main.Elem1 = .{
+    .a: u32 = 4
+    .b: u8 = 5
+    .c: u16 = 6
   }
-  (root.main.Elem1) [2] = {
-    (u32) .a = 7
-    (u8) .b = 8
-    (u16) .c = 9
+  [2]: root.main.Elem1 = .{
+    .a: u32 = 7
+    .b: u8 = 8
+    .c: u16 = 9
   }
 }
-(usize) list1.len = 3
-(usize) list1.capacity = 12
-(root.main.Elem1) list1[0] = {
-  (u32) .a = 1
-  (u8) .b = 2
-  (u16) .c = 3
+list1.len: usize = 3
+list1.capacity: usize = 12
+list1[0]: root.main.Elem1 = .{
+  .a: u32 = 1
+  .b: u8 = 2
+  .c: u16 = 3
 }
-(root.main.Elem1) list1[1] = {
-  (u32) .a = 4
-  (u8) .b = 5
-  (u16) .c = 6
+list1[1]: root.main.Elem1 = .{
+  .a: u32 = 4
+  .b: u8 = 5
+  .c: u16 = 6
 }
-(root.main.Elem1) list1[2] = {
-  (u32) .a = 7
-  (u8) .b = 8
-  (u16) .c = 9
+list1[2]: root.main.Elem1 = .{
+  .a: u32 = 7
+  .b: u8 = 8
+  .c: u16 = 9
 }
-([3]u32) list1.a = {
-  (u32) [0] = 1
-  (u32) [1] = 4
-  (u32) [2] = 7
+list1.a: [3]u32 = .{
+  [0]: u32 = 1
+  [1]: u32 = 4
+  [2]: u32 = 7
 }
-([3]u8) list1.b = {
-  (u8) [0] = 2
-  (u8) [1] = 5
-  (u8) [2] = 8
+list1.b: [3]u8 = .{
+  [0]: u8 = 2
+  [1]: u8 = 5
+  [2]: u8 = 8
 }
-([3]u16) list1.c = {
-  (u16) [0] = 3
-  (u16) [1] = 6
-  (u16) [2] = 9
+list1.c: [3]u16 = .{
+  [0]: u16 = 3
+  [1]: u16 = 6
+  [2]: u16 = 9
 }
 (lldb) frame variable --show-all-children --show-types -- slice1 slice1.len slice1.capacity slice1[0] slice1[1] slice1[2] slice1.a slice1.b slice1.c
-(std.multi_array_list.MultiArrayList(main.Elem1).Slice) slice1 = len=3 capacity=12 {
-  (root.main.Elem1) [0] = {
-    (u32) .a = 1
-    (u8) .b = 2
-    (u16) .c = 3
+slice1: std.multi_array_list.MultiArrayList(main.Elem1).Slice = len=3 capacity=12 .{
+  [0]: root.main.Elem1 = .{
+    .a: u32 = 1
+    .b: u8 = 2
+    .c: u16 = 3
   }
-  (root.main.Elem1) [1] = {
-    (u32) .a = 4
-    (u8) .b = 5
-    (u16) .c = 6
+  [1]: root.main.Elem1 = .{
+    .a: u32 = 4
+    .b: u8 = 5
+    .c: u16 = 6
   }
-  (root.main.Elem1) [2] = {
-    (u32) .a = 7
-    (u8) .b = 8
-    (u16) .c = 9
+  [2]: root.main.Elem1 = .{
+    .a: u32 = 7
+    .b: u8 = 8
+    .c: u16 = 9
   }
 }
-(usize) slice1.len = 3
-(usize) slice1.capacity = 12
-(root.main.Elem1) slice1[0] = {
-  (u32) .a = 1
-  (u8) .b = 2
-  (u16) .c = 3
+slice1.len: usize = 3
+slice1.capacity: usize = 12
+slice1[0]: root.main.Elem1 = .{
+  .a: u32 = 1
+  .b: u8 = 2
+  .c: u16 = 3
 }
-(root.main.Elem1) slice1[1] = {
-  (u32) .a = 4
-  (u8) .b = 5
-  (u16) .c = 6
+slice1[1]: root.main.Elem1 = .{
+  .a: u32 = 4
+  .b: u8 = 5
+  .c: u16 = 6
 }
-(root.main.Elem1) slice1[2] = {
-  (u32) .a = 7
-  (u8) .b = 8
-  (u16) .c = 9
+slice1[2]: root.main.Elem1 = .{
+  .a: u32 = 7
+  .b: u8 = 8
+  .c: u16 = 9
 }
-([3]u32) slice1.a = {
-  (u32) [0] = 1
-  (u32) [1] = 4
-  (u32) [2] = 7
+slice1.a: [3]u32 = .{
+  [0]: u32 = 1
+  [1]: u32 = 4
+  [2]: u32 = 7
 }
-([3]u8) slice1.b = {
-  (u8) [0] = 2
-  (u8) [1] = 5
-  (u8) [2] = 8
+slice1.b: [3]u8 = .{
+  [0]: u8 = 2
+  [1]: u8 = 5
+  [2]: u8 = 8
 }
-([3]u16) slice1.c = {
-  (u16) [0] = 3
-  (u16) [1] = 6
-  (u16) [2] = 9
+slice1.c: [3]u16 = .{
+  [0]: u16 = 3
+  [1]: u16 = 6
+  [2]: u16 = 9
 }
 (lldb) breakpoint delete --force 1
 1 breakpoints deleted; 0 breakpoint locations disabled.
-#...
+(lldb) process continue
+Process ? resuming
+Process ? exited with status = 0 (0x00000000)

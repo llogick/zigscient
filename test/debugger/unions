@@ -35,50 +35,51 @@ pub fn main() void {
 #}
 #update
 #check lldb {
-#...
 (lldb) breakpoint set --file unions.zig --source-pattern-regexp '_ = unions;'
-Breakpoint 1: where = unions`unions.testUnions + #... at unions.zig:25:1, address = 0x#...
+Breakpoint 1: where = unions`unions.testUnions + ? at unions.zig:25:1, address = 0x?
 (lldb) process launch
-Process #... launched: '#.../unions' (#...)
-Process #... stopped
+Process ? launched: '**' (*)
+Process ? stopped
 * thread #1, name = 'unions', stop reason = breakpoint 1.1
-       frame #0: unions`unions.testUnions(unions=Unions @ 0x#...) at unions.zig:25:1
+       frame #0: unions`unions.testUnions(unions=Unions @ 0x?) at unions.zig:25:1
 (lldb) expression --show-types -- Unions
-(type) $0 = struct {
-  (type) Untagged = union {}
-  (type) SafetyTagged = union(enum) {
-    (@typeInfo(root.unions.Unions.SafetyTagged).@"union".tag_type.?) void = .void
-    (@typeInfo(root.unions.Unions.SafetyTagged).@"union".tag_type.?) en = .en
-    (@typeInfo(root.unions.Unions.SafetyTagged).@"union".tag_type.?) eu = .eu
+$0: type = struct {
+  Untagged: type = union {}
+  SafetyTagged: type = union(enum) {
+    void: @typeInfo(root.unions.Unions.SafetyTagged).@"union".tag_type.? = .void
+    en: @typeInfo(root.unions.Unions.SafetyTagged).@"union".tag_type.? = .en
+    eu: @typeInfo(root.unions.Unions.SafetyTagged).@"union".tag_type.? = .eu
   }
-  (type) Enum = enum {
-    (root.unions.Unions.Enum) first = .first
-    (root.unions.Unions.Enum) second = .second
-    (root.unions.Unions.Enum) third = .third
+  Enum: type = enum {
+    first: root.unions.Unions.Enum = .first
+    second: root.unions.Unions.Enum = .second
+    third: root.unions.Unions.Enum = .third
   }
-  (type) Tagged = union(enum) {
-    (@typeInfo(root.unions.Unions.Tagged).@"union".tag_type.?) void = .void
-    (@typeInfo(root.unions.Unions.Tagged).@"union".tag_type.?) en = .en
-    (@typeInfo(root.unions.Unions.Tagged).@"union".tag_type.?) eu = .eu
+  Tagged: type = union(enum) {
+    void: @typeInfo(root.unions.Unions.Tagged).@"union".tag_type.? = .void
+    en: @typeInfo(root.unions.Unions.Tagged).@"union".tag_type.? = .en
+    eu: @typeInfo(root.unions.Unions.Tagged).@"union".tag_type.? = .eu
   }
 }
 (lldb) frame variable --show-all-children --show-types -- unions
-(root.unions.Unions) unions = {
-  (root.unions.Unions.Untagged) .untagged = {
-    (u32) .u32 = 3217031168
-    (i32) .i32 = -1077936128
-    (f32) .f32 = -1.5
+unions: root.unions.Unions = .{
+  .untagged: root.unions.Unions.Untagged = .{
+    .u32: u32 = 3217031168
+    .i32: i32 = -1077936128
+    .f32: f32 = -1.5
   }
-  (root.unions.Unions.SafetyTagged) .safety_tagged = {
-    (root.unions.Unions.Enum) .en = .second
+  .safety_tagged: root.unions.Unions.SafetyTagged = .{
+    .en: root.unions.Unions.Enum = .second
   }
-  (root.unions.Unions.Tagged) .tagged = {
-    (error{Error}!root.unions.Unions.Enum) .eu = {
-      (error{Error}) .error = error.Error
+  .tagged: root.unions.Unions.Tagged = .{
+    .eu: error{Error}!root.unions.Unions.Enum = .{
+      .error: error{Error} = error.Error
     }
   }
 }
 (lldb) breakpoint delete --force 1
 1 breakpoints deleted; 0 breakpoint locations disabled.
-#...
+(lldb) process continue
+Process ? resuming
+Process ? exited with status = 0 (0x00000000)
 #}

@@ -227,7 +227,14 @@
 //! The gdb and lldb checks succeed when running the binary under a debugger produces the given
 //! standard output like the stdout check.  The commands to be executed by the debugger are
 //! extracted from the contents by looking for lines starting with `(gdb) ` or `(lldb) `
-//! respectively.
+//! respectively.  The contents support some patterns that are not matched exactly:
+//!
+//! * `Process ?` matches literally except `?` always matches the same process id.
+//! * `__func_?` matches literally except `?` matches any integer.
+//! * ` + ? at ` matches literally except `?` matches any integer.
+//! * `0x?` matches any hex address.
+//! * ` launched: '**' (*)' matches literally except `**` matches the executable path and `*`
+//!   matches the executable cpu architecture.
 //!
 //! # Running a Case Individually and Other Fun Tricks
 //! This runner is primarily intended to be invoked by the build system, and uses the test protocol
@@ -1007,12 +1014,14 @@ const Update = struct {
             union(enum) { anon, name: *const Pattern.Compiled },
             []const Pattern,
         },
+        opts: struct { header: []const Pattern = &.{}, footer: []const Pattern = &.{} },
     ) FailError!void {
         const gpa = update.runner.gpa;
         var captures: std.array_hash_map.String(usize) = .empty;
         defer captures.deinit(gpa);
         var expected_pattern: Pattern.Compiled = .empty;
         defer expected_pattern.deinit(gpa);
+        try expected_pattern.append(gpa, opts.header);
         var literal_start: usize = 0;
         var literal_end: usize = 0;
         while (expected.len - literal_end > 0) {
@@ -1060,6 +1069,7 @@ const Update = struct {
         if (literal_end - literal_start > 0) try expected_pattern.append(gpa, &.{
             .{ .literal = expected[literal_start..literal_end] },
         });
+        try expected_pattern.append(gpa, opts.footer);
         switch (try expected_pattern.matches(gpa, actual, .all)) {
             .matched => {},
             .expected => |failure| {
@@ -1955,7 +1965,7 @@ fn handleCommand(
                                 .{ .literal = ":" },
                             } },
                             .{ "lib/std/**.zig:?:?: note: called inline here\n", .anon, &.{
-                                .{ .@"*" = &[_]Pattern{
+                                .{ .@"*" = @as([]const Pattern, &.{
                                     .{ .@"?" = &.{
                                         .{ .none = &.{
                                             .{ '\n', '\n' },
@@ -2004,7 +2014,7 @@ fn handleCommand(
                                         } },
                                     } },
                                     .{ .literal = ": note: called inline here" },
-                                } ++ newline },
+                                }) ++ newline },
                             } },
                             .{ "lib/std/**.zig:?:?:", .anon, &.{
                                 .{ .@"?" = &.{
@@ -2056,7 +2066,7 @@ fn handleCommand(
                                 } },
                                 .{ .literal = ":" },
                             } },
-                        });
+                        }, .{});
                     } else if (eb.errorMessageCount() > 0) {
                         eb.renderToStderr(runner.io, .{}, .auto) catch |err| switch (err) {
                             error.Canceled => {},
@@ -2429,6 +2439,15 @@ const Compiler = struct {
         // non-zero status to return from the debugger script instead to detect it running to
         // completion and indicate success.
         const debug_success: std.process.Child.Term = .{ .exited = 99 };
+        const lldb_settings: []const []const u8 = &.{
+            "settings set frame-format 'frame #${frame.index}:{ ${module.file.basename}{\\`" ++
+                "${function.name-with-args}{${frame.no-debug}${function.pc-offset}}}}{ at " ++
+                "${line.file.basename}:${line.number}{:${line.column}}}{${function.is-optimized} " ++
+                "[opt]}{${frame.is-artificial} [artificial]}\\n'",
+            "settings set plugin.process.gdb-remote.packet-timeout 0",
+            "settings set stop-line-count-after 0",
+            "settings set stop-line-count-before 0",
+        };
 
         const tmp_dir_path = ".zig-cache" ++ std.Io.Dir.path.sep_str ++ "tmp";
         update.src_dir.createDirPath(io, tmp_dir_path) catch |err| switch (err) {
@@ -2568,8 +2587,8 @@ const Compiler = struct {
                 return update.checkPattern("LLVM IR", expected, actual, &.{
                     .{ "\n", .anon, newline },
                     // Match zero or more metadata attachments at the end of a line.
-                    .{ ", !...\n", .anon, &[_]Pattern{
-                        .{ .@"*" = &[_]Pattern{
+                    .{ ", !...\n", .anon, @as([]const Pattern, &.{
+                        .{ .@"*" = @as([]const Pattern, &.{
                             .{ .literal = "," },
                             whitespace,
                             .{ .literal = "!" },
@@ -2598,37 +2617,37 @@ const Compiler = struct {
                             whitespace,
                             .{ .literal = "!" },
                             whitespace,
-                        } ++ int },
-                    } ++ newline },
+                        }) ++ int },
+                    }) ++ newline },
                     // Match zero or more lines.
                     .{ "...\n", .anon, &.{
-                        .{ .@"*" = &[_]Pattern{
+                        .{ .@"*" = @as([]const Pattern, &.{
                             .{ .@"*" = &.{
                                 .{ .none = &.{
                                     .{ '\n', '\n' },
                                     .{ '\r', '\r' },
                                 } },
                             } },
-                        } ++ newline },
+                        }) ++ newline },
                     } },
                     // Match zero or more space separated attributes.
                     .{ "... ", .anon, &.{
-                        .{ .@"*" = attr ++ &[_]Pattern{
+                        .{ .@"*" = attr ++ @as([]const Pattern, &.{
                             .{ .literal = " " },
-                        } },
+                        }) },
                     } },
                     // Match zero or more comma separated parameters or operands.
                     .{ "..., ", .anon, &.{
-                        .{ .@"*" = attr ++ &[_]Pattern{
-                            .{ .@"*" = &[_]Pattern{
+                        .{ .@"*" = attr ++ @as([]const Pattern, &.{
+                            .{ .@"*" = @as([]const Pattern, &.{
                                 .{ .literal = " " },
-                            } ++ attr },
+                            }) ++ attr },
                             .{ .literal = ", " },
-                        } },
+                        }) },
                     } },
                     // Match zero or more lines not starting with '}'.
                     .{ "  ...\n", .anon, &.{
-                        .{ .@"*" = &[_]Pattern{
+                        .{ .@"*" = @as([]const Pattern, &.{
                             .{ .@"?" = &.{
                                 .{ .none = &.{
                                     .{ '\n', '\n' },
@@ -2642,7 +2661,7 @@ const Compiler = struct {
                                     } },
                                 } },
                             } },
-                        } ++ newline },
+                        }) ++ newline },
                     } },
                     // Matches a constant integer.
                     .{ "?", .anon, int },
@@ -2664,10 +2683,10 @@ const Compiler = struct {
                     .{ "!!", .anon, &.{
                         .{ .literal = "!" },
                     } },
-                    .{ "!", .{ .name = &id }, &[_]Pattern{
+                    .{ "!", .{ .name = &id }, @as([]const Pattern, &.{
                         .{ .literal = "!" },
                         whitespace,
-                    } ++ int },
+                    }) ++ int },
                     // Matches literal `#`, escapes named syntax.
                     .{ "##", .anon, &.{
                         .{ .literal = "#" },
@@ -2739,7 +2758,7 @@ const Compiler = struct {
                             } },
                         } },
                     } },
-                });
+                }, .{});
             },
             .gdb => {
                 const script_path = tmp_dir_path ++ std.Io.Dir.path.sep_str ++ "gdb";
@@ -2789,13 +2808,9 @@ const Compiler = struct {
                     };
                 errdefer script_file.close(io);
                 var script_fw = script_file.writer(io, &script_buffer);
-                script_fw.interface.writeAll(
-                    \\settings set frame-format 'frame #${frame.index}:{ ${module.file.basename}{\`${function.name-with-args}{${frame.no-debug}${function.pc-offset}}}}{ at ${line.file.basename}:${line.number}{:${line.column}}}{${function.is-optimized} [opt]}{${frame.is-artificial} [artificial]}\n'
-                    \\settings set plugin.process.gdb-remote.packet-timeout 0
-                    \\settings set stop-line-count-after 0
-                    \\settings set stop-line-count-before 0
-                    \\
-                ) catch |err| switch (err) {
+                for (lldb_settings) |setting| script_fw.interface.print("{s}\n", .{
+                    setting,
+                }) catch |err| switch (err) {
                     error.WriteFailed => switch (script_fw.err.?) {
                         error.Canceled => |e| return e,
                         else => |e| return update.fail(try runner.eb_wip.printString(
@@ -2992,7 +3007,7 @@ const Compiler = struct {
                 ), &.{});
                 try update.checkPattern("stdout", expected, result.stdout, &.{
                     .{ "\n", .anon, newline },
-                });
+                }, .{});
             },
             .exit => switch (result.term) {
                 else => return update.fail(try runner.eb_wip.printString(
@@ -3002,7 +3017,7 @@ const Compiler = struct {
                 .exited => |code| {
                     var actual_buffer: [std.fmt.count("{d}", .{std.math.maxInt(u8)})]u8 = undefined;
                     const actual = std.mem.print(&actual_buffer, "{d}", .{code}) catch unreachable;
-                    try update.checkPattern("exit code", expected, actual, &.{});
+                    try update.checkPattern("exit code", expected, actual, &.{}, .{});
                 },
             },
             .@"error-trace", .panic, .@"stack-trace" => {
@@ -3117,7 +3132,7 @@ const Compiler = struct {
                             } },
                         } },
                     } },
-                    .{ " (test*)\n", .anon, &[_]Pattern{
+                    .{ " (test*)\n", .anon, @as([]const Pattern, &.{
                         .{ .literal = " (test" },
                         .{ .@"?" = &.{
                             .{ .@"|" = &.{ &.{
@@ -3127,8 +3142,8 @@ const Compiler = struct {
                             } } },
                         } },
                         .{ .literal = ")" },
-                    } ++ newline },
-                    .{ " (std*)\n", .anon, &[_]Pattern{
+                    }) ++ newline },
+                    .{ " (std*)\n", .anon, @as([]const Pattern, &.{
                         .{ .literal = " (" },
                         .{ .@"|" = &.{ &.{
                             .{ .literal = "test" },
@@ -3138,18 +3153,18 @@ const Compiler = struct {
                             .{ .literal = "std.zig" },
                         } } },
                         .{ .literal = ")" },
-                    } ++ newline },
+                    }) ++ newline },
                     .{ "...\n", .anon, &.{
-                        .{ .@"+" = &[_]Pattern{
+                        .{ .@"+" = @as([]const Pattern, &.{
                             .{ .@"*" = &.{
                                 .{ .none = &.{
                                     .{ '\n', '\n' },
                                     .{ '\r', '\r' },
                                 } },
                             } },
-                        } ++ newline },
+                        }) ++ newline },
                     } },
-                });
+                }, .{});
                 return;
             },
             .gdb, .lldb => {
@@ -3163,14 +3178,143 @@ const Compiler = struct {
                         try runner.eb_wip.printString("debugger stderr:\n{s}", .{result.stderr}),
                     },
                 );
+                var question_mark: Pattern.Compiled = try .init(gpa, &.{
+                    .{ .literal = "?" },
+                });
+                defer question_mark.deinit(gpa);
+                const db: Pattern = .{ .literal = try arena.print("({t}) ", .{check}) };
+                var launched: std.ArrayList(Pattern) = .empty;
+                var header: std.ArrayList(Pattern) = .empty;
+                var footer: std.ArrayList(Pattern) = .empty;
+                switch (check) {
+                    else => unreachable,
+                    .lldb => {
+                        const arch = switch (target.cpu.arch) {
+                            else => |arch| @tagName(arch),
+                        };
+
+                        try launched.appendSlice(arena, &.{
+                            .{ .literal = " launched: '" },
+                            .{ .@"*" = &.{
+                                .{ .none = &.{
+                                    .{ '\n', '\n' },
+                                    .{ '\r', '\r' },
+                                    .{ '\'', '\'' },
+                                } },
+                            } },
+                            .{ .any = &.{
+                                .{ '/', '/' },
+                                .{ '\\', '\\' },
+                            } },
+                            .{ .literal = emit_path },
+                            .{ .literal = "' (" },
+                            .{ .literal = arch },
+                            .{ .literal = ")" },
+                        });
+                        try launched.appendSlice(arena, newline);
+
+                        try header.appendSlice(arena, &.{
+                            db,
+                            .{ .literal = "target create \"" },
+                            .{ .literal = emit_path },
+                            .{ .literal = "\"" },
+                        });
+                        try header.appendSlice(arena, newline);
+                        try header.appendSlice(arena, &.{
+                            .{ .literal = "Current executable set to '" },
+                            .{ .@"*" = &.{
+                                .{ .none = &.{
+                                    .{ '\n', '\n' },
+                                    .{ '\r', '\r' },
+                                    .{ '\'', '\'' },
+                                } },
+                            } },
+                            .{ .any = &.{
+                                .{ '/', '/' },
+                                .{ '\\', '\\' },
+                            } },
+                            .{ .literal = emit_path },
+                            .{ .literal = "' (" },
+                            .{ .literal = arch },
+                            .{ .literal = ")." },
+                        });
+                        try header.appendSlice(arena, newline);
+                        try header.appendSlice(arena, &.{
+                            db,
+                            .{ .literal = "command source -s 0 '" },
+                            .{ .literal = script_path },
+                            .{ .literal = "'" },
+                        });
+                        try header.appendSlice(arena, newline);
+                        try header.appendSlice(arena, &.{
+                            .{ .literal = "Executing commands in '" },
+                            .{ .@"*" = &.{
+                                .{ .none = &.{
+                                    .{ '\n', '\n' },
+                                    .{ '\r', '\r' },
+                                    .{ '\'', '\'' },
+                                } },
+                            } },
+                            .{ .any = &.{
+                                .{ '/', '/' },
+                                .{ '\\', '\\' },
+                            } },
+                            .{ .literal = script_path },
+                            .{ .literal = "'." },
+                        });
+                        try header.appendSlice(arena, newline);
+                        try header.ensureUnusedCapacity(arena, lldb_settings.len * (2 + newline.len));
+                        for (lldb_settings) |setting| {
+                            header.appendSliceAssumeCapacity(&.{ db, .{ .literal = setting } });
+                            header.appendSliceAssumeCapacity(newline);
+                        }
+
+                        try footer.appendSlice(arena, &.{
+                            db,
+                            .{ .literal = "quit " },
+                            .{ .literal = std.fmt.comptimePrint("{d}", .{debug_success.exited}) },
+                        });
+                        try footer.appendSlice(arena, newline);
+                    },
+                }
                 try update.checkPattern("debugger stdout", expected, result.stdout, &.{
                     .{ "\n", .anon, newline },
-                    .{ "#...", .anon, &.{
-                        .{ .@"*" = &.{
-                            .{ .none = &.{} },
+                    .{ "Process ", .{ .name = &question_mark }, &.{
+                        .{ .literal = "Process " },
+                        .{ .@"+" = &.{
+                            .{ .any = &.{
+                                .{ '0', '9' },
+                            } },
                         } },
                     } },
-                });
+                    .{ "__func_?", .anon, &.{
+                        .{ .literal = "__func_" },
+                        .{ .@"+" = &.{
+                            .{ .any = &.{
+                                .{ '0', '9' },
+                            } },
+                        } },
+                    } },
+                    .{ " + ? at ", .anon, &.{
+                        .{ .literal = " + " },
+                        .{ .@"+" = &.{
+                            .{ .any = &.{
+                                .{ '0', '9' },
+                            } },
+                        } },
+                        .{ .literal = " at " },
+                    } },
+                    .{ "0x?", .anon, &.{
+                        .{ .literal = "0x" },
+                        .{ .@"+" = &.{
+                            .{ .any = &.{
+                                .{ '0', '9' },
+                                .{ 'a', 'f' },
+                            } },
+                        } },
+                    } },
+                    .{ " launched: '**' (*)\n", .anon, launched.items },
+                }, .{ .header = header.items, .footer = footer.items });
             },
         }
         if (result.stderr.len > 0) {

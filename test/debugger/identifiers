@@ -15,22 +15,23 @@ pub fn main() void {
 #}
 #update
 #check lldb {
-#...
 (lldb) breakpoint set --file identifiers.zig --source-pattern-regexp '_ = @"struct";'
-Breakpoint 1: where = identifiers`identifiers.testIdentifiers + #... at identifiers.zig:5:1, address = 0x#...
+Breakpoint 1: where = identifiers`identifiers.testIdentifiers + ? at identifiers.zig:5:1, address = 0x?
 (lldb) process launch
-Process #... launched: '#.../identifiers' (#...)
-Process #... stopped
+Process ? launched: '**' (*)
+Process ? stopped
 * thread #1, name = 'identifiers', stop reason = breakpoint 1.1
-       frame #0: identifiers`identifiers.testIdentifiers(fünf=5, struct=(.@"zw\xc3\xb6lf" = 12)) at identifiers.zig:5:1
+       frame #0: identifiers`identifiers.testIdentifiers(@"f\xc3\xbcnf"=5, @"struct"=(.@"zw\xc3\xb6lf" = 12)) at identifiers.zig:5:1
 (lldb) frame variable --show-all-children --show-types -- @\"fünf'"' '@"f\xC3\xBCnf"' '@"f\u{FC}nf"' '@"struct".@"zwölf"' '@"struct".@"zw\xC3\xB6lf"' '@"struct".@"zw\u{F6}lf"'
-(u32) @"fünf" = 5
-(u32) @"f\xC3\xBCnf" = 5
-(u32) @"f\u{FC}nf" = 5
-(u32) @"struct".@"zwölf" = 12
-(u32) @"struct".@"zw\xC3\xB6lf" = 12
-(u32) @"struct".@"zw\u{F6}lf" = 12
+@"f\xc3\xbcnf": u32 = 5
+@"f\xc3\xbcnf": u32 = 5
+@"f\xc3\xbcnf": u32 = 5
+@"struct".@"zwölf": u32 = 12
+@"struct".@"zw\xC3\xB6lf": u32 = 12
+@"struct".@"zw\u{F6}lf": u32 = 12
 (lldb) breakpoint delete --force 1
 1 breakpoints deleted; 0 breakpoint locations disabled.
-#...
+(lldb) process continue
+Process ? resuming
+Process ? exited with status = 0 (0x00000000)
 #}

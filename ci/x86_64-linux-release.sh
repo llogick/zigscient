@@ -77,7 +77,7 @@ stage3-release/bin/zig build install test docs \
   -Denable-superhtml \
   -Dspirv-test-executor="$SPIRV_TEST_EXECUTOR_OUT/bin/zig-spirv-test-executor" \
   -Dspirv-test-driver=lavapipe \
-  -Dlldb="$HOME/deps/lldb-zig/Release-81a3850331/bin/lldb" \
+  -Dlldb="$HOME/deps/lldb-zig/Release-0b868287c0/bin/lldb" \
   -Dlibc-test-path="$HOME/deps/libc-test-b95fe84"
 
 # Ensure that the fuzzer at least compiles.
