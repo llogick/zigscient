@@ -645,24 +645,25 @@ pub fn open(dwarf: *Dwarf, gpa: Allocator, opts: struct {
         }
         for (die.attrs) |*attr| switch (attr.id) {
             else => {},
-            DW.AT.low_pc => compile_unit.low_pc = try attr.value.getAddr(dwarf, compile_unit),
             DW.AT.stmt_list => compile_unit.stmt_list = try attr.value.getSecOffset(),
             DW.AT.str_offsets_base => compile_unit.str_offsets_base = try attr.value.getSecOffset(),
             DW.AT.addr_base => compile_unit.addr_base = try attr.value.getSecOffset(),
             DW.AT.rnglists_base => compile_unit.rnglists_base = try attr.value.getSecOffset(),
             DW.AT.loclists_base => compile_unit.loclists_base = try attr.value.getSecOffset(),
         };
+        var high_pc_value: ?FormValue = null;
         for (die.attrs) |*attr| switch (attr.id) {
             else => {},
-            DW.AT.high_pc => if (compile_unit.low_pc) |low_pc| {
-                compile_unit.high_pc = try attr.value.getHighPc(dwarf, compile_unit, low_pc);
-            },
+            DW.AT.low_pc => compile_unit.low_pc = try attr.value.getAddr(dwarf, compile_unit),
+            DW.AT.high_pc => high_pc_value = attr.value,
             DW.AT.ranges => compile_unit.ranges = attr.value,
             DW.AT.name => compile_unit.name = try attr.value.getString(dwarf, compile_unit),
             DW.AT.language => compile_unit.language = try attr.value.getInt(u16),
             DW.AT.comp_dir => compile_unit.comp_dir = try attr.value.getString(dwarf, compile_unit),
             DW.AT.producer => compile_unit.producer = try attr.value.getString(dwarf, compile_unit),
         };
+        if (high_pc_value) |*high_pc| compile_unit.high_pc =
+            try high_pc.getHighPc(dwarf, compile_unit, compile_unit.low_pc orelse return bad());
     }
 
     var stack: std.ArrayList(struct { depth: u32, func: u32 }) = .empty;
