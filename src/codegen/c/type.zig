@@ -677,21 +677,21 @@ pub const CType = union(enum) {
         };
         switch (int_ty.toIntern()) {
             // zig fmt: off
-        .usize_type => return .{ .small = .uintptr_t },
-        .isize_type => return .{ .small = .intptr_t },
+            .usize_type => return .{ .small = .uintptr_t },
+            .isize_type => return .{ .small = .intptr_t },
 
-        .c_char_type => return .{ .small = .char },
+            .c_char_type => return .{ .small = .char },
 
-        .c_short_type    => return .{ .small = .@"signed short" },
-        .c_int_type      => return .{ .small = .@"signed int" },
-        .c_long_type     => return .{ .small = .@"signed long" },
-        .c_longlong_type => return .{ .small = .@"signed long long" },
+            .c_short_type    => return .{ .small = .@"signed short" },
+            .c_int_type      => return .{ .small = .@"signed int" },
+            .c_long_type     => return .{ .small = .@"signed long" },
+            .c_longlong_type => return .{ .small = .@"signed long long" },
 
-        .c_ushort_type    => return .{ .small = .@"unsigned short" },
-        .c_uint_type      => return .{ .small = .@"unsigned int" },
-        .c_ulong_type     => return .{ .small = .@"unsigned long" },
-        .c_ulonglong_type => return .{ .small = .@"unsigned long long" },
-        // zig fmt: on
+            .c_ushort_type    => return .{ .small = .@"unsigned short" },
+            .c_uint_type      => return .{ .small = .@"unsigned int" },
+            .c_ulong_type     => return .{ .small = .@"unsigned long" },
+            .c_ulonglong_type => return .{ .small = .@"unsigned long long" },
+            // zig fmt: on
 
             else => {
                 const int = ty.intInfo(zcu);

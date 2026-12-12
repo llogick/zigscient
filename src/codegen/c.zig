@@ -187,7 +187,134 @@ const ValueRenderLocation = enum {
     }
 };
 
-const BuiltinInfo = enum { none, bits, bits_none, big_temp_bits };
+const BuiltinInfo = enum {
+    /// Small integer types pass no extra arguments.
+    /// Big integer types pass extra `bool is_signed, uint16_t bits` arguments.
+    none,
+    /// Small integer types pass an extra `uint8_t bits` argument.
+    /// Big integer types pass extra `bool is_signed, uint16_t bits` arguments.
+    bits,
+    /// Pass extra arguments based on the first type as if with `.none`.
+    /// Pass extra arguments based on the second type as if with `.none`.
+    none_none,
+    /// Pass extra arguments based on the first type as if with `.bits`.
+    /// Pass extra arguments based on the second type as if with `.none`.
+    bits_none,
+    /// Pass operands as `zig_<op>_operand(&operand)`.
+    /// Pass extra arguments based of the lhs type as if with `.bits`.
+    operand_macro_bits,
+    /// Big integer types pass an extra `void *temp` argument which points to a temporary array of
+    /// 2 big integers.
+    /// Pass extra arguments based of the lhs type as if with `.none`.
+    big_temp_none,
+
+    fn renderResultAndName(
+        info: BuiltinInfo,
+        f: *Function,
+        v: Vectorize,
+        operation: []const u8,
+        types: []const Type,
+        result: CValue,
+    ) !void {
+        const result_is_big_int = lowersToBigInt(types[0], f.dg.pt.zcu);
+        const w = &f.code.writer;
+        if (!result_is_big_int) {
+            try f.writeCValue(w, result, .other);
+            try v.elem(f, w);
+            try w.writeAll(" = ");
+        }
+        try w.print("zig_{s}_", .{operation});
+        try f.dg.renderTypeForBuiltinFnName(w, types[1]);
+        if (info == .bits_none) {
+            try w.writeByte('_');
+            try f.dg.renderTypeForBuiltinFnName(w, types[2]);
+        }
+        try w.writeByte('(');
+        if (result_is_big_int) {
+            try w.writeByte('&');
+            try f.writeCValue(w, result, .other);
+            try v.elem(f, w);
+            try w.writeAll(", ");
+        }
+    }
+
+    fn renderOperand(
+        info: BuiltinInfo,
+        f: *Function,
+        v: Vectorize,
+        operation: []const u8,
+        operand_ty: Type,
+        operand: CValue,
+    ) !void {
+        const operand_class = if (operand_ty.toIntern() == .bool_type or operand_ty.isRuntimeFloat())
+            .void
+        else
+            CType.classifyInt(operand_ty, f.dg.pt.zcu);
+        const use_macro = info == .operand_macro_bits and switch (operand_class) {
+            .void => true,
+            .small => |small| switch (small) {
+                else => true,
+                .zig_u128, .zig_i128 => false,
+            },
+            .big => false,
+        };
+        const w = &f.code.writer;
+        if (use_macro) try w.print("zig_{s}_operand(", .{operation});
+        if (info == .operand_macro_bits or operand_class == .big) {
+            try w.writeByte('&');
+            switch (operand) {
+                .constant => |operand_val| try f.dg.renderValueAsLvalue(w, operand_val),
+                else => try f.writeCValue(w, operand, .other),
+            }
+        } else try f.writeCValue(w, operand, .other);
+        try v.elem(f, w);
+        if (use_macro) try w.writeByte(')');
+    }
+
+    fn renderExtra(
+        info: BuiltinInfo,
+        f: *Function,
+        inst: Air.Inst.Index,
+        operand_types: []const Type,
+    ) !void {
+        const pt = f.dg.pt;
+        const zcu = pt.zcu;
+        const w = &f.code.writer;
+        if (info == .big_temp_none and lowersToBigInt(operand_types[0], zcu)) {
+            const temp_local = try f.allocAlignedLocal(inst, .{
+                .type = operand_types[0],
+                .array_len = 2,
+            });
+            try w.writeAll(", &");
+            try f.writeCValue(w, temp_local, .other);
+            try freeLocal(f, inst, temp_local.new_local, null);
+        }
+        for (operand_types, 0..) |operand_ty, operand_index| {
+            const operand_is_big = lowersToBigInt(operand_ty, zcu);
+            info: switch (info) {
+                .none => if (operand_index > 0 or !operand_is_big) continue,
+                .bits => if (operand_index > 0) continue,
+                .none_none => if (!operand_is_big) continue,
+                .bits_none => if (operand_index > 0 and !operand_is_big) continue,
+                .operand_macro_bits => continue :info .bits,
+                .big_temp_none => continue :info .none,
+            }
+
+            const int_info: std.lang.Type.Int =
+                if (operand_ty.isAbiInt(zcu)) operand_ty.intInfo(zcu) else .{
+                    .signedness = .unsigned,
+                    .bits = @intCast(operand_ty.bitSize(zcu)),
+                };
+
+            if (operand_is_big) try w.print(", {}", .{int_info.signedness == .signed});
+            try w.print(", {f}", .{try f.dg.fmtIntLiteralDec(
+                try pt.intValue(if (operand_is_big) .u16 else .u8, int_info.bits),
+                .other,
+            )});
+        }
+        try w.writeByte(')');
+    }
+};
 
 const reserved_idents = std.StaticStringMap(void).initComptime(.{
     // C language
@@ -2008,29 +2135,6 @@ pub const DeclGen = struct {
         }
     }
 
-    fn renderBuiltinInfo(dg: *DeclGen, w: *Writer, ty: Type, info: BuiltinInfo) !void {
-        const pt = dg.pt;
-        const zcu = pt.zcu;
-
-        const is_big = lowersToBigInt(ty, zcu);
-        switch (info) {
-            .none => if (!is_big) return,
-            .bits => {},
-            .bits_none, .big_temp_bits => unreachable,
-        }
-
-        const int_info: std.lang.Type.Int = if (ty.isAbiInt(zcu)) ty.intInfo(zcu) else .{
-            .signedness = .unsigned,
-            .bits = @intCast(ty.bitSize(zcu)),
-        };
-
-        if (is_big) try w.print(", {}", .{int_info.signedness == .signed});
-        try w.print(", {f}", .{try dg.fmtIntLiteralDec(
-            try pt.intValue(if (is_big) .u16 else .u8, int_info.bits),
-            .other,
-        )});
-    }
-
     fn fmtIntLiteral(
         dg: *DeclGen,
         val: Value,
@@ -2807,24 +2911,24 @@ fn genBodyInner(f: *Function, body: []const Air.Inst.Index) Error!void {
             .mul => try airBinOp(f, inst, "*", "mul", .none),
 
             .neg => try airUnBuiltinCall(f, inst, air_datas[@intFromEnum(inst)].un_op, "neg", .none),
-            .div_float => try airBinBuiltinCall(f, inst, "div", .big_temp_bits),
+            .div_float => try airBinBuiltinCall(f, inst, "div", .big_temp_none),
 
-            .div_trunc, .div_exact => try airBinOp(f, inst, "/", "divTrunc", .big_temp_bits),
+            .div_trunc, .div_exact => try airBinOp(f, inst, "/", "divTrunc", .big_temp_none),
             .rem => blk: {
                 const bin_op = air_datas[@intFromEnum(inst)].bin_op;
                 const lhs_scalar_ty = f.typeOf(bin_op.lhs).scalarType(zcu);
                 // For binary operations @TypeOf(lhs)==@TypeOf(rhs),
                 // so we only check one.
                 break :blk if (lhs_scalar_ty.isInt(zcu))
-                    try airBinOp(f, inst, "%", "rem", .big_temp_bits)
+                    try airBinOp(f, inst, "%", "rem", .big_temp_none)
                 else
                     try airBinBuiltinCall(f, inst, "fmod", .none);
             },
-            .div_floor => try airBinBuiltinCall(f, inst, "divFloor", .big_temp_bits),
-            .div_ceil  => try airBinBuiltinCall(f, inst, "divCeil", .big_temp_bits),
-            .mod       => try airBinBuiltinCall(f, inst, "mod", .big_temp_bits),
+            .div_floor => try airBinBuiltinCall(f, inst, "divFloor", .big_temp_none),
+            .div_ceil  => try airBinBuiltinCall(f, inst, "divCeil", .big_temp_none),
+            .mod       => try airBinBuiltinCall(f, inst, "mod", .big_temp_none),
             .abs       => try airUnBuiltinCall(f, inst, air_datas[@intFromEnum(inst)].ty_op.operand, "abs", .none),
-            .freeze    => try airUnBuiltinCall(f, inst, air_datas[@intFromEnum(inst)].un_op, "freeze", .bits),
+            .freeze    => try airUnBuiltinCall(f, inst, air_datas[@intFromEnum(inst)].un_op, "freeze", .operand_macro_bits),
 
             .add_wrap => try airBinBuiltinCall(f, inst, "addw", .bits),
             .sub_wrap => try airBinBuiltinCall(f, inst, "subw", .bits),
@@ -2910,8 +3014,8 @@ fn genBodyInner(f: *Function, body: []const Air.Inst.Index) Error!void {
             .int_from_error   => try airNopCast(f, inst),
             .union_from_enum  => try airUnionFromEnum(f, inst),
             .bit_cast         => try airBitCast(f, inst),
-            .int_cast         => try airIntCast(f, inst, "intCast", .none),
-            .trunc            => try airIntCast(f, inst, "truncate", .bits),
+            .int_cast         => try airIntCast(f, inst, "intCast", .none_none),
+            .trunc            => try airIntCast(f, inst, "truncate", .bits_none),
             .load             => try airLoad(f, inst),
             .store            => try airStore(f, inst, false),
             .store_safe       => try airStore(f, inst, true),
@@ -3471,7 +3575,6 @@ fn airIntCast(f: *Function, inst: Air.Inst.Index, operation: []const u8, info: B
     if (!is_big) try reap(f, inst, &.{ty_op.operand});
 
     const ref_ret = lowersToBigInt(inst_scalar_ty, zcu);
-    const ref_arg = lowersToBigInt(operand_scalar_ty, zcu);
 
     const w = &f.code.writer;
     const local = try f.allocLocal(inst, inst_ty);
@@ -3493,17 +3596,9 @@ fn airIntCast(f: *Function, inst: Air.Inst.Index, operation: []const u8, info: B
         try v.elem(f, w);
         try w.writeAll(", ");
     }
-    if (ref_arg) {
-        try w.writeByte('&');
-        switch (operand) {
-            .constant => |val| try f.dg.renderValueAsLvalue(w, val),
-            else => try f.writeCValue(w, operand, .other),
-        }
-    } else try f.writeCValue(w, operand, .other);
-    try v.elem(f, w);
-    try f.dg.renderBuiltinInfo(w, inst_scalar_ty, info);
-    try f.dg.renderBuiltinInfo(w, operand_scalar_ty, .none);
-    try w.writeAll(");");
+    try info.renderOperand(f, v, operation, operand_scalar_ty, operand);
+    try info.renderExtra(f, inst, &.{ inst_scalar_ty, operand_scalar_ty });
+    try w.writeByte(';');
     try f.newline();
     try v.end(f, inst, w);
 
@@ -3685,8 +3780,8 @@ fn airOverflow(f: *Function, inst: Air.Inst.Index, operation: []const u8, info: 
         }
     } else try f.writeCValue(w, rhs, .other);
     try v.elem(f, w);
-    try f.dg.renderBuiltinInfo(w, lhs_scalar_ty, info);
-    try w.writeAll(");");
+    try info.renderExtra(f, inst, &.{ lhs_scalar_ty, rhs_scalar_ty });
+    try w.writeByte(';');
     try f.newline();
     try v.end(f, inst, w);
 
@@ -4612,12 +4707,13 @@ fn airBitCast(f: *Function, inst: Air.Inst.Index) Error!CValue {
             }
         } else try f.writeCValue(w, operand, .other);
         try v.elem(f, w);
-        try f.dg.renderBuiltinInfo(
-            w,
-            dest_scalar_ty,
+        try BuiltinInfo.renderExtra(
             if (operand_scalar_ty.isRuntimeFloat() or dest_scalar_ty.isRuntimeFloat()) .none else .bits,
+            f,
+            inst,
+            &.{dest_scalar_ty},
         );
-        try w.writeAll(");");
+        try w.writeByte(';');
         try f.newline();
     }
 
@@ -4902,7 +4998,7 @@ fn lowerSwitchToConditions(
                 try f.newline();
                 try w.writeAll(" || ");
             }
-            try lowerSwitchCmp(f, cond_val, .eq, item, cond_ty);
+            try lowerSwitchCmp(f, inst, cond_val, .eq, item, cond_ty);
         }
         for (case.ranges, 0..) |range, range_i| {
             if (case.items.len != 0 or range_i != 0) {
@@ -4911,9 +5007,9 @@ fn lowerSwitchToConditions(
             }
             // "(x >= lower && x <= upper)"
             try w.writeByte('(');
-            try lowerSwitchCmp(f, cond_val, .gte, range[0], cond_ty);
+            try lowerSwitchCmp(f, inst, cond_val, .gte, range[0], cond_ty);
             try w.writeAll(" && ");
-            try lowerSwitchCmp(f, cond_val, .lte, range[1], cond_ty);
+            try lowerSwitchCmp(f, inst, cond_val, .lte, range[1], cond_ty);
             try w.writeByte(')');
         }
         try w.writeAll(") {");
@@ -4950,6 +5046,7 @@ fn lowerSwitchToConditions(
 }
 fn lowerSwitchCmp(
     f: *Function,
+    inst: Air.Inst.Index,
     cond_val: CValue,
     operator: std.math.CompareOperator,
     case_inst: Air.Inst.Ref,
@@ -4979,10 +5076,9 @@ fn lowerSwitchCmp(
     if (class == .big) try w.writeByte('&');
     try f.dg.renderValue(w, .fromInterned(case_inst.toInterned().?), .other);
     if (use_builtin) {
-        try f.dg.renderBuiltinInfo(w, ty, if (class == .big) .bits else .none);
-        try w.writeByte(')');
+        try BuiltinInfo.none.renderExtra(f, inst, &.{ty});
         try w.writeAll(compareOperatorC(operator));
-        try w.writeByte('0');
+        try w.print("{f}", .{try f.fmtIntLiteralDec(try pt.intValue(.i32, 0))});
     }
 }
 
@@ -5996,8 +6092,7 @@ fn airFloatCast(f: *Function, inst: Air.Inst.Index) !CValue {
                 else => try f.writeCValue(w, operand, .other),
             }
             try v.elem(f, w);
-            try f.dg.renderBuiltinInfo(w, scalar_ty, .none);
-            try w.writeByte(')');
+            try BuiltinInfo.none.renderExtra(f, inst, &.{scalar_ty});
         } else {
             try w.writeByte('&');
             switch (operand) {
@@ -6032,19 +6127,13 @@ fn airFloatCast(f: *Function, inst: Air.Inst.Index) !CValue {
     try w.writeByte(')');
     if (inst_scalar_ty.isInt(zcu) and scalar_ty.isRuntimeFloat()) {
         const inst_int_info = inst_scalar_ty.intInfo(zcu);
-        if (inst_int_info.bits <= 128) {
-            try w.print(", {f}", .{
-                try f.dg.fmtIntLiteralDec(try pt.intValue(.u8, inst_int_info.bits), .other),
-            });
-            try w.writeByte(')');
-        }
+        if (inst_int_info.bits <= 128) try w.print(", {f})", .{
+            try f.dg.fmtIntLiteralDec(try pt.intValue(.u8, inst_int_info.bits), .other),
+        });
     }
     if (ref_ret) {
         const inst_int_info = inst_scalar_ty.intInfo(zcu);
-        if (inst_int_info.bits <= 128) {
-            try f.dg.renderBuiltinInfo(w, inst_scalar_ty, .none);
-            try w.writeByte(')');
-        }
+        if (inst_int_info.bits <= 128) try BuiltinInfo.none.renderExtra(f, inst, &.{inst_scalar_ty});
     }
     try w.writeByte(';');
     try f.newline();
@@ -6072,37 +6161,14 @@ fn airUnBuiltinCall(
     const operand = try f.resolveInst(operand_ref);
     if (!is_big) try reap(f, inst, &.{operand_ref});
 
-    const ref_ret = lowersToBigInt(inst_scalar_ty, zcu);
-    const ref_arg = lowersToBigInt(scalar_ty, zcu);
-
     const w = &f.code.writer;
     const local = try f.allocLocal(inst, inst_ty);
     if (is_big) try reap(f, inst, &.{operand_ref});
     const v = try Vectorize.start(f, inst, w, operand_ty);
-    if (!ref_ret) {
-        try f.writeCValue(w, local, .other);
-        try v.elem(f, w);
-        try w.writeAll(" = ");
-    }
-    try w.print("zig_{s}_", .{operation});
-    try f.dg.renderTypeForBuiltinFnName(w, scalar_ty);
-    try w.writeByte('(');
-    if (ref_ret) {
-        try w.writeByte('&');
-        try f.writeCValue(w, local, .other);
-        try v.elem(f, w);
-        try w.writeAll(", ");
-    }
-    if (ref_arg) {
-        try w.writeByte('&');
-        switch (operand) {
-            .constant => |val| try f.dg.renderValueAsLvalue(w, val),
-            else => try f.writeCValue(w, operand, .other),
-        }
-    } else try f.writeCValue(w, operand, .other);
-    try v.elem(f, w);
-    try f.dg.renderBuiltinInfo(w, scalar_ty, info);
-    try w.writeAll(");");
+    try info.renderResultAndName(f, v, operation, &.{ inst_scalar_ty, scalar_ty }, local);
+    try info.renderOperand(f, v, operation, scalar_ty, operand);
+    try info.renderExtra(f, inst, &.{scalar_ty});
+    try w.writeByte(';');
     try f.newline();
     try v.end(f, inst, w);
 
@@ -6132,73 +6198,18 @@ fn airBinBuiltinCall(
     const lhs_scalar_ty = lhs_ty.scalarType(zcu);
     const rhs_scalar_ty = rhs_ty.scalarType(zcu);
 
-    const ref_ret = lowersToBigInt(inst_scalar_ty, zcu);
-    const ref_lhs = lowersToBigInt(lhs_scalar_ty, zcu);
-    const ref_rhs = lowersToBigInt(rhs_scalar_ty, zcu);
-
     const w = &f.code.writer;
     const local = try f.allocLocal(inst, inst_ty);
     if (is_big) try reap(f, inst, &.{ bin_op.lhs, bin_op.rhs });
     const v = try Vectorize.start(f, inst, w, lhs_ty);
-    if (!ref_ret) {
-        try f.writeCValue(w, local, .other);
-        try v.elem(f, w);
-        try w.writeAll(" = ");
-    }
-    try w.print("zig_{s}_", .{operation});
-    try f.dg.renderTypeForBuiltinFnName(w, lhs_scalar_ty);
-    switch (info) {
-        .bits, .none, .big_temp_bits => {},
-        .bits_none => {
-            try w.writeByte('_');
-            try f.dg.renderTypeForBuiltinFnName(w, rhs_scalar_ty);
-        },
-    }
-    try w.writeByte('(');
-    if (ref_ret) {
-        try w.writeByte('&');
-        try f.writeCValue(w, local, .other);
-        try v.elem(f, w);
-        try w.writeAll(", ");
-    }
-    if (ref_lhs) {
-        try w.writeByte('&');
-        switch (lhs) {
-            .constant => |lhs_val| try f.dg.renderValueAsLvalue(w, lhs_val),
-            else => try f.writeCValue(w, lhs, .other),
-        }
-    } else try f.writeCValue(w, lhs, .other);
-    try v.elem(f, w);
+    try info.renderResultAndName(f, v, operation, &.{
+        inst_scalar_ty, lhs_scalar_ty, rhs_scalar_ty,
+    }, local);
+    try info.renderOperand(f, v, operation, lhs_scalar_ty, lhs);
     try w.writeAll(", ");
-    if (ref_rhs) {
-        try w.writeByte('&');
-        switch (rhs) {
-            .constant => |rhs_val| try f.dg.renderValueAsLvalue(w, rhs_val),
-            else => try f.writeCValue(w, rhs, .other),
-        }
-    } else try f.writeCValue(w, rhs, .other);
-    try v.elem(f, w);
-    try f.dg.renderBuiltinInfo(w, lhs_scalar_ty, info: switch (info) {
-        .none => .none,
-        .bits, .bits_none => .bits,
-        .big_temp_bits => {
-            if (lowersToBigInt(lhs_scalar_ty, zcu)) {
-                const temp_local = try f.allocAlignedLocal(inst, .{
-                    .type = lhs_scalar_ty,
-                    .array_len = 2,
-                });
-                try w.writeAll(", &");
-                try f.writeCValue(w, temp_local, .other);
-                try freeLocal(f, inst, temp_local.new_local, null);
-            }
-            break :info .none;
-        },
-    });
-    switch (info) {
-        .none, .bits, .big_temp_bits => {},
-        .bits_none => try f.dg.renderBuiltinInfo(w, rhs_scalar_ty, .none),
-    }
-    try w.writeAll(");");
+    try info.renderOperand(f, v, operation, rhs_scalar_ty, rhs);
+    try info.renderExtra(f, inst, &.{ lhs_scalar_ty, rhs_scalar_ty });
+    try w.writeByte(';');
     try f.newline();
     try v.end(f, inst, w);
 
@@ -6219,54 +6230,26 @@ fn airCmpBuiltinCall(
     const rhs = try f.resolveInst(data.rhs);
     try reap(f, inst, &.{ data.lhs, data.rhs });
 
+    const operation_name = switch (operation) {
+        .cmp => "cmp",
+        .operator => compareOperatorAbbrev(operator),
+    };
     const inst_ty = f.typeOfIndex(inst);
     const inst_scalar_ty = inst_ty.scalarType(zcu);
     const operand_ty = f.typeOf(data.lhs);
     const scalar_ty = operand_ty.scalarType(zcu);
 
-    const ref_ret = lowersToBigInt(inst_scalar_ty, zcu);
-    const ref_arg = lowersToBigInt(scalar_ty, zcu);
-
     const w = &f.code.writer;
     const local = try f.allocLocal(inst, inst_ty);
     const v = try Vectorize.start(f, inst, w, operand_ty);
-    if (!ref_ret) {
-        try f.writeCValue(w, local, .other);
-        try v.elem(f, w);
-        try w.writeAll(" = ");
-    }
-    try w.print("zig_{s}_", .{switch (operation) {
-        else => @tagName(operation),
-        .operator => compareOperatorAbbrev(operator),
-    }});
-    try f.dg.renderTypeForBuiltinFnName(w, scalar_ty);
-    try w.writeByte('(');
-    if (ref_ret) {
-        try w.writeByte('&');
-        try f.writeCValue(w, local, .other);
-        try v.elem(f, w);
-        try w.writeAll(", ");
-    }
-    if (ref_arg) {
-        try w.writeByte('&');
-        switch (lhs) {
-            .constant => |lhs_val| try f.dg.renderValueAsLvalue(w, lhs_val),
-            else => try f.writeCValue(w, lhs, .other),
-        }
-    } else try f.writeCValue(w, lhs, .other);
-    try v.elem(f, w);
+    try info.renderResultAndName(f, v, operation_name, &.{
+        inst_scalar_ty, scalar_ty, scalar_ty,
+    }, local);
+    try info.renderOperand(f, v, operation_name, scalar_ty, lhs);
     try w.writeAll(", ");
-    if (ref_arg) {
-        try w.writeByte('&');
-        switch (rhs) {
-            .constant => |rhs_val| try f.dg.renderValueAsLvalue(w, rhs_val),
-            else => try f.writeCValue(w, rhs, .other),
-        }
-    } else try f.writeCValue(w, rhs, .other);
-    try v.elem(f, w);
-    try f.dg.renderBuiltinInfo(w, scalar_ty, info);
-    try w.writeByte(')');
-    if (!ref_ret) try w.print("{s}{f}", .{
+    try info.renderOperand(f, v, operation_name, scalar_ty, rhs);
+    try info.renderExtra(f, inst, &.{ scalar_ty, scalar_ty });
+    try w.print("{s}{f}", .{
         compareOperatorC(operator),
         try f.fmtIntLiteralDec(try pt.intValue(.i32, 0)),
     });
@@ -6892,32 +6875,78 @@ fn airReduce(f: *Function, inst: Air.Inst.Index) !CValue {
     } else .{ false, false };
     const operator_wraps = use_operator and scalar_ty.intInfo(zcu).bits == 8 * scalar_ty.abiSize(zcu);
     const op: union(enum) {
-        const Func = struct { operation: []const u8, info: BuiltinInfo = .none };
-        builtin: Func,
+        builtin: struct { operation: []const u8, info: BuiltinInfo },
         infix: []const u8,
         ternary: []const u8,
     } = switch (reduce.operation) {
-        .And => if (use_operator) .{ .infix = " &= " } else .{ .builtin = .{ .operation = "and" } },
-        .Or => if (use_operator) .{ .infix = " |= " } else .{ .builtin = .{ .operation = "or" } },
-        .Xor => if (use_operator) .{ .infix = " ^= " } else .{ .builtin = .{ .operation = "xor" } },
+        .And => if (use_operator) .{
+            .infix = " &= ",
+        } else .{ .builtin = .{
+            .operation = "and",
+            .info = .none,
+        } },
+        .Or => if (use_operator) .{
+            .infix = " |= ",
+        } else .{ .builtin = .{
+            .operation = "or",
+            .info = .none,
+        } },
+        .Xor => if (use_operator) .{
+            .infix = " ^= ",
+        } else .{ .builtin = .{
+            .operation = "xor",
+            .info = .none,
+        } },
         .Min => switch (scalar_ty.zigTypeTag(zcu)) {
-            .int => if (use_operator) .{ .ternary = " < " } else .{ .builtin = .{ .operation = "min" } },
-            .float => .{ .builtin = .{ .operation = "min" } },
+            .int => if (use_operator) .{
+                .ternary = " < ",
+            } else .{ .builtin = .{
+                .operation = "min",
+                .info = .none,
+            } },
+            .float => .{ .builtin = .{
+                .operation = "min",
+                .info = .none,
+            } },
             else => unreachable,
         },
         .Max => switch (scalar_ty.zigTypeTag(zcu)) {
-            .int => if (use_operator) .{ .ternary = " > " } else .{ .builtin = .{ .operation = "max" } },
-            .float => .{ .builtin = .{ .operation = "max" } },
+            .int => if (use_operator) .{
+                .ternary = " > ",
+            } else .{ .builtin = .{
+                .operation = "max",
+                .info = .none,
+            } },
+            .float => .{ .builtin = .{
+                .operation = "max",
+                .info = .none,
+            } },
             else => unreachable,
         },
         .Add => switch (scalar_ty.zigTypeTag(zcu)) {
-            .int => if (operator_wraps) .{ .infix = " += " } else .{ .builtin = .{ .operation = "addw", .info = .bits } },
-            .float => .{ .builtin = .{ .operation = "add" } },
+            .int => if (operator_wraps) .{
+                .infix = " += ",
+            } else .{ .builtin = .{
+                .operation = "addw",
+                .info = .bits,
+            } },
+            .float => .{ .builtin = .{
+                .operation = "add",
+                .info = .none,
+            } },
             else => unreachable,
         },
         .Mul => switch (scalar_ty.zigTypeTag(zcu)) {
-            .int => if (operator_wraps) .{ .infix = " *= " } else .{ .builtin = .{ .operation = "mulw", .info = .bits } },
-            .float => .{ .builtin = .{ .operation = "mul" } },
+            .int => if (operator_wraps) .{
+                .infix = " *= ",
+            } else .{ .builtin = .{
+                .operation = "mulw",
+                .info = .bits,
+            } },
+            .float => .{ .builtin = .{
+                .operation = "mul",
+                .info = .none,
+            } },
             else => unreachable,
         },
     };
@@ -7021,8 +7050,7 @@ fn airReduce(f: *Function, inst: Air.Inst.Index) !CValue {
                 }
             } else try f.writeCValue(w, operand, .other);
             try v.elem(f, w);
-            try f.dg.renderBuiltinInfo(w, scalar_ty, func.info);
-            try w.writeByte(')');
+            try func.info.renderExtra(f, inst, &.{scalar_ty});
             if (is_big) try freeLocal(f, inst, prev_accum.new_local, null);
         },
         .infix => |ass| {

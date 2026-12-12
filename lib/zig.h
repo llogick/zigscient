@@ -1105,6 +1105,49 @@ zig_int_casts(64, 24)
 zig_int_casts(64, 48)
 #endif
 
+#if zig_has_attribute(maybe_undef)
+#define zig_freeze_operand(operand) (*(operand))
+#define zig_int_freeze_builtin(u, s, w) \
+    static inline u##int##w##_t zig_freeze_##s##w( \
+        u##int##w##_t __attribute__((maybe_undef)) arg, \
+        uint8_t bits \
+    ) { \
+        return zig_##s##w##_truncate_##s##w(arg, bits); \
+    }
+#else
+#define zig_freeze_operand(operand) (operand)
+#ifdef zig_gnuc_asm
+#define zig_int_freeze_builtin(u, s, w) \
+    static inline u##int##w##_t zig_freeze_##s##w(const u##int##w##_t *arg_ptr, uint8_t bits) { \
+        u##int##w##_t arg = *arg_ptr; \
+        if (!__builtin_constant_p(arg)) __asm__("": "+g"(arg)); \
+        return zig_##s##w##_truncate_##s##w(arg, bits); \
+    }
+#else
+#define zig_int_freeze_builtin(u, s, w) \
+    static inline u##int##w##_t zig_freeze_##s##w( \
+        const volatile u##int##w##_t *arg_ptr, \
+        uint8_t bits \
+    ) { \
+        return zig_##s##w##_truncate_##s##w(*arg_ptr, bits); \
+    }
+#endif
+#endif
+zig_int_freeze_builtin(u, u, 8)
+zig_int_freeze_builtin( , i, 8)
+zig_int_freeze_builtin(u, u, 16)
+zig_int_freeze_builtin( , i, 16)
+zig_int_freeze_builtin(u, u, 32)
+zig_int_freeze_builtin( , i, 32)
+zig_int_freeze_builtin(u, u, 64)
+zig_int_freeze_builtin( , i, 64)
+#ifdef zig_ez80
+zig_int_freeze_builtin(u, u, 24)
+zig_int_freeze_builtin( , i, 24)
+zig_int_freeze_builtin(u, u, 48)
+zig_int_freeze_builtin( , i, 48)
+#endif
+
 static inline bool zig_addo_u32(uint32_t *res, uint32_t lhs, uint32_t rhs, uint8_t bits) {
 #if zig_has_builtin(add_overflow) || defined(zig_gcc)
     uint32_t full_res;
@@ -2270,6 +2313,23 @@ static inline zig_i128 zig_i128_bitCast_u128(zig_u128 arg, uint8_t bits) {
     return zig_i128_truncate_i128(zig_i128_intCast_u128(arg), bits);
 }
 
+static inline zig_u128 zig_freeze_u128(const zig_u128 *arg_ptr, uint8_t bits) {
+    const uint64_t hi = zig_hi_u128(*arg_ptr);
+    const uint64_t lo = zig_lo_u128(*arg_ptr);
+    return zig_make_u128(
+        zig_freeze_u64(zig_freeze_operand(&hi), bits - UINT8_C(64)),
+        zig_freeze_u64(zig_freeze_operand(&lo), UINT8_C(64))
+    );
+}
+static inline zig_i128 zig_freeze_i128(const zig_i128 *arg_ptr, uint8_t bits) {
+    const  int64_t hi = zig_hi_u128(*arg_ptr);
+    const uint64_t lo = zig_lo_u128(*arg_ptr);
+    return zig_make_i128(
+        zig_freeze_i64(zig_freeze_operand(&hi), bits - UINT8_C(64)),
+        zig_freeze_u64(zig_freeze_operand(&lo), UINT8_C(64))
+    );
+}
+
 #if zig_has_int128
 
 static inline zig_u128 zig_not_u128(zig_u128 arg, uint8_t bits) {
@@ -2995,6 +3055,57 @@ static inline void zig_big_bitCast_big(void *res, const void *arg, bool res_is_s
     res_bytes[byte_offset] = sign_byte;
     byte_offset += UINT16_C(1);
     memcpy(&res_bytes[byte_offset], &arg_bytes[byte_offset], size - byte_offset);
+#endif
+}
+
+static inline void zig_freeze_big(void *res, const void *arg, bool is_signed, uint16_t bits) {
+    uint8_t *res_bytes = res;
+    const uint8_t *arg_bytes = arg;
+    uint16_t byte_offset = UINT16_C(0);
+    uint16_t size = zig_int_bytes(bits);
+    uint16_t sign_byte_offset = zig_shr_u16(bits - UINT16_C(1), UINT8_C(3));
+    uint8_t sign_byte;
+    uint8_t fill = UINT8_C(0);
+
+#if zig_big_endian
+    sign_byte_offset = size - UINT16_C(1) - sign_byte_offset;
+#endif
+
+    if (is_signed) {
+        const int8_t unfrozen_sign_byte = zig_i8_bitCast_u8(arg_bytes[sign_byte_offset], UINT8_C(8));
+        sign_byte = zig_u8_bitCast_i8(zig_freeze_i8(
+            zig_freeze_operand(&unfrozen_sign_byte),
+            zig_u8_truncate_u8(bits - UINT16_C(1), UINT8_C(3)) + UINT16_C(1)
+        ), UINT8_C(8));
+        fill = zig_u8_bitCast_i8(
+            zig_shr_i8(zig_i8_bitCast_u8(sign_byte, UINT8_C(8)), UINT8_C(7)),
+            UINT8_C(8)
+        );
+    } else sign_byte = zig_freeze_u8(
+        zig_freeze_operand(&arg_bytes[sign_byte_offset]),
+        zig_u8_truncate_u8(bits - UINT16_C(1), UINT8_C(3)) + UINT16_C(1)
+    );
+
+#if zig_little_endian
+    while (byte_offset != sign_byte_offset) {
+        res_bytes[byte_offset] = zig_freeze_u8(zig_freeze_operand(&arg_bytes[byte_offset]), UINT8_C(8));
+        byte_offset += UINT16_C(1);
+    }
+#else
+    memset(&res_bytes[0], fill, sign_byte_offset);
+    byte_offset = sign_byte_offset;
+#endif
+
+    res_bytes[byte_offset] = sign_byte;
+    byte_offset += UINT16_C(1);
+
+#if zig_little_endian
+    memset(&res_bytes[byte_offset], fill, size - byte_offset);
+#else
+    while (byte_offset != size) {
+        res_bytes[byte_offset] = zig_freeze_u8(zig_freeze_operand(&arg_bytes[byte_offset]), UINT8_C(8));
+        byte_offset += UINT16_C(1);
+    }
 #endif
 }
 
@@ -5114,8 +5225,13 @@ static inline void zig_shlw_big(void *res, const void *lhs, uint16_t rhs, bool i
 }
 
 #define zig_big_shls_builtin(w) \
-    static inline uint##w##_t zig_shls_u##w##_big(uint##w##_t lhs, const void *rhs, \
-            uint8_t lhs_bits, bool rhs_is_signed, uint16_t rhs_bits) { \
+    static inline uint##w##_t zig_shls_u##w##_big( \
+        uint##w##_t lhs, \
+        const void *rhs, \
+        uint8_t lhs_bits, \
+        bool rhs_is_signed, \
+        uint16_t rhs_bits \
+    ) { \
         uint##w##_t res; \
         const uint8_t *rhs_bytes = rhs; \
         if (zig_cmp_big_u8(rhs, lhs_bits, rhs_is_signed, rhs_bits) < INT32_C(0) && \
@@ -5123,8 +5239,13 @@ static inline void zig_shlw_big(void *res, const void *lhs, uint16_t rhs, bool i
         return lhs == INT##w##_C(0) ? zig_minInt_u(w, lhs_bits) : zig_maxInt_u(w, lhs_bits); \
     } \
 \
-    static inline int##w##_t zig_shls_i##w##_big(int##w##_t lhs, const void *rhs, \
-            uint8_t lhs_bits, bool rhs_is_signed, uint16_t rhs_bits) { \
+    static inline int##w##_t zig_shls_i##w##_big( \
+        int##w##_t lhs, \
+        const void *rhs, \
+        uint8_t lhs_bits, \
+        bool rhs_is_signed, \
+        uint16_t rhs_bits \
+    ) { \
         int##w##_t res; \
         const uint8_t *rhs_bytes = rhs; \
         if (zig_cmp_big_u8(rhs, lhs_bits, rhs_is_signed, rhs_bits) < INT32_C(0) && \
@@ -5133,7 +5254,13 @@ static inline void zig_shlw_big(void *res, const void *lhs, uint16_t rhs, bool i
             lhs < INT##w##_C(0) ? zig_minInt_i(w, lhs_bits) : zig_maxInt_i(w, lhs_bits); \
     } \
 \
-    static inline void zig_shls_big_u##w(void *res, const void *lhs, uint##w##_t rhs, bool is_signed, uint16_t bits) { \
+    static inline void zig_shls_big_u##w( \
+        void *res, \
+        const void *lhs, \
+        uint##w##_t rhs, \
+        bool is_signed, \
+        uint16_t bits \
+    ) { \
         const uint8_t *lhs_bytes = lhs; \
         if (rhs < bits && !zig_shlo_big(res, lhs, zig_u16_intCast_u##w(rhs), is_signed, bits)) return; \
         switch (zig_cmp_big_u8(lhs, UINT8_C(0), is_signed, bits)) { \
@@ -6109,17 +6236,17 @@ zig_float_negate_builtin(128, UINT64_C(1) << 63)
     } \
 \
     static inline zig_f##w zig_expand_concat(zig_floatei, \
-        zig_compiler_rt_abbrev_zig_f##w)(void *res, uint16_t bits) { \
+        zig_compiler_rt_abbrev_zig_f##w)(const void *arg, uint16_t bits) { \
         zig_extern zig_f##w zig_expand_concat(__floatei, \
             zig_compiler_rt_abbrev_zig_f##w)(const uint8_t *arg, uintptr_t bits); \
-        return zig_expand_concat(__floatei, zig_compiler_rt_abbrev_zig_f##w)(res, bits); \
+        return zig_expand_concat(__floatei, zig_compiler_rt_abbrev_zig_f##w)(arg, bits); \
     } \
 \
     static inline zig_f##w zig_expand_concat(zig_floatunei, \
-        zig_compiler_rt_abbrev_zig_f##w)(void *res, uint16_t bits) { \
+        zig_compiler_rt_abbrev_zig_f##w)(const void *arg, uint16_t bits) { \
         zig_extern zig_f##w zig_expand_concat(__floatunei, \
             zig_compiler_rt_abbrev_zig_f##w)(const uint8_t *arg, uintptr_t bits); \
-        return zig_expand_concat(__floatunei, zig_compiler_rt_abbrev_zig_f##w)(res, bits); \
+        return zig_expand_concat(__floatunei, zig_compiler_rt_abbrev_zig_f##w)(arg, bits); \
     } \
 \
     zig_expand_concat(zig_float_less_builtin_,    zig_has_f##w)(f##w, cmp) \
@@ -6755,162 +6882,3 @@ static inline uint32_t zig_e_zig_x86_get_xcr0(void) {
 }
 
 #endif
-
-#if defined(zig_clang)
-static inline uint8_t zig_freeze_u8(uint8_t __attribute__((maybe_undef)) arg, uint8_t bits) {
-    return arg & zig_maxInt_u(8, bits);
-}
-#else
-#define zig_freeze_u8(arg, bits) ((arg) & zig_maxInt_u(8, bits))
-#endif
-
-#ifdef zig_clang
-static inline int8_t zig_freeze_i8(int8_t __attribute__((maybe_undef)) arg, uint8_t bits) {
-    return ((uint8_t)arg & UINT8_C(1) << (bits - UINT8_C(1))) != UINT8_C(0)
-        ? (int8_t)arg | zig_minInt_i(8, bits) : (int8_t)arg & zig_maxInt_i(8, bits);
-}
-#else
-#define zig_freeze_i8(arg, bits) (((uint8_t)(arg) & UINT8_C(1) << ((bits) - UINT8_C(1))) != UINT8_C(0) \
-    ? (int8_t)(arg) | zig_minInt_i(8, bits) : (int8_t)(arg) & zig_maxInt_i(8, bits))
-#endif
-
-#if defined(zig_clang)
-static inline uint16_t zig_freeze_u16(uint16_t __attribute__((maybe_undef)) arg, uint8_t bits) {
-    return arg & zig_maxInt_u(16, bits);
-}
-#else
-#define zig_freeze_u16(arg, bits) ((arg) & zig_maxInt_u(16, bits))
-#endif
-
-#ifdef zig_clang
-static inline int16_t zig_freeze_i16(int16_t __attribute__((maybe_undef)) arg, uint8_t bits) {
-    return ((uint16_t)arg & UINT16_C(1) << (bits - UINT8_C(1))) != UINT16_C(0)
-        ? (int16_t)arg | zig_minInt_i(16, bits) : (int16_t)arg & zig_maxInt_i(16, bits);
-}
-#else
-#define zig_freeze_i16(arg, bits) (((uint16_t)(arg) & UINT16_C(1) << ((bits) - UINT8_C(1))) != UINT16_C(0) \
-    ? (int16_t)(arg) | zig_minInt_i(16, bits) : (int16_t)(arg) & zig_maxInt_i(16, bits))
-#endif
-
-#if defined(zig_clang)
-static inline uint32_t zig_freeze_u32(uint32_t __attribute__((maybe_undef)) arg, uint8_t bits) {
-    return arg & zig_maxInt_u(32, bits);
-}
-#else
-#define zig_freeze_u32(arg, bits) ((arg) & zig_maxInt_u(32, bits))
-#endif
-
-#ifdef zig_clang
-static inline int32_t zig_freeze_i32(int32_t __attribute__((maybe_undef)) arg, uint8_t bits) {
-    return ((uint32_t)arg & UINT32_C(1) << (bits - UINT8_C(1))) != UINT32_C(0)
-        ? (int32_t)arg | zig_minInt_i(32, bits) : (int32_t)arg & zig_maxInt_i(32, bits);
-}
-#else
-#define zig_freeze_i32(arg, bits) (((uint32_t)(arg) & UINT32_C(1) << ((bits) - UINT8_C(1))) != UINT32_C(0) \
-    ? (int32_t)(arg) | zig_minInt_i(32, bits) : (int32_t)(arg) & zig_maxInt_i(32, bits))
-#endif
-
-#if defined(zig_clang)
-static inline uint64_t zig_freeze_u64(uint64_t __attribute__((maybe_undef)) arg, uint8_t bits) {
-    return arg & zig_maxInt_u(64, bits);
-}
-#else
-#define zig_freeze_u64(arg, bits) ((arg) & zig_maxInt_u(64, bits))
-#endif
-
-#ifdef zig_clang
-static inline int64_t zig_freeze_i64(int64_t __attribute__((maybe_undef)) arg, uint8_t bits) {
-    return ((uint64_t)arg & UINT64_C(1) << (bits - UINT8_C(1))) != UINT64_C(0)
-        ? (int64_t)arg | zig_minInt_i(64, bits) : (int64_t)arg & zig_maxInt_i(64, bits);
-}
-#else
-#define zig_freeze_i64(arg, bits) (((uint64_t)(arg) & UINT64_C(1) << ((bits) - UINT8_C(1))) != UINT64_C(0) \
-    ? (int64_t)(arg) | zig_minInt_i(64, bits) : (int64_t)(arg) & zig_maxInt_i(64, bits))
-#endif
-
-#ifdef zig_clang
-static inline zig_u128 zig_freeze_u128(zig_u128 __attribute__((maybe_undef)) arg, uint8_t bits) {
-#if zig_has_int128
-    return arg & zig_maxInt_u(128, bits);
-#else
-    return zig_make_u128(arg.hi & zig_maxInt_u(128, bits).hi, arg.lo & zig_maxInt_u(128, bits).lo);
-#endif
-}
-
-static inline zig_i128 zig_freeze_i128(zig_i128 __attribute__((maybe_undef)) arg, uint8_t bits) {
-    return zig_make_i128(zig_freeze_i64(zig_hi_i128(arg), bits - UINT8_C(64)), zig_lo_i128(arg));
-}
-#else
-
-#if zig_has_int128
-#define zig_freeze_u128(arg, bits) ((arg) & zig_maxInt_u(128, bits))
-#else
-#define zig_freeze_u128(arg, bits) zig_make_u128((arg).hi & zig_maxInt_u(128, bits).hi, (arg).lo & zig_maxInt_u(128, bits).lo)
-#endif
-
-#define zig_freeze_i128(arg, bits) zig_make_i128(zig_freeze_i64(zig_hi_i128(arg), (bits) - UINT8_C(64)), zig_lo_i128(arg))
-#endif
-
-
-static inline void zig_freeze_big(void *res, const void *arg, bool is_signed, uint16_t bits) {
-    uint8_t *res_bytes = res;
-    const uint8_t *arg_bytes = arg;
-    uint16_t size = zig_int_bytes(bits);
-
-    if (is_signed) {
-        uint16_t res_byte_offset = zig_shr_u16(bits - UINT16_C(1), UINT8_C(3));
-        uint16_t arg_byte_offset = res_byte_offset;
-
-        int8_t frozen = zig_freeze_i8(
-            (int8_t)arg_bytes[arg_byte_offset],
-            zig_u8_truncate_u8(bits - UINT16_C(1), UINT8_C(3)) + UINT16_C(1)
-        );
-        uint8_t sign_fill = (uint8_t)zig_shr_i8(frozen, UINT8_C(7));
-
-#if zig_little_endian
-        memcpy(&res_bytes[0], &arg_bytes[0], res_byte_offset);
-#else
-        res_byte_offset = size - UINT16_C(1) - res_byte_offset;
-        arg_byte_offset = zig_int_bytes(bits) - UINT16_C(1) - arg_byte_offset;
-
-        memset(&res_bytes[0], sign_fill, res_byte_offset);
-#endif
-
-        res_bytes[res_byte_offset] = (uint8_t)frozen;
-        res_byte_offset += UINT16_C(1);
-        arg_byte_offset += UINT16_C(1);
-
-#if zig_little_endian
-        memset(&res_bytes[res_byte_offset], sign_fill, size - res_byte_offset);
-#else
-        memcpy(&res_bytes[res_byte_offset], &arg_bytes[arg_byte_offset], size - res_byte_offset);
-#endif
-
-    } else {
-        uint16_t res_byte_offset = zig_shr_u16(bits - UINT16_C(1), UINT8_C(3));
-        uint16_t arg_byte_offset = res_byte_offset;
-
-#if zig_little_endian
-        memcpy(&res_bytes[0], &arg_bytes[0], res_byte_offset);
-#else
-        res_byte_offset = size - UINT16_C(1) - res_byte_offset;
-        arg_byte_offset = zig_int_bytes(bits) - UINT16_C(1) - arg_byte_offset;
-
-        memset(&res_bytes[0], zig_minInt_u8, res_byte_offset);
-#endif
-
-        res_bytes[res_byte_offset] = zig_freeze_u8(
-            arg_bytes[arg_byte_offset],
-            zig_u8_truncate_u8(bits - UINT16_C(1), UINT8_C(3)) + UINT16_C(1)
-        );
-        res_byte_offset += UINT16_C(1);
-        arg_byte_offset += UINT16_C(1);
-
-#if zig_little_endian
-        memset(&res_bytes[res_byte_offset], zig_minInt_u8, size - res_byte_offset);
-#else
-        memcpy(&res_bytes[res_byte_offset], &arg_bytes[arg_byte_offset], size - res_byte_offset);
-#endif
-    }
-}
-
