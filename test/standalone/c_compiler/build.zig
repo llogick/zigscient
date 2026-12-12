@@ -27,7 +27,7 @@ fn add(
     c_mod.addCSourceFile(.{ .file = b.path("test.c"), .flags = &[0][]const u8{} });
     c_mod.link_libc = true;
 
-    const exe_c = b.addExecutable(.{ .name = c_name, .root_module = c_mod });
+    const exe_c = b.addExecutable(.{ .name = c_name, .root_module = c_mod, .zig_lib_dir = b.path("../../../lib") });
 
     const cpp_mod = b.createModule(.{
         .optimize = optimize,
@@ -36,7 +36,7 @@ fn add(
     cpp_mod.addCSourceFile(.{ .file = b.path("test.cpp"), .flags = &[0][]const u8{} });
     cpp_mod.link_libcpp = true;
 
-    const exe_cpp = b.addExecutable(.{ .name = cpp_name, .root_module = cpp_mod });
+    const exe_cpp = b.addExecutable(.{ .name = cpp_name, .root_module = cpp_mod, .zig_lib_dir = b.path("../../../lib") });
 
     test_step.dependOn(&exe_cpp.step);
 
