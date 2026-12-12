@@ -169,20 +169,23 @@ pub fn renderToStderr(eb: ErrorBundle, io: Io, options: RenderOptions, color: st
     var buffer: [256]u8 = undefined;
     const stderr = try io.lockStderr(&buffer, color.terminalMode());
     defer io.unlockStderr();
-    renderToTerminal(eb, options, stderr.terminal()) catch |err| switch (err) {
+    var terminal = stderr.terminal();
+    renderToTerminal(eb, options, &terminal) catch |err| switch (err) {
         error.WriteFailed => return stderr.file_writer.err.?,
         else => |e| return e,
     };
 }
 
 pub fn renderToWriter(eb: ErrorBundle, options: RenderOptions, w: *Writer) Writer.Error!void {
-    return renderToTerminal(eb, options, .{ .writer = w, .mode = .no_color }) catch |err| switch (err) {
-        error.WriteFailed => |e| return e,
-        else => unreachable,
+    var terminal: Io.Terminal = .{
+        .writer = w,
+        .mode = .no_color,
+        .style = .reset,
     };
+    return renderToTerminal(eb, options, &terminal);
 }
 
-pub fn renderToTerminal(eb: ErrorBundle, options: RenderOptions, t: Io.Terminal) Io.Terminal.SetColorError!void {
+pub fn renderToTerminal(eb: ErrorBundle, options: RenderOptions, t: *Io.Terminal) Writer.Error!void {
     if (eb.extra.len == 0) return;
     for (eb.getMessages()) |err_msg| {
         try renderErrorMessage(eb, options, err_msg, t, "error", .red, 0);
@@ -219,11 +222,11 @@ fn renderErrorMessage(
     eb: ErrorBundle,
     options: RenderOptions,
     err_msg_index: MessageIndex,
-    t: Io.Terminal,
+    t: *Io.Terminal,
     kind: []const u8,
-    color: Io.Terminal.Color,
+    color: Io.Terminal.Style.Color,
     indent: usize,
-) Io.Terminal.SetColorError!void {
+) Writer.Error!void {
     const w = t.writer;
     const err_msg = eb.getErrorMessage(err_msg_index);
     if (err_msg.src_loc != .none) {
@@ -231,7 +234,7 @@ fn renderErrorMessage(
         var prefix: Writer.Discarding = .init(&.{});
         try w.splatByteAll(' ', indent);
         prefix.count += indent;
-        try t.setColor(.bold);
+        try t.updateStyle(.{ .weight = .bold });
         try w.print("{s}:{d}:{d}: ", .{
             eb.nullTerminatedString(src.data.src_path),
             src.data.line + 1,
@@ -242,7 +245,7 @@ fn renderErrorMessage(
             src.data.line + 1,
             src.data.column + 1,
         });
-        try t.setColor(color);
+        try t.updateStyle(.{ .color = color });
         try w.writeAll(kind);
         prefix.count += kind.len;
         try w.writeAll(": ");
@@ -250,17 +253,16 @@ fn renderErrorMessage(
         // This is the length of the part before the error message:
         // e.g. "file.zig:4:5: error: "
         const prefix_len: usize = @intCast(prefix.count);
-        try t.setColor(.reset);
-        try t.setColor(.bold);
+        try t.setStyle(.{ .weight = .bold });
         if (err_msg.count == 1) {
             try writeMsg(eb, err_msg, w, prefix_len);
             try w.writeByte('\n');
         } else {
             try writeMsg(eb, err_msg, w, prefix_len);
-            try t.setColor(.dim);
+            try t.updateStyle(.{ .weight = .dim });
             try w.print(" ({d} times)\n", .{err_msg.count});
         }
-        try t.setColor(.reset);
+        try t.setStyle(.reset);
         if (src.data.source_line != 0 and options.include_source_line) {
             try w.splatByteAll(' ', indent);
             const line = eb.nullTerminatedString(src.data.source_line);
@@ -270,24 +272,23 @@ fn renderErrorMessage(
             };
             try w.writeByte('\n');
             try w.splatByteAll(' ', indent);
-            // TODO basic unicode code point monospace width
+            // TODO print caret correctly in presence of unicode strings
             const before_caret = src.data.span_main - src.data.span_start;
             // -1 since span.main includes the caret
             const after_caret = src.data.span_end -| src.data.span_main -| 1;
             try w.splatByteAll(' ', src.data.column - before_caret);
-            try t.setColor(.green);
+            try t.updateStyle(.{ .color = .green });
             try w.splatByteAll('~', before_caret);
             try w.writeByte('^');
             try w.splatByteAll('~', after_caret);
             try w.writeByte('\n');
-            try t.setColor(.reset);
+            try t.setStyle(.reset);
         }
         for (eb.getNotes(err_msg_index)) |note| {
             try renderErrorMessage(eb, options, note, t, "note", .cyan, indent);
         }
         if (src.data.reference_trace_len > 0 and options.include_reference_trace) {
-            try t.setColor(.reset);
-            try t.setColor(.dim);
+            try t.setStyle(.{ .weight = .dim });
             try w.splatByteAll(' ', indent);
             try w.print("referenced by:\n", .{});
             var ref_index = src.end;
@@ -316,23 +317,23 @@ fn renderErrorMessage(
                     );
                 }
             }
-            try t.setColor(.reset);
+            try t.setStyle(.reset);
         }
     } else {
-        try t.setColor(color);
+        try t.updateStyle(.{ .color = color });
         try w.splatByteAll(' ', indent);
         try w.writeAll(kind);
         try w.writeAll(": ");
-        try t.setColor(.reset);
+        try t.setStyle(.reset);
         const msg = eb.nullTerminatedString(err_msg.msg);
         if (err_msg.count == 1) {
             try w.print("{s}\n", .{msg});
         } else {
             try w.print("{s}", .{msg});
-            try t.setColor(.dim);
+            try t.setStyle(.{ .weight = .dim });
             try w.print(" ({d} times)\n", .{err_msg.count});
         }
-        try t.setColor(.reset);
+        try t.setStyle(.reset);
         for (eb.getNotes(err_msg_index)) |note| {
             try renderErrorMessage(eb, options, note, t, "note", .cyan, indent + 4);
         }

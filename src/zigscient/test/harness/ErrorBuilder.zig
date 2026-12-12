@@ -304,6 +304,7 @@ fn render(context: FormatContext, writer: *std.Io.Writer) std.Io.Writer.Error!vo
                 const terminal: std.Io.Terminal = .{
                     .writer = writer,
                     .mode = context.terminal_mode,
+                    .style = .reset,
                 };
                 terminal.setColor(color) catch {};
                 try writer.print(" {s}: ", .{level_txt});

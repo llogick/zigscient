@@ -845,6 +845,7 @@ fn elfLink(lld: *Lld, arena: Allocator) !void {
         }
 
         try argv.append(gpa, "--error-limit=0");
+        try argv.append(gpa, "--no-warnings");
 
         if (comp.sysroot) |sysroot| {
             try argv.append(gpa, try arena.print("--sysroot={s}", .{sysroot}));
@@ -916,7 +917,7 @@ fn elfLink(lld: *Lld, arena: Allocator) !void {
         }
 
         if (elf.sort_section) |how| {
-            const arg = try arena.print("--sort-section={s}", .{@tagName(how)});
+            const arg = try arena.print("--sort-section={t}", .{how});
             try argv.append(gpa, arg);
         }
 

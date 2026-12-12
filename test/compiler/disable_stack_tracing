@@ -14,13 +14,15 @@ pub fn main() !void {
     var stdout = std.Io.File.stdout().writer(std.Options.debug_io, &buf);
 
     const captured_st = try foo(&stdout.interface, &st_buf);
-    try std.debug.writeStackTrace(&captured_st, .{ .writer = &stdout.interface, .mode = .no_color });
+    var terminal: std.Io.Terminal = .{ .writer = &stdout.interface, .mode = .no_color, .style = .reset };
+    try std.debug.writeStackTrace(&captured_st, &terminal);
     try stdout.interface.print("stack trace index: {d}\n", .{captured_st.return_addresses.len});
 
     try stdout.interface.flush();
 }
 fn foo(w: *std.Io.Writer, st_buf: []usize) !std.debug.StackTrace {
-    try std.debug.writeCurrentStackTrace(.{}, .{ .writer = w, .mode = .no_color });
+    var terminal: std.Io.Terminal = .{ .writer = w, .mode = .no_color, .style = .reset };
+    try std.debug.writeCurrentStackTrace(.{}, &terminal);
     return std.debug.captureCurrentStackTrace(.{}, st_buf);
 }
 

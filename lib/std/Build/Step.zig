@@ -124,10 +124,10 @@ pub fn cast(step: *Step, comptime T: type) ?*T {
 }
 
 /// For debugging purposes, prints identifying information about this Step.
-pub fn dump(step: *Step, t: std.Io.Terminal) void {
+pub fn dump(step: *Step, t: *std.Io.Terminal) void {
     const w = t.writer;
     if (step.debug_stack_trace.return_addresses.len > 0) {
-        w.print("name: '{s}'. creation stack trace:\n", .{step.name}) catch {};
+        w.print("name: {q}. creation stack trace:\n", .{step.name}) catch {};
         std.debug.writeStackTrace(&step.debug_stack_trace, t) catch {};
     } else {
         const field = "debug_stack_frames_count";

@@ -581,10 +581,10 @@ pub fn fuzz(
             testOne(ctx, @constCast(&testing.Smith{ .in = null })) catch |err| switch (err) {
                 error.SkipZigTest => return true,
                 else => {
-                    const stderr = std.debug.lockStderr(&.{}).terminal();
+                    var stderr = std.debug.lockStderr(&.{}).terminal();
                     p: {
                         if (@errorReturnTrace()) |trace| {
-                            std.debug.writeErrorReturnTrace(trace, stderr) catch break :p;
+                            std.debug.writeErrorReturnTrace(trace, &stderr) catch break :p;
                         }
                         stderr.writer.print("failed with error.{t}\n", .{err}) catch break :p;
                     }

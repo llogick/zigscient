@@ -443,17 +443,21 @@ fn SliceDiffer(comptime T: type) type {
         const Self = @This();
 
         pub fn write(self: Self, writer: *Io.Writer) !void {
-            const t: Io.Terminal = .{ .writer = writer, .mode = self.terminal_mode };
+            var t: Io.Terminal = .{
+                .writer = writer,
+                .mode = self.terminal_mode,
+                .style = .reset,
+            };
             for (self.expected, 0..) |value, i| {
                 const full_index = self.start_index + i;
                 const diff = if (i < self.actual.len) !std.meta.eql(self.actual[i], value) else true;
-                if (diff) try t.setColor(.red);
+                if (diff) try t.setStyle(.{ .color = .red });
                 if (@typeInfo(T) == .pointer) {
                     try writer.print("[{}]{*}: {any}\n", .{ full_index, value, value });
                 } else {
                     try writer.print("[{}]: {any}\n", .{ full_index, value });
                 }
-                if (diff) try t.setColor(.reset);
+                if (diff) try t.setStyle(.reset);
             }
         }
     };
@@ -511,13 +515,14 @@ const BytesDiffer = struct {
     }
 
     fn terminal(self: *const BytesDiffer, writer: *Io.Writer) Io.Terminal {
-        return .{ .writer = writer, .mode = self.terminal_mode };
+        return .{ .writer = writer, .mode = self.terminal_mode, .style = .reset };
     }
 
     fn writeDiff(self: BytesDiffer, writer: *Io.Writer, comptime fmt: []const u8, args: anytype, diff: bool) !void {
-        if (diff) try self.terminal(writer).setColor(.red);
+        var t = self.terminal(writer);
+        if (diff) try t.setStyle(.{ .color = .red });
         try writer.print(fmt, args);
-        if (diff) try self.terminal(writer).setColor(.reset);
+        if (diff) try t.setStyle(.reset);
     }
 };
 

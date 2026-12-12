@@ -2398,31 +2398,31 @@ fn dumpBadDirnameHelp(
     comptime msg: []const u8,
     args: anytype,
 ) anyerror!void {
-    const stderr = std.debug.lockStderr(&.{}).terminal();
+    var stderr = std.debug.lockStderr(&.{}).terminal();
     defer std.debug.unlockStderr();
     const w = stderr.writer;
 
     try w.print(msg, args);
 
     if (fail_step) |s| {
-        stderr.setColor(.red) catch {};
+        try stderr.setStyle(.{ .color = .red });
         try w.writeAll("    The step was created by this stack trace:\n");
-        stderr.setColor(.reset) catch {};
+        try stderr.setStyle(.reset);
 
-        s.dump(stderr);
+        s.dump(&stderr);
     }
 
     if (asking_step) |as| {
-        stderr.setColor(.red) catch {};
+        try stderr.setStyle(.{ .color = .red });
         try w.print("    The step {q} that is missing a dependency on the above step was created by this stack trace:\n", .{as.name});
-        stderr.setColor(.reset) catch {};
+        try stderr.setStyle(.reset);
 
-        as.dump(stderr);
+        as.dump(&stderr);
     }
 
-    stderr.setColor(.red) catch {};
+    try stderr.setStyle(.{ .color = .red });
     try w.writeAll("    Proceeding to panic.\n");
-    stderr.setColor(.reset) catch {};
+    try stderr.setStyle(.reset);
 }
 
 pub const InstallDir = union(enum) {

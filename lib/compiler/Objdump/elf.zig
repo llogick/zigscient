@@ -2492,44 +2492,46 @@ const FormatSectionFlags = struct {
         const shf = ctx.shf;
 
         assert(w == ctx.d.w);
-        const term: Io.Terminal = .{ .writer = w, .mode = ctx.d.terminal_mode };
-        var style: Io.Terminal.Style = .reset;
+        var term: Io.Terminal = .{
+            .writer = w,
+            .mode = ctx.d.terminal_mode,
+            .style = .reset,
+        };
 
         // The order in which we print flags does not match the field order. Instead, this order is
         // chosen to put the most important & common flags near the start, which in turn means the
         // key we print in `dumpSections` (which matches this order) is easier to understand.
-        try writeFlag(term, &style, 'A', shf.ALLOC);
-        try writeFlag(term, &style, 'W', shf.WRITE);
-        try writeFlag(term, &style, 'X', shf.EXECINSTR);
-        try writeFlag(term, &style, 'T', shf.TLS);
-        try writeFlag(term, &style, 'M', shf.MERGE);
-        try writeFlag(term, &style, 'S', shf.STRINGS);
-        try writeFlag(term, &style, 'G', shf.GROUP);
-        try writeFlag(term, &style, 'C', shf.COMPRESSED);
-        try writeFlag(term, &style, 'I', shf.INFO_LINK);
-        try writeFlag(term, &style, 'L', shf.LINK_ORDER);
-        try writeFlag(term, &style, 'O', shf.OS_NONCONFORMING);
+        try writeFlag(&term, 'A', shf.ALLOC);
+        try writeFlag(&term, 'W', shf.WRITE);
+        try writeFlag(&term, 'X', shf.EXECINSTR);
+        try writeFlag(&term, 'T', shf.TLS);
+        try writeFlag(&term, 'M', shf.MERGE);
+        try writeFlag(&term, 'S', shf.STRINGS);
+        try writeFlag(&term, 'G', shf.GROUP);
+        try writeFlag(&term, 'C', shf.COMPRESSED);
+        try writeFlag(&term, 'I', shf.INFO_LINK);
+        try writeFlag(&term, 'L', shf.LINK_ORDER);
+        try writeFlag(&term, 'O', shf.OS_NONCONFORMING);
 
         const any_unknown = shf.unused3 != 0 or
             shf.unused12 != 0 or
             shf.OS.MASK != 0 or
             shf.PROC.MASK != 0;
 
-        try writeFlag(term, &style, '?', any_unknown);
+        try writeFlag(&term, '?', any_unknown);
 
-        try style.update(term, .reset);
+        try term.setStyle(.reset);
     }
     fn writeFlag(
-        term: Io.Terminal,
-        style: *Io.Terminal.Style,
+        term: *Io.Terminal,
         flag_char: u8,
         flag_set: bool,
     ) Io.Writer.Error!void {
         if (flag_set) {
-            try style.update(term, .{ .weight = .default });
+            try term.updateStyle(.{ .weight = .default });
             try term.writer.writeByte(flag_char);
         } else {
-            try style.update(term, .{ .weight = .dim });
+            try term.updateStyle(.{ .weight = .dim });
             try term.writer.writeByte('-');
         }
     }
@@ -2583,20 +2585,23 @@ const FormatPhdrFlags = struct {
         const pf = ctx.pf;
 
         assert(w == ctx.d.w);
-        const term: Io.Terminal = .{ .writer = w, .mode = ctx.d.terminal_mode };
-        var style: Io.Terminal.Style = .reset;
+        var term: Io.Terminal = .{
+            .writer = w,
+            .mode = ctx.d.terminal_mode,
+            .style = .reset,
+        };
 
-        try FormatSectionFlags.writeFlag(term, &style, 'R', pf.R);
-        try FormatSectionFlags.writeFlag(term, &style, 'W', pf.W);
-        try FormatSectionFlags.writeFlag(term, &style, 'X', pf.X);
+        try FormatSectionFlags.writeFlag(&term, 'R', pf.R);
+        try FormatSectionFlags.writeFlag(&term, 'W', pf.W);
+        try FormatSectionFlags.writeFlag(&term, 'X', pf.X);
 
         const any_unknown = pf.unused3 != 0 or
             pf.OS.MASK != 0 or
             pf.PROC.MASK != 0;
 
-        try FormatSectionFlags.writeFlag(term, &style, '?', any_unknown);
+        try FormatSectionFlags.writeFlag(&term, '?', any_unknown);
 
-        try style.update(term, .reset);
+        try term.setStyle(.reset);
     }
 };
 
@@ -3353,8 +3358,11 @@ fn hexDumpSection(
 
     const ascii: bool = d.terminal_mode == .no_color;
 
-    const term: std.Io.Terminal = .{ .writer = w, .mode = d.terminal_mode };
-    var style: std.Io.Terminal.Style = .reset;
+    var term: std.Io.Terminal = .{
+        .writer = w,
+        .mode = d.terminal_mode,
+        .style = .reset,
+    };
 
     try w.print("contents of section {q}:\n", .{section.name});
 
@@ -3375,9 +3383,9 @@ fn hexDumpSection(
                 sorted_symbols.items[sym_index].addr == line_addr)
             {
                 try w.splatByteAll(' ', 24);
-                try style.update(term, .{ .weight = .bold, .color = .bright_blue });
+                try term.updateStyle(.{ .weight = .bold, .color = .bright_blue });
                 try w.print("{q}:", .{sorted_symbols.items[sym_index].name});
-                try style.update(term, .reset); // reset before newline to make `objdump | less -r` work well
+                try term.setStyle(.reset); // reset before newline to make `objdump | less -r` work well
                 try w.writeByte('\n');
                 sym_index += 1;
             }
@@ -3405,12 +3413,12 @@ fn hexDumpSection(
 
         const reloc_continuation_len = reloc_end_addr -| line_addr;
 
-        try style.update(term, .reset);
+        try term.setStyle(.reset);
         try w.print("  {x:0>16}   ", .{d.fmtIntField(display_offset, .address)});
         try w.splatByteAll(' ', n_skip * 3);
 
         if (opts.show_relocs and reloc_continuation_len > 0) {
-            try style.update(term, .{ .color = .cyan });
+            try term.updateStyle(.{ .color = .cyan });
             try w.writeAll(if (ascii) "~" else "⮞");
         } else {
             try w.writeByte(' ');
@@ -3464,7 +3472,7 @@ fn hexDumpSection(
         }
 
         for (buf[0..n], byte_has_reloc[0..n], 0..) |byte, this_byte_has_reloc, byte_index| {
-            try style.update(term, .{
+            try term.updateStyle(.{
                 .color = if (this_byte_has_reloc) .cyan else .default,
                 .italic = this_byte_has_reloc,
             });
@@ -3472,10 +3480,10 @@ fn hexDumpSection(
             try w.print("{x:0>2}", .{byte});
         }
 
-        try style.update(term, .{ .italic = false });
+        try term.updateStyle(.{ .italic = false });
 
         if (opts.show_relocs and reloc_end_addr > line_addr + n) {
-            try style.update(term, .{ .color = .cyan });
+            try term.updateStyle(.{ .color = .cyan });
             try w.writeAll(if (ascii) "~" else "⮞");
         } else {
             try w.writeByte(' ');
@@ -3483,29 +3491,29 @@ fn hexDumpSection(
 
         try w.splatBytesAll("   ", hex_cols - (n + n_skip) + 1);
 
-        try style.update(term, .{ .color = .yellow });
+        try term.updateStyle(.{ .color = .yellow });
         try w.writeAll(if (ascii) "|" else "│");
         try w.splatByteAll(' ', n_skip);
         for (buf[0..n]) |b| {
             if (std.ascii.isPrint(b)) {
-                try style.update(term, .{ .weight = .default });
+                try term.updateStyle(.{ .weight = .default });
                 try w.writeByte(b);
             } else {
-                try style.update(term, .{ .weight = .dim });
+                try term.updateStyle(.{ .weight = .dim });
                 try w.writeByte('.');
             }
         }
         try w.splatByteAll(' ', hex_cols - (n + n_skip));
         try w.writeAll(if (ascii) "|" else "│");
 
-        try style.update(term, .reset); // reset before newline to make `objdump | less -r` work well
+        try term.setStyle(.reset); // reset before newline to make `objdump | less -r` work well
         try w.writeByte('\n');
 
         if (!opts.show_relocs) continue;
 
         var cur_col: u32 = 0;
         if (reloc_continuation_len > 0) {
-            try style.update(term, .{ .color = .cyan });
+            try term.updateStyle(.{ .color = .cyan });
 
             try w.splatByteAll(' ', (23 + 3 * n_skip) -| cur_col);
             cur_col += (23 + 3 * n_skip) -| cur_col;
@@ -3524,7 +3532,7 @@ fn hexDumpSection(
             if (n_relocs_in_line == 0 or
                 relocs_in_line_buf[0].start < reloc_continuation_len)
             {
-                try style.update(term, .reset); // reset before newline to make `objdump | less -r` work well
+                try term.setStyle(.reset); // reset before newline to make `objdump | less -r` work well
                 try w.writeByte('\n');
                 cur_col = 0;
             }
@@ -3535,7 +3543,7 @@ fn hexDumpSection(
 
             const start_hex_byte_index: u8 = n_skip + rel.start;
 
-            try style.update(term, .{ .color = .cyan });
+            try term.updateStyle(.{ .color = .cyan });
 
             try w.splatByteAll(' ', (24 + 3 * start_hex_byte_index) -| cur_col);
             cur_col += (24 + 3 * start_hex_byte_index) -| cur_col;
@@ -3562,7 +3570,7 @@ fn hexDumpSection(
             // dashed line-drawing characters, but they're too compact to be legible in a terminal.
             try w.splatBytesAll(if (ascii) "-" else "╴", type_start_col -| cur_col);
             cur_col += type_start_col -| cur_col;
-            try style.update(term, .{ .weight = .bold });
+            try term.updateStyle(.{ .weight = .bold });
             try w.writeAll(rel_type_str);
             if (rel.type != relocRelativeType(em)) {
                 try w.writeAll(" [");
@@ -3578,12 +3586,12 @@ fn hexDumpSection(
                 }
                 try w.writeByte(']');
             }
-            try style.update(term, .reset); // reset before newline to make `objdump | less -r` work well
+            try term.setStyle(.reset); // reset before newline to make `objdump | less -r` work well
             try w.writeByte('\n');
             cur_col = 0;
         }
     }
-    try style.update(term, .reset);
+    try term.setStyle(.reset);
     try w.writeByte('\n');
 }
 

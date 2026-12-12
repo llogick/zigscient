@@ -152,7 +152,11 @@ pub const FormatIntField = struct {
     kind: ?FieldKind,
     pub fn formatNumber(ctx: FormatIntField, w: *Io.Writer, number: std.fmt.Number) Io.Writer.Error!void {
         assert(w == ctx.d.w);
-        const term: Io.Terminal = .{ .writer = w, .mode = ctx.d.terminal_mode };
+        var term: Io.Terminal = .{
+            .writer = w,
+            .mode = ctx.d.terminal_mode,
+            .style = .reset,
+        };
 
         const prefix: []const u8 = switch (number.mode) {
             .decimal => "",

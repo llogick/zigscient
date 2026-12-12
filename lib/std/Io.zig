@@ -2655,6 +2655,7 @@ pub const LockedStderr = struct {
         return .{
             .writer = &ls.file_writer.interface,
             .mode = ls.terminal_mode,
+            .style = .reset,
         };
     }
 
