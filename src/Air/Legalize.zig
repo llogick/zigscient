@@ -4070,19 +4070,34 @@ fn softFloatModBlockPayload(
 
     const float_ty = l.typeOfIndex(orig_inst);
 
-    var inst_buf: [10]Air.Inst.Index = undefined;
+    const int_ty: Type, const sign_bit: Value = switch (float_ty.floatBits(zcu.getTarget())) {
+        16 => .{ .u16, try pt.intValue(.u16, @as(u16, 1) << 15) },
+        32 => .{ .u32, try pt.intValue(.u32, @as(u32, 1) << 31) },
+        64 => .{ .u64, try pt.intValue(.u64, @as(u64, 1) << 63) },
+        80 => .{ .u80, try pt.intValue(.u80, @as(u80, 1) << 79) },
+        128 => .{ .u128, try pt.intValue(.u128, @as(u128, 1) << 127) },
+        else => unreachable,
+    };
+
+    const sign_bit_ref: Air.Inst.Ref = .fromValue(sign_bit);
+
+    var inst_buf: [14]Air.Inst.Index = undefined;
     var main_block: Block = .init(&inst_buf);
     try l.air_instructions.ensureUnusedCapacity(gpa, inst_buf.len);
 
     const rem = try main_block.addCompilerRtCall(l, softFloatFunc(.rem, float_ty, zcu), &.{ lhs, rhs });
-    const lhs_lt_zero = try main_block.addSoftFloatCmp(l, float_ty, .lt, lhs, .fromValue(try pt.floatValue(float_ty, 0.0)));
+    const rem_as_int = main_block.addBitCast(l, int_ty, rem.toRef());
+    const rhs_as_int = main_block.addBitCast(l, int_ty, rhs);
+    const rhs_sign = main_block.addBinOp(l, .bit_and, rhs_as_int, sign_bit_ref).toRef();
+    const rem_xor_rhs_sign_as_int = main_block.addBinOp(l, .xor, rem_as_int, rhs_sign).toRef();
+    const rem_xor_rhs_sign = main_block.addBitCast(l, float_ty, rem_xor_rhs_sign_as_int);
+    const need_correction = try main_block.addSoftFloatCmp(l, float_ty, .lt, rem_xor_rhs_sign, .fromValue(try pt.floatValue(float_ty, 0.0)));
 
-    var condbr: CondBr = .init(l, lhs_lt_zero, &main_block, .{});
+    var condbr: CondBr = .init(l, need_correction, &main_block, .{});
     condbr.then_block = .init(main_block.stealRemainingCapacity());
     {
         const add = try condbr.then_block.addCompilerRtCall(l, softFloatFunc(.add, float_ty, zcu), &.{ rem.toRef(), rhs });
-        const inner_rem = try condbr.then_block.addCompilerRtCall(l, softFloatFunc(.rem, float_ty, zcu), &.{ add.toRef(), rhs });
-        const casted_result = condbr.then_block.addBitCast(l, float_ty, inner_rem.toRef());
+        const casted_result = condbr.then_block.addBitCast(l, float_ty, add.toRef());
         condbr.then_block.addBr(l, orig_inst, casted_result);
     }
     condbr.else_block = .init(condbr.then_block.stealRemainingCapacity());

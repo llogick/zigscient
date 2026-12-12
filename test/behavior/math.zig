@@ -2284,6 +2284,9 @@ fn fmod(comptime T: type) !void {
     try fmodOne(T, 1.0, 2.0, 1.0, epsilon);
     try fmodOne(T, 0.0, 1.0, 0.0, epsilon);
     try fmodOne(T, -0.0, 1.0, -0.0, epsilon);
+    try fmodOne(T, 6.9, -4.0, -1.1, epsilon);
+    try fmodOne(T, -6.9, -4.0, -2.9, epsilon);
+    try fmodOne(T, 4.0, -2.0, 0.0, epsilon);
 }
 
 fn fmodOne(comptime T: type, a: T, b: T, c: T, epsilon: T) !void {
