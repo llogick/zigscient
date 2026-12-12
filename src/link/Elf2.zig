@@ -1528,7 +1528,7 @@ const Section = struct {
                         },
                         else => if (offset >= old_end or !std.mem.allEqual(u8, switch (merge_key.kind) {
                             .cst => slice[offset..][0..entry_size],
-                            .str => slice[offset - entry_size ..][0 .. entry_size * 2],
+                            .str => slice[offset - entry_size ..][0 .. entry.len + entry_size * 2],
                         }, 0)) {
                             if (!free_offset_is_free) _ = merge.free_list.swapRemove(free_index);
                             continue;
