@@ -74,6 +74,11 @@ pub const Method = struct {
     func: []const u8,
 };
 
+/// Every entry is a *typed* method: `Message` parses its `params` strictly,
+/// so a malformed payload fails parsing instead of falling through to
+/// `.other`. In the reader lane that is fatal (`ParseError` -> lane exit ->
+/// `main` exit; `server-loop-semantics.md` §7.4). Adding a method therefore
+/// changes malformed-input behavior for that name; decide and document it.
 pub const all = [_]Method{
     // requests
     .{ .name = "initialize", .kind = .request, .dispatch = .serialized, .Module = lifecycle, .func = "initializeHandler" },

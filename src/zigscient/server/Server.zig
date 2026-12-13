@@ -630,6 +630,12 @@ fn readerLoop(server: *Server, queue: *std.Io.Queue(Entry)) LoopError!void {
                 const fast_path = server.initialized_observed.load(.acquire);
                 if (zig_builtin.is_test) server.reportShutdownDecision(fast_path);
                 if (fast_path) {
+                    // Set before the answer on purpose: if `answerShutdown`
+                    // fails, the request is queued for the loop. Leaving this
+                    // false would let a later `shutdown` take the fast path,
+                    // publish `shutdown_observed`, and let D8a discard that
+                    // queued first request before the loop answers it. Do not
+                    // move this after the send.
                     shutdown_seen = true;
                     server.answerShutdown(id) catch |err| {
                         log.debug("reader lane could not answer shutdown: {}", .{err});
