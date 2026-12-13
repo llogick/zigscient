@@ -83,18 +83,7 @@ const ProgressNotificationIndex = enum {
 
 pub const Uri = []const u8;
 
-pub const Hasher = std.crypto.auth.siphash.SipHash128(1, 3);
-pub const Hash = [Hasher.mac_length]u8;
-
 pub const supports_build_system = std.process.can_spawn;
-
-pub fn computeHash(bytes: []const u8) Hash {
-    var hasher: Hasher = .init(&@splat(0));
-    hasher.update(bytes);
-    var hash: Hash = undefined;
-    hasher.final(&hash);
-    return hash;
-}
 
 // TODO this shouldn't be a thing -- just take a pointer to the Server's settings
 pub const ResolvedSettings = struct {
@@ -114,6 +103,10 @@ pub const ResolvedSettings = struct {
     disable_aira: bool,
 };
 
+/// Frees every loaded handle, every retired handle, and every build file, then
+/// blanks the store. Cancels both task groups first, so no worker can touch the
+/// maps afterwards — handles are then destroyed outright, without retirement.
+/// **Not thread safe**: teardown, call only when no lane can reach the store.
 pub fn deinit(self: *DocumentStore) void {
     if (supports_build_system) {
         self.wait_group.cancel(self.io);
@@ -178,6 +171,13 @@ pub fn snapshotHandles(self: *DocumentStore, allocator: std.mem.Allocator) error
     return result;
 }
 
+/// Reads a document's file from disk through the store's `io`, limited to
+/// `std.zig.max_src_size`. Returns `null` (after logging) when the uri does not
+/// convert to an absolute fs path or the read fails; `error.Canceled` and
+/// `error.OutOfMemory` propagate. Touches no store maps, so it takes no lock;
+/// `settings` must not be concurrently modified (see the field comment). Under
+/// wasm without libc the path is matched against the process preopens instead
+/// of the cwd. Single caller outside this file: `features/completions.zig`.
 pub fn readFile(self: *DocumentStore, uri: Uri) error{ Canceled, OutOfMemory }!?[:0]u8 {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
@@ -226,7 +226,10 @@ pub fn readFile(self: *DocumentStore, uri: Uri) error{ Canceled, OutOfMemory }!?
 
 /// Returns a handle to the given document
 /// Will load the document from disk if it hasn't been already
-/// **Thread safe** takes an exclusive lock
+/// **Thread safe** the store mutex is taken by the lookup (`getHandle`) and,
+/// on a miss, exclusively by `createAndStoreDocument`, which serializes the
+/// insertion — two concurrent loads of the same uri both read from disk, but
+/// only one handle wins.
 /// This function does not protect against data races from modifying the Handle
 pub fn getOrLoadHandle(self: *DocumentStore, uri: Uri) error{ Canceled, OutOfMemory }!?*Handle {
     const tracy_zone = tracy.trace(@src());
@@ -250,7 +253,8 @@ pub fn getBuildFile(self: *DocumentStore, uri: Uri) ?*BldDoc {
 /// `snapshotHandles` (`build_files` is shared with `wait_group` workers, so
 /// iterating the map directly races with concurrent insertions). Entries are
 /// only ever added and key strings are owned by the map, so the copied
-/// slices remain valid. Caller frees the result.
+/// slices remain valid. Caller frees the result. Single caller outside this
+/// file: `settings/manager.zig`.
 pub fn snapshotBuildFileUris(self: *DocumentStore, allocator: std.mem.Allocator) error{OutOfMemory}!std.ArrayList(Uri) {
     comptime std.debug.assert(supports_build_system);
 
@@ -265,6 +269,9 @@ pub fn snapshotBuildFileUris(self: *DocumentStore, allocator: std.mem.Allocator)
     return result;
 }
 
+/// Returns the loaded build file for `uri`, creating it on first use (and
+/// queueing an invalidation so its configuration gets loaded); concurrent
+/// first-loads coalesce on the map entry under the lock.
 /// invalidates any pointers into `DocumentStore.build_files`
 /// **Thread safe** takes an exclusive lock
 /// This function does not protect against data races from modifying the BldDoc
@@ -316,6 +323,8 @@ pub fn openLspSyncedDocument(self: *DocumentStore, uri: Uri, text: []const u8) e
 
 /// Closes a document that has been synced over the LSP protocol (`textDocument/didClose`).
 /// **Not thread safe**
+/// Dormant: the only call site (`server/documents.zig`, `closeDocumentHandler`)
+/// is commented out — didClose currently only clears the lsp-synced flag.
 pub fn closeLspSyncedDocument(self: *DocumentStore, uri: Uri) void {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
@@ -336,6 +345,8 @@ pub fn closeLspSyncedDocument(self: *DocumentStore, uri: Uri) void {
 /// Updates a document that is synced over the LSP protocol (`textDocument/didChange`).
 /// Takes ownership of `new_text` which has to be allocated with this DocumentStore's allocator.
 /// **Not thread safe**
+/// Test-only: the production didChange path applies incremental changes via
+/// `Handle.applyContentChanges` instead.
 pub fn refreshLspSyncedDocument(self: *DocumentStore, uri: Uri, new_text: [:0]const u8) error{ Canceled, OutOfMemory }!void {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
@@ -389,8 +400,12 @@ pub fn refreshDocumentFromFileSystem(self: *DocumentStore, uri: Uri, should_dele
     return true;
 }
 
-/// Invalidates a build files.
-/// **Thread safe** takes a shared lock
+/// Invalidates a build file: queues `invalidateBuildFileWorker` on the
+/// `wait_group` to reload its configuration. No-op unless the build-system
+/// check succeeded, the maker settings are present, and the build file is
+/// loaded.
+/// **Thread safe** the only store map touched is `build_files`, read under a
+/// shared lock via `getBuildFile`.
 pub fn invalidateBuildFile(self: *DocumentStore, build_file_uri: Uri) void {
     comptime std.debug.assert(supports_build_system);
 
@@ -423,11 +438,23 @@ pub fn sendMessageToClient(self: *DocumentStore, transport: *lsp.Transport, mess
     try transport.writeJsonMessageUncancelable(self.io, json_message);
 }
 
+/// True when the owning server has handled `shutdown` and nothing more may be
+/// announced to the client (see `write_gate`). Always false in standalone uses
+/// (tests), which have no gate.
 fn clientWritesClosed(self: *const DocumentStore) bool {
     const gate = self.write_gate orelse return false;
     return gate.load(.acquire);
 }
 
+/// Announces the start of a work-done progress notification: sends
+/// `window/workDoneProgress/create` and a `$/progress` begin for the entry in
+/// `progress_notifications`. Returns a token that **must** be passed to
+/// `notifyProgressEnd`, which frees the token string; returns `null` when
+/// progress is unsupported or disabled, no transport is set, the token string
+/// cannot be allocated, or either send fails — no token means nothing to end.
+/// Token ids come from a global atomic counter, so starts from multiple lanes
+/// do not collide; sends go through `sendMessageToClient` and are gated on
+/// client writes being open.
 pub fn notifyProgressStart(
     self: *DocumentStore,
     progress_notification_id: ProgressNotificationIndex,
@@ -485,6 +512,11 @@ pub fn notifyProgressStart(
 
 const EndStatus = enum { success, failure };
 
+/// Announces the end of a work-done progress notification and takes ownership
+/// of the token, freeing its string on every path past the early returns. The
+/// early returns (unsupported, disabled, no transport) can only be reached
+/// when `notifyProgressStart` would have returned `null`, so no token string
+/// leaks through them.
 pub fn notifyProgressEnd(
     self: *DocumentStore,
     token: lsp.types.ProgressToken,
@@ -519,6 +551,16 @@ pub fn notifyProgressEnd(
     };
 }
 
+/// `wait_group` task: reloads a build file's configuration. First claims the
+/// loader state under the `BldDoc` configuration mutex: `.ready` becomes
+/// `.running` and the load proceeds; if a load is already running this just
+/// marks its result outdated and returns, so concurrent invalidations
+/// coalesce. Then loops: bumps `configuration.version` and runs the maker via
+/// `loadBuildConfiguration`; an outdated result swaps in the new roots and
+/// retries with a fresh version, otherwise the roots are published, the state
+/// goes back to `.ready`, and the loop ends. Finally, with cancellation
+/// blocked, re-runs the build file's root-comment handle and asks the client
+/// to refresh semantic tokens and inlay hints.
 fn invalidateBuildFileWorker(self: *DocumentStore, build_file: *BldDoc) std.Io.Cancelable!void {
     {
         try build_file.configuration.mutex.lock(self.io);
@@ -633,18 +675,24 @@ fn invalidateBuildFileWorker(self: *DocumentStore, build_file: *BldDoc) std.Io.C
     }
 }
 
+/// True when the uri ends in `/build.zig`.
 pub fn isBuildFile(uri: Uri) bool {
     return std.mem.endsWith(u8, uri, "/build.zig");
 }
 
+/// True when the uri ends in `/build.zig.zon`. Single caller outside this
+/// file: `server/documents.zig`.
 pub fn isBuildZonFile(uri: Uri) bool {
     return std.mem.endsWith(u8, uri, "/build.zig.zon");
 }
 
+/// True when the uri ends in `/builtin.zig`.
 pub fn isBuiltinFile(uri: Uri) bool {
     return std.mem.endsWith(u8, uri, "/builtin.zig");
 }
 
+/// True when the uri contains a `/std/` path segment. Coarse on purpose —
+/// see the TODO below.
 pub fn isInStd(uri: Uri) bool {
     // TODO: Better logic for detecting std or subdirectories?
     return std.mem.indexOf(u8, uri, "/std/") != null;
@@ -677,6 +725,10 @@ fn loadBuildAssociatedConfiguration(io: std.Io, allocator: std.mem.Allocator, bu
     );
 }
 
+/// Appends the build options from the build file's `zls.build.json`
+/// (see `loadBuildAssociatedConfiguration`) to the maker argument list,
+/// formatted into `arena`. No-op when the build file is not loaded (shared
+/// lock via `getBuildFile`) or has no options.
 fn appendBuildOptions(
     self: *DocumentStore,
     arena: std.mem.Allocator,
@@ -697,7 +749,17 @@ fn appendBuildOptions(
     }
 }
 
-/// Runs the build.zig and extracts include directories and packages
+/// Runs this zigscient's integrated maker (`maker build
+/// --print-configuration-path`) in the build file's directory and extracts the
+/// configuration: walks the root-owned step graph depth-first into
+/// `BldDoc.Roots` (root ids, module name/path pairs, a human-readable overview
+/// written beside the cache file) and publishes diagnostics for the run
+/// (error bundle on failure, empty bundle on success). Returns
+/// `error.NewConfigurationSameAsOldConfiguration` when the configuration path
+/// is unchanged so the caller can skip the swap. Asserts the maker settings at
+/// entry. Runs on a `wait_group` worker; writes `configuration.cfg_file_path`
+/// without the `BldDoc` configuration mutex — safe today only because this is
+/// the sole writer.
 fn loadBuildConfiguration(
     self: *DocumentStore,
     build_file: *BldDoc,
@@ -961,7 +1023,9 @@ const StackItem = struct {
 };
 const max_spaces: [64]u8 = @splat(' ');
 
-/// Checks if the build.zig file is accessible in dir.
+/// Checks if a `build.zig` is accessible in `dir_path`. Propagates
+/// `error.Canceled`; any other open/access failure means "not there". Single
+/// caller outside this file: `server/Workspace.zig`.
 pub fn buildDotZigExists(io: std.Io, dir_path: []const u8) std.Io.Cancelable!bool {
     var dir = std.Io.Dir.openDirAbsolute(io, dir_path, .{}) catch |err| switch (err) {
         error.Canceled => return error.Canceled,
@@ -975,6 +1039,10 @@ pub fn buildDotZigExists(io: std.Io, dir_path: []const u8) std.Io.Cancelable!boo
     return true;
 }
 
+/// `wait_group` task: lazily loads the handle for `uri` (which cascades into
+/// its closest build file). The result is discarded — the point is populating
+/// the store — so OOM is fatal, matching `invalidateBuildFileWorker`;
+/// `error.Canceled` propagates for group cancellation.
 fn triggerGetOrLoadHandle(self: *DocumentStore, uri: Uri) std.Io.Cancelable!void {
     _ = self.getOrLoadHandle(uri) catch |err| switch (err) {
         error.Canceled => return error.Canceled,
@@ -982,6 +1050,9 @@ fn triggerGetOrLoadHandle(self: *DocumentStore, uri: Uri) std.Io.Cancelable!void
     };
 }
 
+/// `wait_group` task: lazily loads the build file for `uri`, running the maker
+/// via `getOrLoadBuildFile`. Result discarded; OOM fatal, `error.Canceled`
+/// propagates.
 fn triggerGetOrLoadBuildFile(self: *DocumentStore, uri: Uri) std.Io.Cancelable!void {
     _ = self.getOrLoadBuildFile(uri) catch |err| switch (err) {
         error.Canceled => return error.Canceled,
@@ -989,6 +1060,9 @@ fn triggerGetOrLoadBuildFile(self: *DocumentStore, uri: Uri) std.Io.Cancelable!v
     };
 }
 
+/// Walks from the uri's directory up to the filesystem root and returns the
+/// uri of the first `build.zig` found, or `null` when there is none. Used to
+/// record `Handle.closest_build_file_uri` when a document is created.
 pub fn findBuildZig(io: std.Io, allocator: std.mem.Allocator, uri: []const u8) !?[]const u8 {
     const path = try URI.toFsPath(allocator, uri);
     defer allocator.free(path);
@@ -1017,7 +1091,8 @@ pub fn findBuildZig(io: std.Io, allocator: std.mem.Allocator, uri: []const u8) !
 /// add them to the list of potential build files.
 /// `build.zig` files higher in the filesystem have precedence.
 /// See `Handle.getAssociatedBuildFileUri`.
-/// Caller owns returned memory.
+/// Caller owns returned memory. Single caller outside this file:
+/// `documents/ZigDoc.zig`.
 pub fn collectPotentialBuildFiles(self: *DocumentStore, uri: Uri) error{ Canceled, OutOfMemory }![]*BldDoc {
     if (isInStd(uri)) return &.{};
 
@@ -1055,6 +1130,13 @@ pub fn collectPotentialBuildFiles(self: *DocumentStore, uri: Uri) error{ Cancele
     return try potential_build_files.toOwnedSlice(self.allocator);
 }
 
+/// Creates the `BldDoc` value for a `build.zig` uri: dupes the uri into
+/// `flat_uri`, initializes the build arena, and opportunistically loads the
+/// sibling `zls.build.json` — a missing file is fine, other load errors are
+/// logged and ignored — picking up `roots_index` and resolving
+/// `relative_builtin_path` against the build file's directory. Called under
+/// `getOrLoadBuildFile`'s exclusive store lock; the caller owns the returned
+/// value.
 fn createBuildFile(self: *DocumentStore, uri: Uri) error{ Canceled, OutOfMemory }!BldDoc {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
@@ -1093,6 +1175,7 @@ fn createBuildFile(self: *DocumentStore, uri: Uri) error{ Canceled, OutOfMemory 
 /// Returns whether the `Uri` is a dependency of the given `BldDoc`.
 /// May return `null` to indicate an inconclusive result because
 /// the required build config has not been resolved yet.
+/// Single caller outside this file: `documents/ZigDoc.zig`.
 ///
 /// invalidates any pointers into `build_files`
 /// **Thread safe** takes an exclusive lock
@@ -1123,6 +1206,11 @@ pub fn uriAssociatedWithBuild(
     return false;
 }
 
+/// Recursively searches `source_uri`'s imports for `uri`, memoizing visited
+/// uris in `checked_uris` so import cycles terminate; std uris prune the walk.
+/// A visited source that resolves to an associated build file answers with
+/// whether that build file is `build_file_uri`; otherwise its imports are
+/// walked.
 /// invalidates any pointers into `DocumentStore.build_files`
 /// **Thread safe** takes an exclusive lock
 fn uriInImports(
@@ -1158,6 +1246,13 @@ fn uriInImports(
 }
 
 /// takes ownership of the `text` passed in.
+/// Parses and initializes the handle outside the lock (with cancellation
+/// blocked), then inserts or replaces it in `handles` under the exclusive
+/// lock; for lsp-synced replaces the old handle's associated build file and
+/// computed data move to the new one. Also records the file's mtime (falling
+/// back to now) and queues lazy loads on the `wait_group`: the closest build
+/// file for regular documents, the build file itself for `build.zig`
+/// documents.
 /// **Thread safe** takes an exclusive lock
 fn createAndStoreDocument(
     self: *DocumentStore,
@@ -1267,7 +1362,14 @@ pub fn collectDependencies(
 /// takes the string inside a @import() node (without the quotation marks)
 /// and returns it's uri
 /// caller owns the returned memory
-/// **Thread safe** takes a shared lock
+/// Resolves `std`/`builtin` against the settings, package imports of
+/// `build.zig` documents against `build.zig.zon`, and module imports against
+/// the associated (or, failing that, any workspace) build file's root
+/// configuration.
+/// **Thread safe** for the store maps it reads (`getBuildFile` takes a shared
+/// lock), **but** it writes `configuration.roots.index` outside the `BldDoc`
+/// configuration mutex and iterates `workspaces` without a lock — callers must
+/// not race this against a configuration reload.
 pub fn uriFromImportStr(self: *DocumentStore, allocator: std.mem.Allocator, handle: *Handle, import_str: []const u8) error{ Canceled, OutOfMemory }!?Uri {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
@@ -1434,6 +1536,10 @@ pub fn uriFromImportStr(self: *DocumentStore, allocator: std.mem.Allocator, hand
         null;
 }
 
+/// Resolves a relative file import (`.zig`/`.zon`, without quotes) against the
+/// directory of `handle.uri`; caller owns the returned memory. Pure path
+/// arithmetic — touches no store state, takes no lock, safe from any lane.
+/// Single caller outside this file: `documents/ZigDoc.zig` (`getImportUris`).
 pub fn uriFromFileImportStr(allocator: std.mem.Allocator, handle: *Handle, import_str: []const u8) error{OutOfMemory}!?Uri {
     const base_path = URI.toFsPath(allocator, handle.uri) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
