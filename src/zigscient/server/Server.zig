@@ -73,6 +73,16 @@ config_request_pending: bool = false,
 /// written the response; moving `status` (and therefore the validation gate) is
 /// left to the loop thread. Monotonic.
 shutdown_observed: std.atomic.Value(bool) = .init(false),
+/// Published by `initializedHandler`'s exit `defer` (success or failure) via
+/// `publishInitializedObserved`. The reader lane answers a `shutdown` request
+/// at receipt only when this bit is set (P2.8.3): a `shutdown` read before it
+/// is queued normally, without the lane consuming it. Loop→lane only, like
+/// `shutdown_observed` is lane→loop; it is not `status` and no other worker
+/// reads it. `.release` store / `.acquire` load.
+initialized_observed: std.atomic.Value(bool) = .init(false),
+/// Test observation hooks (D18); see `TestHooks`. Installed and cleared by
+/// `test/harness/loop.zig`; production code never reads them.
+test_hooks: TestHooks = .{},
 ip: InternPool = undefined,
 /// Stores messages that should be displayed with `window/showMessage` once the server has been initialized.
 pending_show_messages: std.ArrayList(types.window.ShowMessageParams) = .empty,
@@ -170,8 +180,11 @@ const Entry = union(enum) {
 /// the honest residual limit, chosen over an unbounded buffer.
 const reader_capacity = 256;
 
-/// The P2.7 reader lane. `loop` owns it; the task owns nothing but the queue
-/// pointer and exits when the queue is closed or the future is cancelled.
+/// The reader lane. Mandatory (D16): `loop` starts it at loop entry and a
+/// start failure is fatal, so there is no lane-less mode. It is the only
+/// transport reader; it queues entries and exits when the queue is closed or
+/// the future is cancelled. `loop`'s `defer stopReader` is the single teardown
+/// owner (P2.8.2).
 const Reader = struct {
     queue: std.Io.Queue(Entry),
     buffer: []Entry,
@@ -179,12 +192,36 @@ const Reader = struct {
     future: std.Io.Future(LoopError!void),
 };
 
-/// Loop-thread-only tracking for the reader lane's start diagnostics. `.failed`
-/// means `startReader` returned `null` at least once since the last successful
-/// start. The first failure and the recovery are each logged once at `debug`, so
-/// a transient `ConcurrencyUnavailable` is visible without logging on every
-/// retry (the loop retries once per inbound message).
-const LaneState = enum { not_started, failed, running };
+/// Test-facing descriptor for a loop dispatch event (D18). The hooks only need
+/// to name a message, so they never see the parsed `Message` or the generated
+/// unions.
+pub const DispatchEvent = union(enum) {
+    /// The reader lane's in-order `shutdown` marker, as the loop applies it.
+    shutdown,
+    /// A request or notification: the method name. `.other` messages carry
+    /// their `method` field here.
+    method: []const u8,
+    /// A response: its id. A numeric id is formatted into a thread-local
+    /// buffer, so the slice is only valid during the hook call.
+    response_id: []const u8,
+};
+
+/// Comptime-gated test observation hooks (D18), installed by
+/// `test/harness/loop.zig`. Every call site is inside `if (builtin.is_test)`,
+/// so a production build has no hook branch. Observation only: the hooks may
+/// not change any decision.
+pub const TestHooks = struct {
+    /// Loop thread: after validation, before the serialized drain /
+    /// `wait_group.async`, and for the `.shutdown` marker when the loop
+    /// applies it (both from `nextEntry` and from the D8a discard path).
+    on_dispatch: ?*const fn (ctx: *anyopaque, event: DispatchEvent) void = null,
+    on_dispatch_ctx: ?*anyopaque = null,
+    /// Reader lane: immediately after it loads `initialized_observed` for a
+    /// `shutdown` request. `fast_path` is the decision the lane is about to
+    /// make.
+    on_shutdown_decision: ?*const fn (ctx: *anyopaque, fast_path: bool) void = null,
+    on_shutdown_decision_ctx: ?*anyopaque = null,
+};
 
 /// Whether client-bound announcements are closed; see `client_writes_closed`.
 pub fn clientWritesClosed(server: *const Server) bool {
@@ -301,6 +338,7 @@ pub fn assertLoopThread(server: *const Server) void {
 
 pub const LoopError = std.mem.Allocator.Error ||
     std.Io.Cancelable ||
+    std.Io.ConcurrentError ||
     std.Io.File.Reader.Error ||
     lsp.BaseProtocolHeader.ParseError ||
     error{ EndOfStream, ParseError };
@@ -313,56 +351,32 @@ pub fn loop(server: *Server) LoopError!void {
     defer server.loop_thread = null;
     defer server.wait_group.cancel(server.io);
 
-    // P2.7: after `initialized`, one long-lived read-only task is the only
-    // transport reader. It queues messages into a bounded FIFO so a serialized
+    // The reader lane is mandatory (D16): no reader == no server. One
+    // long-lived read-only task is the only transport reader, from before the
+    // first message on. It queues messages into a bounded FIFO so a serialized
     // drain can never hide `shutdown` behind a burst of requests or behind a
     // backlog of further serialized messages. It never runs a handler, never
-    // touches document state, and never writes `status`.
-    var reader: ?*Reader = null;
-    defer if (reader) |r| stopReader(server, r);
-
-    // Diagnostics for a lane that cannot start: the first failure and the
-    // recovery are logged once at `debug`, never per retry. Loop-thread only.
-    var lane_state: LaneState = .not_started;
-    var lane_failures: usize = 0;
-
-    // P2.6b's one-message scout was removed: it used the same `Io.concurrent`
-    // as the lane, so every condition that stopped the lane (OOM or thread-spawn
-    // failure; `concurrent_limit` is `.unlimited` and single-threaded builds are
-    // not supported) stopped it too, and during a drain there is more in-flight
-    // work, not less. If `startReader` fails the loop simply reads directly.
+    // touches document state and never writes `status` (its one exception is
+    // answering `shutdown` at receipt, P2.8.3). A start failure
+    // (`error.ConcurrencyUnavailable`) is fatal: it propagates out of `loop`
+    // and `main` reports it instead of serving without a reader. `defer
+    // stopReader` is the single teardown owner: `nextEntry`/`discardBacklog`
+    // never destroy the reader (P2.8.2).
+    const reader: *Reader = try startReader(server);
+    defer stopReader(server, reader);
 
     while (server.keepRunning()) {
-        // Start the lane once the server is initialized. `startReader` only
-        // returns null on a transient failure (OOM or thread-spawn); retry on
-        // later iterations, meanwhile reading directly.
-        if (reader == null and server.status == .initialized) {
-            reader = try startReader(server);
-            if (reader) |_| {
-                if (lane_state == .failed) {
-                    log.debug("reader lane started after {d} failed attempts", .{lane_failures});
-                    lane_failures = 0;
-                }
-                lane_state = .running;
-            } else {
-                lane_failures +|= 1;
-                if (lane_state != .failed) {
-                    log.debug("reader lane could not start; reading directly and retrying, so shutdown may wait for in-flight work", .{});
-                    lane_state = .failed;
-                }
-            }
-        }
         // The reader publishes `shutdown_observed` only after enqueueing the
         // marker, so once the flag is visible the marker is in the queue. Drop
         // the pre-shutdown backlog (D8a) instead of running one drain per queued
         // serialized message after the client has stopped.
-        if (reader != null and server.status == .initialized and server.shutdownObserved()) {
-            try discardBacklog(server, &reader);
+        if (server.status == .initialized and server.shutdownObserved()) {
+            try discardBacklog(server, reader);
             continue;
         }
 
         var inbound: Inbound = undefined;
-        switch (try nextEntry(server, &reader)) {
+        switch (try nextEntry(server, reader)) {
             .shutdown => {
                 // The reader lane's in-order marker. It has already answered
                 // the request and closed the write gate; only the loop-thread
@@ -372,7 +386,6 @@ pub fn loop(server: *Server) LoopError!void {
             },
             .message => |message| inbound = message,
         }
-        defer server.allocator.free(inbound.json);
 
         // Validate on the loop thread when the message is read, not in the worker
         // that eventually gets to it. The decision must follow receive order: a
@@ -381,6 +394,11 @@ pub fn loop(server: *Server) LoopError!void {
         // before the drain below, instead of pointlessly waiting for in-flight
         // work and then reporting `InvalidRequest`.
         if (server.validateMessage(inbound.message)) |_| {
+            defer server.allocator.free(inbound.json);
+            // Test hook (D18): after validation, before the drain and before any
+            // dispatch, so a task a probe spawns here is already in
+            // `wait_group` when the drain below awaits it.
+            if (zig_builtin.is_test) server.reportDispatch(inbound.message);
             switch (dispatchOf(inbound.message)) {
                 .concurrent => server.wait_group.async(server.io, processMessageReportError, .{ server, inbound.arena, inbound.message }),
                 .serialized, .ordered => |dispatch| {
@@ -417,9 +435,11 @@ pub fn loop(server: *Server) LoopError!void {
             }
         } else |err| {
             // Unlike the dispatch paths, nothing takes ownership of the parsed
-            // message's arena here.
+            // message here: `disposeInbound` is the one funnel for reject,
+            // D8a-discard and free-queued teardown (P2.8.4), so P3's token
+            // removal has a single site.
             try server.rejectMessage(inbound.message, err);
-            inbound.arena.promote(server.allocator).deinit();
+            disposeInbound(server, inbound);
         }
     }
 }
@@ -434,39 +454,32 @@ fn parseMessage(allocator: std.mem.Allocator, json: []const u8) LoopError!Messag
     ) catch return error.ParseError;
 }
 
-/// Reads and parses one message on the loop thread.
-fn readInbound(server: *Server) LoopError!Inbound {
-    const json = try server.transport.?.readJsonMessage(server.io, server.allocator);
-    errdefer server.allocator.free(json);
-
-    var arena: std.heap.ArenaAllocator = .init(server.allocator);
-    errdefer arena.deinit();
-
-    const message = try parseMessage(arena.allocator(), json);
-    return .{ .message = message, .arena = arena.state, .json = json };
-}
-
-/// Starts the P2.7 reader lane. Returns `null` only when `io.concurrent` cannot
-/// give it a task (OOM or thread-spawn failure); the loop then reads directly
-/// and retries on a later iteration. `single_threaded` is not a supported build
-/// (hard-coded false in `build.zig`), so that is not a permanent failure mode.
-fn startReader(server: *Server) std.mem.Allocator.Error!?*Reader {
+/// Starts the mandatory reader lane (D16). A start failure is fatal: there is
+/// no degraded direct-read mode. `single_threaded` is not a supported build
+/// (hard-coded false in `build.zig`), so `ConcurrencyUnavailable` here means
+/// the runtime could not give the lane a task (OOM or thread-spawn failure);
+/// `main` reports it and the client can restart the server. Every failure path
+/// frees exactly what has been allocated so far — deliberately no `errdefer`,
+/// so the `io.concurrent` failure cannot double-free the buffer.
+fn startReader(server: *Server) (std.mem.Allocator.Error || std.Io.ConcurrentError)!*Reader {
     const buffer = try server.allocator.alloc(Entry, reader_capacity);
-    errdefer server.allocator.free(buffer);
 
-    const reader = try server.allocator.create(Reader);
-    reader.* = .{ .queue = .init(buffer), .buffer = buffer, .future = undefined };
-    reader.future = server.io.concurrent(readerLoop, .{ server, &reader.queue }) catch {
+    const reader = server.allocator.create(Reader) catch |err| {
         server.allocator.free(buffer);
+        return err;
+    };
+    reader.* = .{ .queue = .init(buffer), .buffer = buffer, .future = undefined };
+    reader.future = server.io.concurrent(readerLoop, .{ server, &reader.queue }) catch |err| {
         server.allocator.destroy(reader);
-        return null;
+        server.allocator.free(buffer);
+        return err;
     };
     return reader;
 }
 
-/// The only transport reader once `initialized` has been processed. It parses
-/// and queues; it never dispatches, never touches document state and never
-/// writes `status`. The loop validates queued messages in receive order.
+/// The only transport reader, from before the loop's first message on. It
+/// parses and queues; it never dispatches, never touches document state and
+/// never writes `status`. The loop validates queued messages in receive order.
 fn readerLoop(server: *Server, queue: *std.Io.Queue(Entry)) LoopError!void {
     errdefer queue.close(server.io);
 
@@ -482,21 +495,34 @@ fn readerLoop(server: *Server, queue: *std.Io.Queue(Entry)) LoopError!void {
 
         if (!shutdown_seen) {
             if (isShutdownRequest(message)) |id| {
-                shutdown_seen = true;
-                server.answerShutdown(id) catch |err| {
-                    log.debug("reader lane could not answer shutdown: {}", .{err});
-                    // Hand it to the loop's ordered path instead; it will answer.
-                    try enqueue(server, queue, .{ .message = .{ .message = message, .arena = arena.state, .json = json } });
+                // Gate on `initialized_observed`, not `status` (P2.8.3): the
+                // lane must not read `status` (the loop thread owns it), and a
+                // `shutdown` read before the bit is queued normally *without*
+                // setting `shutdown_seen`, so a later valid one is still
+                // answered. The bit is published at `initializedHandler` exit,
+                // after its registration/configuration requests; a pre-bit
+                // `shutdown` can therefore wait behind bounded startup work
+                // (workspace/settings work, dynamic registration, the
+                // configuration request), not only behind a drain.
+                const fast_path = server.initialized_observed.load(.acquire);
+                if (zig_builtin.is_test) server.reportShutdownDecision(fast_path);
+                if (fast_path) {
+                    shutdown_seen = true;
+                    server.answerShutdown(id) catch |err| {
+                        log.debug("reader lane could not answer shutdown: {}", .{err});
+                        // Hand it to the loop's ordered path instead; it will answer.
+                        try enqueue(server, queue, .{ .message = .{ .message = message, .arena = arena.state, .json = json } });
+                        continue;
+                    };
+                    // Enqueue the marker *before* publishing the flag: the loop's
+                    // discard path relies on it already being in the queue, and on
+                    // entries ahead of it being the pre-shutdown backlog.
+                    try enqueue(server, queue, .shutdown);
+                    server.shutdown_observed.store(true, .release);
+                    arena.deinit();
+                    server.allocator.free(json);
                     continue;
-                };
-                // Enqueue the marker *before* publishing the flag: the loop's
-                // discard path relies on it already being in the queue, and on
-                // entries ahead of it being the pre-shutdown backlog.
-                try enqueue(server, queue, .shutdown);
-                server.shutdown_observed.store(true, .release);
-                arena.deinit();
-                server.allocator.free(json);
-                continue;
+                }
             }
         }
 
@@ -512,16 +538,16 @@ fn enqueue(server: *Server, queue: *std.Io.Queue(Entry), entry: Entry) LoopError
     };
 }
 
-/// The next message for the loop: from the reader lane if present, else the
-/// transport directly.
-fn nextEntry(server: *Server, reader: *?*Reader) LoopError!Entry {
-    const r = reader.* orelse return .{ .message = try readInbound(server) };
-    return r.queue.getOne(server.io) catch |err| switch (err) {
+/// The next entry from the reader lane's FIFO. On `Closed` the lane is done:
+/// await its future and return the outcome, but do not destroy it — `loop`'s
+/// `defer stopReader` is the single teardown owner (P2.8.2), and `Future.cancel`
+/// after a completed `await` is idempotent, so the terminating path cannot
+/// double-free.
+fn nextEntry(server: *Server, reader: *Reader) LoopError!Entry {
+    return reader.queue.getOne(server.io) catch |err| switch (err) {
         error.Canceled => return error.Canceled,
         error.Closed => {
-            const outcome = r.future.await(server.io);
-            destroyReader(server, r);
-            reader.* = null;
+            const outcome = reader.future.await(server.io);
             if (outcome) |_| return error.EndOfStream else |e| return e;
         },
     };
@@ -531,15 +557,12 @@ fn nextEntry(server: *Server, reader: *?*Reader) LoopError!Entry {
 /// ahead of the marker. They were received before `shutdown`, but the client has
 /// stopped and cancelled its pending requests; processing them would run one
 /// drain per queued serialized message after the client is gone.
-fn discardBacklog(server: *Server, reader: *?*Reader) LoopError!void {
-    const r = reader.*.?;
+fn discardBacklog(server: *Server, reader: *Reader) LoopError!void {
     while (true) {
-        const entry = r.queue.getOne(server.io) catch |err| switch (err) {
+        const entry = reader.queue.getOne(server.io) catch |err| switch (err) {
             error.Canceled => return error.Canceled,
             error.Closed => {
-                const outcome = r.future.await(server.io);
-                destroyReader(server, r);
-                reader.* = null;
+                const outcome = reader.future.await(server.io);
                 if (outcome) |_| return error.EndOfStream else |e| return e;
             },
         };
@@ -550,11 +573,19 @@ fn discardBacklog(server: *Server, reader: *?*Reader) LoopError!void {
             },
             .message => |inbound| {
                 log.debug("discarding {f} read before shutdown", .{fmtMessage(inbound.message)});
-                server.allocator.free(inbound.json);
-                inbound.arena.promote(server.allocator).deinit();
+                disposeInbound(server, inbound);
             },
         }
     }
+}
+
+/// Frees everything that came off the lane but was never handed to a handler:
+/// the JSON and the parse arena. One funnel for the reject path, D8a's backlog
+/// discard and `freeQueued`, so P3's token removal has a single site
+/// (P2.8.4).
+fn disposeInbound(server: *Server, inbound: Inbound) void {
+    server.allocator.free(inbound.json);
+    inbound.arena.promote(server.allocator).deinit();
 }
 
 fn destroyReader(server: *Server, reader: *Reader) void {
@@ -580,10 +611,7 @@ fn freeQueued(server: *Server, reader: *Reader) void {
         const count = reader.queue.getUncancelable(server.io, &buffer, 0) catch break;
         if (count == 0) break;
         for (buffer[0..count]) |entry| switch (entry) {
-            .message => |inbound| {
-                server.allocator.free(inbound.json);
-                inbound.arena.promote(server.allocator).deinit();
-            },
+            .message => |inbound| disposeInbound(server, inbound),
             .shutdown => {},
         };
     }
@@ -624,7 +652,77 @@ fn shutdownObserved(server: *const Server) bool {
 /// must not be undone).
 fn applyObservedShutdown(server: *Server) void {
     server.assertLoopThread();
+    // Test hook (D18): the loop taking the marker, whether from `nextEntry`
+    // or from the D8a discard path.
+    if (zig_builtin.is_test) server.reportShutdownMarker();
     if (server.status == .initialized) server.status = .shutdown;
+}
+
+/// Publishes `initialized_observed` (`.release`). Called from
+/// `initializedHandler`'s exit `defer` (P2.8.3), so the store runs after the
+/// handler's registration/configuration requests, on both success and error.
+/// Loop→lane only; see the field comment.
+pub fn publishInitializedObserved(server: *Server) void {
+    server.initialized_observed.store(true, .release);
+}
+
+/// Test-only accessor for the publication assertions (P2.8.3/P2.8.5); the
+/// field itself stays private.
+pub fn initializedObserved(server: *const Server) bool {
+    return server.initialized_observed.load(.acquire);
+}
+
+/// Test-only setter for the pre-set tests (`PostShutdownTask`, `RejectProbe`),
+/// which need the lane's fast path from the first read.
+pub fn setInitializedObserved(server: *Server, value: bool) void {
+    server.initialized_observed.store(value, .release);
+}
+
+/// Test hook call sites (D18); the only readers of `test_hooks`. Comptime-
+/// gated at the call sites, so production builds never reach them.
+fn reportDispatch(server: *const Server, message: Message) void {
+    const hooks = server.test_hooks;
+    const on_dispatch = hooks.on_dispatch orelse return;
+    on_dispatch(hooks.on_dispatch_ctx.?, dispatchEventOf(message));
+}
+
+fn reportShutdownMarker(server: *const Server) void {
+    const hooks = server.test_hooks;
+    const on_dispatch = hooks.on_dispatch orelse return;
+    on_dispatch(hooks.on_dispatch_ctx.?, .shutdown);
+}
+
+fn reportShutdownDecision(server: *const Server, fast_path: bool) void {
+    const hooks = server.test_hooks;
+    const on_shutdown_decision = hooks.on_shutdown_decision orelse return;
+    on_shutdown_decision(hooks.on_shutdown_decision_ctx.?, fast_path);
+}
+
+fn dispatchEventOf(message: Message) DispatchEvent {
+    return switch (message) {
+        .request => |request| switch (request.params) {
+            .other => |info| .{ .method = info.method },
+            inline else => |_, method| .{ .method = @tagName(method) },
+        },
+        .notification => |notification| switch (notification.params) {
+            .other => |info| .{ .method = info.method },
+            inline else => |_, method| .{ .method = @tagName(method) },
+        },
+        .response => |response| .{ .response_id = responseIdText(response.id) },
+    };
+}
+
+/// Only the loop thread builds dispatch events, so a per-thread buffer is
+/// enough for the rare numeric id; the slice it produces is only valid during
+/// the hook call.
+threadlocal var numeric_response_id_buf: [24]u8 = undefined;
+
+fn responseIdText(id: ?lsp.JsonRPCMessage.ID) []const u8 {
+    const resolved = id orelse return "";
+    return switch (resolved) {
+        .string => |s| s,
+        .number => |n| std.fmt.bufPrint(&numeric_response_id_buf, "{d}", .{n}) catch "?",
+    };
 }
 
 pub fn sendRequestSync(server: *Server, arena: std.mem.Allocator, comptime method: []const u8, params: lsp.ParamsType(method)) Error!lsp.ResultType(method) {

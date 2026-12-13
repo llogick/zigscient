@@ -34,12 +34,19 @@ pub const TestTransport = struct {
     /// Set if recording a client-bound message failed. Tests assert on it.
     outbound_failed: bool = false,
 
-    /// Called by whichever thread reads an inbound message, before the loop
-    /// parses it: the loop thread until `initialized`, then the reader lane.
-    /// Only one reader is active at a time, but a hook may run on a worker, so
-    /// it must be thread-safe and must not assume it is the loop thread.
+    /// Called by the reader lane — the only transport reader — before the loop
+    /// parses a message. The lane reads ahead of the loop, so this hook cannot
+    /// assume "the loop is about to process X"; use the comptime-gated
+    /// dispatch hook on `Server` for that. Runs on a worker thread, so it must
+    /// be thread-safe and must not assume it is the loop thread.
     on_read: ?*const fn (ctx: *anyopaque, json: []const u8) void = null,
     on_read_ctx: ?*anyopaque = null,
+
+    /// Called by whichever thread writes a client-bound message, after the
+    /// message is recorded, while the outbound mutex is held. Must be
+    /// thread-safe and must not call back into the transport.
+    on_write: ?*const fn (ctx: *anyopaque, json: []const u8) void = null,
+    on_write_ctx: ?*anyopaque = null,
 
     pub fn init(io: std.Io, allocator: std.mem.Allocator) TestTransport {
         return .{
@@ -93,6 +100,8 @@ pub const TestTransport = struct {
             self.allocator.free(copy);
             self.outbound_failed = true;
         };
+
+        if (self.on_write) |on_write| on_write(self.on_write_ctx.?, json_message);
     }
 };
 
@@ -126,6 +135,11 @@ pub const LoopHarness = struct {
 
     pub fn deinit(harness: *LoopHarness) void {
         const allocator = harness.allocator;
+        // Clear the comptime-gated test hooks before the server (and any probe
+        // they point at) goes away. `loop` has returned, so its `defer
+        // stopReader` has stopped the lane; a late hook firing on a still-
+        // unwinding lane sees cleared hooks and does nothing.
+        harness.server.test_hooks = .{};
         harness.server.destroy();
         harness.transport.deinit();
         harness.arena.deinit();

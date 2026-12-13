@@ -78,6 +78,14 @@ pub fn initializedHandler(server: *Server, arena: std.mem.Allocator, notificatio
     }
 
     server.status = .initialized;
+    // P2.8.3: publish `initialized_observed` from the handler's exit `defer`,
+    // installed immediately after the status transition: the store runs after
+    // the registration/configuration requests below, on both success and error.
+    // Publishing at the top would let the reader lane answer a `shutdown`
+    // before `initialized`'s output is written; publishing only on the success
+    // path would leave the lane's fast path off after a registration or
+    // configuration OOM.
+    defer server.publishInitializedObserved();
 
     if (server.client_capabilities.supports_configuration and
         server.client_capabilities.supports_workspace_did_change_configuration_dynamic_registration)

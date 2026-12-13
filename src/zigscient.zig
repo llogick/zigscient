@@ -217,7 +217,16 @@ pub fn main(init: InitMini) anyerror!u8 {
     try settman.loadValues(server, cli_opts.settings_file_path);
     try ls_kit.settings.resolveSettings(server);
 
-    try server.loop();
+    // The reader lane is mandatory (D16): no reader == no server. A lane-start
+    // failure is reported here as a fatal instead of being served in a degraded
+    // mode; the client can restart the server.
+    server.loop() catch |err| switch (err) {
+        error.ConcurrencyUnavailable => fatal(
+            "reader lane could not start ({t}): the server does not serve without the reader lane; restart to retry",
+            .{err},
+        ),
+        else => |e| return e,
+    };
 
     return switch (server.status) {
         .exiting_success => 0,
