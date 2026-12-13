@@ -279,6 +279,9 @@ pub const ReplaceError = error{
     FileBusy,
     ProcessFdQuotaExceeded,
     SystemFdQuotaExceeded,
+    /// The arguments and environment together exceed the operating system's
+    /// limit, or a single argument is too long.
+    ArgumentListTooLong,
 } || Allocator.Error || Io.Dir.PathNameError || Io.Cancelable || Io.UnexpectedError;
 
 pub const ReplaceOptions = struct {
@@ -378,6 +381,10 @@ pub const SpawnError = error{
     /// On Windows, the volume does not contain a recognized file system. File
     /// system drivers might not be loaded, or the volume may be corrupt.
     UnrecognizedVolume,
+    /// The arguments and environment together exceed the operating system's
+    /// limit, or a single argument is too long. On Windows, the command line
+    /// is longer than 32767 UTF-16 code units.
+    ArgumentListTooLong,
 } || Io.File.OpenError || Io.Dir.PathNameError || Io.Cancelable || Io.UnexpectedError;
 
 pub const SpawnOptions = struct {

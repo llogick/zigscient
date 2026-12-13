@@ -7137,7 +7137,7 @@ pub const EvalZigLlvmProcessDiagnostics = union(enum) {
     read_stderr_err: Io.File.Reader.Error,
     write_rsp_file_err: struct {
         path: []const u8,
-        err: (Io.File.OpenError || Io.File.Writer.Error),
+        err: (Io.Dir.CreateDirPathError || Io.File.OpenError || Io.File.Writer.Error),
     },
     pub fn format(diags: EvalZigLlvmProcessDiagnostics, w: *Writer) Writer.Error!void {
         switch (diags) {
@@ -7161,9 +7161,10 @@ pub const EvalZigLlvmProcessResult = struct {
     stderr: []const u8,
 };
 
-/// Assumes that `opts.argv` is a Zig LLVM wrapper subcommand (e.g. `zig clang ...`), and attempts
-/// to spawn it; first trying to spawn it directly, but upon `error.NameTooLong`, falling back to
-/// writing a response file and passing it to the command (e.g. `zig clang @path/to/args.rsp`).
+/// Assumes that `argv` is a Zig LLVM wrapper subcommand (e.g. `zig clang ...`), and attempts
+/// to spawn it; first trying to spawn it directly, but upon `error.ArgumentListTooLong`, falling
+/// back to writing a response file and passing it to the command (e.g.
+/// `zig clang @path/to/args.rsp`).
 pub fn evalZigLlvmProcess(
     comp: *const Compilation,
     arena: Allocator,
@@ -7172,16 +7173,18 @@ pub fn evalZigLlvmProcess(
 ) error{ EvalZigLlvmFail, OutOfMemory, Canceled }!EvalZigLlvmProcessResult {
     const io = comp.io;
 
-    if (std.process.spawn(io, .{
+    var spawn_options: std.process.SpawnOptions = .{
         .argv = argv,
         .stdin = if (comp.clang_passthrough_mode) .inherit else .ignore,
         .stdout = if (comp.clang_passthrough_mode) .inherit else .ignore,
         .stderr = if (comp.clang_passthrough_mode) .inherit else .pipe,
-    })) |child| {
+    };
+
+    if (std.process.spawn(io, spawn_options)) |child| {
         return comp.finishEvalZigLlvmProcess(arena, child, diags);
     } else |err| switch (err) {
         error.Canceled => |e| return e,
-        error.NameTooLong => {}, // fallback logic below
+        error.ArgumentListTooLong => {}, // fallback logic below
         else => |e| {
             diags.* = .{ .spawn_err = e };
             return error.EvalZigLlvmFail;
@@ -7195,9 +7198,36 @@ pub fn evalZigLlvmProcess(
         break :r x;
     };
     const rsp_cache_sub_path = "tmp" ++ fs.path.sep_str ++ std.fmt.hex(rand_int) ++ ".rsp";
+    // Use the subcommand's default quoting rather than `--rsp-quoting`, which would also change
+    // how it reads other response files (e.g. ones named in `LINK` for `lld-link`). Clang
+    // defaults to POSIX quoting outside `clang-cl` mode; `ar` and LLD default to Windows
+    // quoting on Windows, and `lld-link` always does.
+    const rsp_quoting: ResponseFileQuoting = if (mem.eql(u8, argv[1], "lld-link") or
+        (builtin.os.tag == .windows and !mem.eql(u8, argv[1], "clang"))) .windows else .posix;
 
-    const rsp_file = comp.dirs.local_cache.handle.createFile(io, rsp_cache_sub_path, .{}) catch |err| switch (err) {
+    const cache_dir = comp.dirs.local_cache.handle;
+    const rsp_file = cache_dir.createFile(io, rsp_cache_sub_path, .{}) catch |err| switch (err) {
         error.Canceled => |e| return e,
+        // `tmp` may not exist yet if nothing else in this compilation has used it.
+        error.FileNotFound => retry: {
+            cache_dir.createDirPath(io, "tmp") catch |mkdir_err| switch (mkdir_err) {
+                error.Canceled => |e| return e,
+                else => |e| {
+                    diags.* = .{ .write_rsp_file_err = .{ .path = "tmp", .err = e } };
+                    return error.EvalZigLlvmFail;
+                },
+            };
+            break :retry cache_dir.createFile(io, rsp_cache_sub_path, .{}) catch |retry_err| switch (retry_err) {
+                error.Canceled => |e| return e,
+                else => |e| {
+                    diags.* = .{ .write_rsp_file_err = .{
+                        .path = try arena.dupe(u8, rsp_cache_sub_path),
+                        .err = e,
+                    } };
+                    return error.EvalZigLlvmFail;
+                },
+            };
+        },
         else => |e| {
             diags.* = .{ .write_rsp_file_err = .{
                 .path = try arena.dupe(u8, rsp_cache_sub_path),
@@ -7206,14 +7236,20 @@ pub fn evalZigLlvmProcess(
             return error.EvalZigLlvmFail;
         },
     };
-    defer comp.dirs.local_cache.handle.deleteFile(io, rsp_cache_sub_path) catch |err|
-        log.warn("failed to delete response file {s}: {t}", .{ rsp_cache_sub_path, err });
+    defer {
+        const prev_cancel_prot = io.swapCancelProtection(.blocked);
+        defer _ = io.swapCancelProtection(prev_cancel_prot);
+        cache_dir.deleteFile(io, rsp_cache_sub_path) catch |err| switch (err) {
+            error.Canceled => unreachable, // see swapCancelProtection above
+            else => log.warn("failed to delete response file {s}: {t}", .{ rsp_cache_sub_path, err }),
+        };
+    }
 
     {
         defer rsp_file.close(io);
         var buf: [1024]u8 = undefined;
         var rsp_fw = rsp_file.writer(io, &buf);
-        writeResponseFile(argv[2..], &rsp_fw.interface) catch |err| switch (err) {
+        writeResponseFile(argv[2..], rsp_quoting, &rsp_fw.interface) catch |err| switch (err) {
             error.WriteFailed => switch (rsp_fw.err.?) {
                 error.Canceled => |e| return e,
                 else => |e| {
@@ -7233,12 +7269,8 @@ pub fn evalZigLlvmProcess(
         rsp_cache_sub_path,
     });
 
-    if (std.process.spawn(io, .{
-        .argv = &.{ argv[0], argv[1], rsp_arg },
-        .stdin = if (comp.clang_passthrough_mode) .inherit else .ignore,
-        .stdout = if (comp.clang_passthrough_mode) .inherit else .ignore,
-        .stderr = if (comp.clang_passthrough_mode) .inherit else .pipe,
-    })) |child| {
+    spawn_options.argv = &.{ argv[0], argv[1], rsp_arg };
+    if (std.process.spawn(io, spawn_options)) |child| {
         return comp.finishEvalZigLlvmProcess(arena, child, diags);
     } else |err| switch (err) {
         error.Canceled => |e| return e,
@@ -7248,15 +7280,32 @@ pub fn evalZigLlvmProcess(
         },
     }
 }
-fn writeResponseFile(args: []const []const u8, w: *Writer) Writer.Error!void {
+const ResponseFileQuoting = enum { posix, windows };
+
+fn writeResponseFile(args: []const []const u8, quoting: ResponseFileQuoting, w: *Writer) Writer.Error!void {
     for (args) |arg| {
         try w.writeByte('"');
-        for (arg) |c| {
-            switch (c) {
-                '\"', '\\' => try w.writeByte('\\'),
-                else => {},
-            }
-            try w.writeByte(c);
+        switch (quoting) {
+            .posix => for (arg) |c| {
+                switch (c) {
+                    '\"', '\\' => try w.writeByte('\\'),
+                    else => {},
+                }
+                try w.writeByte(c);
+            },
+            // The quoting rules of `CommandLineToArgvW`.
+            .windows => {
+                var backslashes: usize = 0;
+                for (arg) |c| switch (c) {
+                    '\\' => backslashes += 1,
+                    else => {
+                        try w.splatByteAll('\\', if (c == '"') 2 * backslashes + 1 else backslashes);
+                        try w.writeByte(c);
+                        backslashes = 0;
+                    },
+                };
+                try w.splatByteAll('\\', 2 * backslashes);
+            },
         }
         try w.writeAll("\"\n");
     }
@@ -7271,25 +7320,26 @@ fn finishEvalZigLlvmProcess(
     const io = comp.io;
     var child = child_arg;
     defer child.kill(io);
-    if (comp.clang_passthrough_mode) {
-        const term = child.wait(io) catch |err| {
-            diags.* = .{ .spawn_err = err };
-            return error.EvalZigLlvmFail;
+    const stderr: []const u8 = if (comp.clang_passthrough_mode) &.{} else stderr: {
+        var stderr_reader = child.stderr.?.readerStreaming(io, &.{});
+        break :stderr stderr_reader.interface.allocRemaining(arena, .unlimited) catch |err| switch (err) {
+            error.StreamTooLong => unreachable, // unlimited
+            error.OutOfMemory => |e| return e,
+            error.ReadFailed => switch (stderr_reader.err.?) {
+                error.Canceled => |e| return e,
+                else => |e| {
+                    diags.* = .{ .read_stderr_err = e };
+                    return error.EvalZigLlvmFail;
+                },
+            },
         };
-        return .{ .stderr = &.{}, .term = term };
-    }
-    var stderr_reader = child.stderr.?.readerStreaming(io, &.{});
-    const stderr = stderr_reader.interface.allocRemaining(arena, .unlimited) catch |err| switch (err) {
-        error.StreamTooLong => unreachable, // unlimited
-        error.OutOfMemory => |e| return e,
-        error.ReadFailed => {
-            diags.* = .{ .read_stderr_err = stderr_reader.err.? };
+    };
+    const term = child.wait(io) catch |err| switch (err) {
+        error.Canceled => |e| return e,
+        else => |e| {
+            diags.* = .{ .spawn_err = e };
             return error.EvalZigLlvmFail;
         },
-    };
-    const term = child.wait(io) catch |err| {
-        diags.* = .{ .spawn_err = err };
-        return error.EvalZigLlvmFail;
     };
     return .{ .stderr = stderr, .term = term };
 }

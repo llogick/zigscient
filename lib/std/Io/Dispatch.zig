@@ -4548,7 +4548,7 @@ fn execvPath(
     _ = ev;
     switch (c.errno(c.execve(path, child_argv, env_block.slice.ptr))) {
         .FAULT => |err| return errnoBug(err), // Bad pointer parameter.
-        .@"2BIG" => return error.SystemResources,
+        .@"2BIG" => return error.ArgumentListTooLong,
         .MFILE => return error.ProcessFdQuotaExceeded,
         .NAMETOOLONG => return error.NameTooLong,
         .NFILE => return error.SystemFdQuotaExceeded,

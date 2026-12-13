@@ -4730,7 +4730,7 @@ fn processExecveat(
         });
     switch (linux.errno(rc)) {
         .FAULT => |err| return errnoBug(err), // Bad pointer parameter.
-        .@"2BIG" => return error.SystemResources,
+        .@"2BIG" => return error.ArgumentListTooLong,
         .MFILE => return error.ProcessFdQuotaExceeded,
         .NAMETOOLONG => return error.NameTooLong,
         .NFILE => return error.SystemFdQuotaExceeded,

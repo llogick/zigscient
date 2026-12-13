@@ -58,6 +58,7 @@ pub fn detectApiLevel(
         error.NotDir,
         error.ReadOnlyFileSystem,
         error.NameTooLong,
+        error.ArgumentListTooLong,
         error.BadPathName,
         error.FileLocksUnsupported,
         error.OperationUnsupported,
