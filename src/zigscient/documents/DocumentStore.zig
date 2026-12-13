@@ -1366,10 +1366,11 @@ pub fn collectDependencies(
 /// `build.zig` documents against `build.zig.zon`, and module imports against
 /// the associated (or, failing that, any workspace) build file's root
 /// configuration.
-/// **Thread safe** for the store maps it reads (`getBuildFile` takes a shared
-/// lock), **but** it writes `configuration.roots.index` outside the `BldDoc`
-/// configuration mutex and iterates `workspaces` without a lock — callers must
-/// not race this against a configuration reload.
+/// **Thread safe** `getBuildFile` takes a shared lock, and every
+/// `configuration.roots.index` read/write happens under the `BldDoc`
+/// configuration mutex held via `getConfiguration`. The `workspaces`
+/// iteration is lock-free, relying on workspaces being static after server
+/// setup.
 pub fn uriFromImportStr(self: *DocumentStore, allocator: std.mem.Allocator, handle: *Handle, import_str: []const u8) error{ Canceled, OutOfMemory }!?Uri {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
@@ -1467,9 +1468,9 @@ pub fn uriFromImportStr(self: *DocumentStore, allocator: std.mem.Allocator, hand
 
                 const roots_count = build_cfg.roots.map.count();
                 if (roots_count == 0) break :closest;
-                if (!(build_file.configuration.roots.index < roots_count)) {
+                if (!(build_cfg.roots.index < roots_count)) {
                     log.err("root_id > roots.len; using id 0", .{});
-                    build_file.configuration.roots.index = 0;
+                    build_cfg.roots.index = 0;
                 }
 
                 const cs = build_cfg.roots.map.values()[build_cfg.roots.index];
@@ -1489,9 +1490,9 @@ pub fn uriFromImportStr(self: *DocumentStore, allocator: std.mem.Allocator, hand
 
                 const roots_count = build_cfg.roots.map.count();
                 if (roots_count == 0) break :search_wrkspc;
-                if (!(build_file.configuration.roots.index < roots_count)) {
+                if (!(build_cfg.roots.index < roots_count)) {
                     log.err("root_id > roots.len; using id 0", .{});
-                    build_file.configuration.roots.index = 0;
+                    build_cfg.roots.index = 0;
                 }
 
                 const cs = build_cfg.roots.map.values()[build_cfg.roots.index];

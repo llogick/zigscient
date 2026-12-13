@@ -930,9 +930,9 @@ fn completeFileSystemStringLiteral(builder: *Builder, pos_context: Asta.Position
 
             const roots_count = build_cfg.roots.map.count();
             if (roots_count == 0) break :blk;
-            if (!(build_file.configuration.roots.index < roots_count)) {
+            if (!(build_cfg.roots.index < roots_count)) {
                 log.err("root_id > roots.len; using id 0", .{});
-                build_file.configuration.roots.index = 0;
+                build_cfg.roots.index = 0;
             }
 
             const cs = build_cfg.roots.map.values()[build_cfg.roots.index];
