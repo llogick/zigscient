@@ -903,19 +903,19 @@ $ tree zig-out/
   {#end_shell_samp#}
   {#header_close#}
 
-  {#header_open|Mutating Source Files in Place#}
-  <p>It is uncommon, but sometimes the case that a project commits generated files into version
-  control. This can be useful when the generated files are seldomly updated and have burdensome
-  system dependencies for the update process, but <em>only</em> during the update process.
-  {#link|UpdateSourceFiles#} provides a way to accomplish this task.</p>
-  <p>Be careful with this functionality; it should not be used during the normal build process,
-  but as a utility run by a developer with intention to update source files, which will then be
-  committed to version control. Using this step during routine build process causes caching and
-  concurrency bugs.</p>
-  {#code|mutate-source-files/tools/proto_gen.zig#}
-  {#code|mutate-source-files/src/main.zig#}
-  {#code|mutate-source-files/src/protocol.zig#}
-  {#code|mutate-source-files/build.zig#}
+{#header_open|Mutating Source Files in Place#}
+<p>It is uncommon, but sometimes the case that a project commits generated files into version
+control. This can be useful when the generated files are seldomly updated and have burdensome
+system dependencies for the update process, but <em>only</em> during the update process.
+{#link|UpdateSourceFiles#} provides a way to accomplish this task.</p>
+<p>Be careful with this functionality; it should not be used during the normal build process,
+but as a utility run by a developer with intention to update source files, which will then be
+committed to version control. Using this step during routine build process causes caching and
+concurrency bugs.</p>
+{#code|mutate-source-files/tools/proto_gen.zig#}
+{#code|mutate-source-files/src/main.zig#}
+{#code|mutate-source-files/src/protocol.zig#}
+{#code|mutate-source-files/build.zig#}
 <pre><code class="shell">$ zig build update-protocol --summary all
 <span class="sgr-36m">Build Summary:</span> 4/4 steps succeeded
 update-protocol<span class="sgr-32m"> success</span>
@@ -924,8 +924,14 @@ update-protocol<span class="sgr-32m"> success</span>
     └─ zig build-exe proto_gen Debug native<span class="sgr-32m"> success</span><span class="sgr-2m"> 1s</span><span class="sgr-2m"> MaxRSS:183M</span>
 </code></pre>
 <p>After running this command, <code>src/protocol.zig</code> is updated in place.</p>
-  {#header_close#}
-  {#header_close#}
+{#header_close#}
+
+{#header_open|Mutating Temporary Files#}
+<p>TODO document std.Build.addTempFiles</p>
+<p>TODO document std.Build.addMutateFiles</p>
+<p>TODO document std.Build.tmpPath</p>
+{#header_close#}
+{#header_close#}
 
   {#header_open|Interacting with Other Languages#}
   <p>Although pure Zig projects have no need for creating or linking to C libraries, they are
@@ -1638,7 +1644,7 @@ $ tree zig-out
 {#code|fmt_do/build.zig#}
 {#header_close#}
 
-  {#header_close#}
+{#header_close#}
 
   {#header_open|Step Reference#}
   {#header_open|Archive#}
@@ -1758,6 +1764,7 @@ $ tree zig-out
   <p>Usage examples:</p>
   <ul>
     <li>{#link|Dealing With One or More Generated Files#}</li>
+    <li>{#link|Mutating Temporary Files#}</li>
   </ul>
   {#header_close#}
   {#header_close#}
