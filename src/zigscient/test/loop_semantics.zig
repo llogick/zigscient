@@ -914,7 +914,7 @@ test "loop - a request cancelled at receipt is answered without being dispatched
     const code = error_object.object.get("code") orelse
         return error.MissingErrorCode;
     try std.testing.expectEqual(
-        @as(i64, @intFromEnum(ls_kit.lsp.types.LSPErrorCodes.RequestCancelled)),
+        @as(i64, @backingInt(ls_kit.lsp.types.LSPErrorCodes.RequestCancelled)),
         code.integer,
     );
 
@@ -949,6 +949,24 @@ test "seam - processMessage answers RequestCancelled for a cancelled token" {
     const harness = try LoopHarness.init();
     defer harness.deinit();
 
+    // The handler must run *before* the P3.6 verdict: a cancelled request is
+    // not short-circuited, the client just gets the error instead of the
+    // result. Without this probe the test would still pass if the token were
+    // checked before `sendRequestSync`, because the error and the missing
+    // response are identical.
+    const HandlerProbe = struct {
+        calls: usize = 0,
+
+        fn onHandler(ctx: *anyopaque, method: []const u8) void {
+            const self: *@This() = @ptrCast(@alignCast(ctx));
+            std.debug.assert(std.mem.eql(u8, method, "textDocument/hover"));
+            self.calls += 1;
+        }
+    };
+    var handler_probe: HandlerProbe = .{};
+    harness.server.test_hooks.on_handler = &HandlerProbe.onHandler;
+    harness.server.test_hooks.on_handler_ctx = &handler_probe;
+
     // Control: no token, the handler runs and its (null) result is written.
     {
         var arena: std.heap.ArenaAllocator = .init(harness.allocator);
@@ -961,6 +979,7 @@ test "seam - processMessage answers RequestCancelled for a cancelled token" {
         );
         harness.allocator.free(result.?);
     }
+    try std.testing.expectEqual(@as(usize, 1), handler_probe.calls);
 
     // Cancelled: registered and cancelled through the table — the real path —
     // then the verdict must fire instead of writing the response.
@@ -980,6 +999,9 @@ test "seam - processMessage answers RequestCancelled for a cancelled token" {
         // Leave the table empty for `destroy`'s teardown assertion.
         harness.server.cancel_table.remove(token);
     }
+    // The handler ran for the cancelled request too; only the response was
+    // replaced by the error.
+    try std.testing.expectEqual(@as(usize, 2), handler_probe.calls);
 
     // Only the control wrote a response.
     try std.testing.expectEqual(@as(usize, 1), harness.outboundCount());

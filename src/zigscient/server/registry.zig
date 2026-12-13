@@ -47,7 +47,11 @@ pub const Scope = enum {
 pub const Dispatch = enum {
     /// Runs in `server.wait_group`, concurrently with the loop and with other
     /// tasks. Handlers here must only touch state protected by a lock or by
-    /// ownership (see `server-loop-semantics.md` §9).
+    /// ownership (see `server-loop-semantics.md` §9). **Requests** here must
+    /// also be read-only: P3 registers them for `$/cancelRequest` and may
+    /// answer `RequestCancelled` instead of their result after the handler
+    /// already ran, so a mutation could land while the client sees an error
+    /// (`cancel.zig`, P3 risks). Not expressible in this type.
     concurrent,
     /// Runs on the loop thread after `server.wait_group` and
     /// `document_store.maker_run_group` are drained. For handlers that mutate

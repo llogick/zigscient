@@ -87,9 +87,11 @@ initialized_observed: std.atomic.Value(bool) = .init(false),
 /// Mutex-protected; ownership and lifetime rules live in `cancel.zig`.
 cancel_table: cancel.Table,
 /// How many `.concurrent` requests the loop has spawned (D17), so tests can
-/// prove the P3.5 skip never spawned the task. Loop-thread only — the loop is
-/// the only writer, so no atomics are needed. The harness reads it after
-/// `run()` returns.
+/// prove the P3.5 skip never spawned the task. It counts the messages the loop
+/// classified as cancellable, not successful registrations: `register` can
+/// degrade to `null` on OOM (P3), and that request still dispatches
+/// un-cancellable. Loop-thread only — the loop is the only writer, so no
+/// atomics are needed. The harness reads it after `run()` returns.
 requests_dispatched: usize = 0,
 /// Test observation hooks (D18); see `TestHooks`. Installed and cleared by
 /// `test/harness/loop.zig`; production code never reads them.
@@ -237,6 +239,11 @@ pub const TestHooks = struct {
     /// make.
     on_shutdown_decision: ?*const fn (ctx: *anyopaque, fast_path: bool) void = null,
     on_shutdown_decision_ctx: ?*anyopaque = null,
+    /// Worker or loop thread: immediately after a known request's handler
+    /// returns and before the P3.6 cancellation verdict. Lets the seam test
+    /// observe that the verdict runs after the handler, not before it.
+    on_handler: ?*const fn (ctx: *anyopaque, method: []const u8) void = null,
+    on_handler_ctx: ?*anyopaque = null,
 };
 
 /// Whether client-bound announcements are closed; see `client_writes_closed`.
@@ -460,9 +467,17 @@ pub fn loop(server: *Server) LoopError!void {
             if (inbound.token) |token| {
                 if (token.isCancelled()) {
                     log.debug("skipping {f}: cancelled before dispatch", .{fmtMessage(inbound.message)});
+                    // Cleanup is a `defer`, not a trailing sequence: `try`
+                    // propagates `error.Canceled` in the type even though the
+                    // current write path cannot produce it. If that ever
+                    // changes, the token must still leave the table (or
+                    // `destroy`'s teardown assertion fires) and the arena must
+                    // still be freed.
+                    defer {
+                        server.cancel_table.remove(token);
+                        inbound.arena.promote(server.allocator).deinit();
+                    }
                     try server.sendErrorMessage(inbound.message, error.RequestCancelled);
-                    server.cancel_table.remove(token);
-                    inbound.arena.promote(server.allocator).deinit();
                     continue;
                 }
             }
@@ -472,9 +487,11 @@ pub fn loop(server: *Server) LoopError!void {
             if (zig_builtin.is_test) server.reportDispatch(inbound.message);
             switch (dispatchOf(inbound.message)) {
                 .concurrent => {
-                    // D17: the loop thread is the only writer. Count exactly
-                    // the messages the lane registers (P3.3), so the harness
-                    // can prove the skip above never spawned.
+                    // D17: the loop thread is the only writer. Count the
+                    // messages the loop classifies as cancellable (P3.3), so
+                    // the harness can prove the skip above never spawned.
+                    // Registration may have degraded to `null` on OOM; the
+                    // count is "would have been cancellable", not "registered".
                     if (isCancellableRequest(inbound.message)) server.requests_dispatched += 1;
                     server.wait_group.async(server.io, processMessageReportError, .{ server, inbound.arena, inbound.message, inbound.token });
                 },
@@ -514,9 +531,10 @@ pub fn loop(server: *Server) LoopError!void {
             // Unlike the dispatch paths, nothing takes ownership of the parsed
             // message here: `disposeInbound` is the one funnel for reject,
             // D8a-discard and free-queued teardown (P2.8.4), so P3's token
-            // removal has a single site.
+            // removal has a single site. Declared before the send so a `try`
+            // failure cannot leak the token, arena or json.
+            defer disposeInbound(server, inbound);
             try server.rejectMessage(inbound.message, err);
-            disposeInbound(server, inbound);
         }
     }
 }
@@ -568,6 +586,10 @@ fn readerLoop(server: *Server, queue: *std.Io.Queue(Entry)) LoopError!void {
         var arena: std.heap.ArenaAllocator = .init(server.allocator);
         errdefer arena.deinit();
 
+        // A typed parse failure is fatal: the lane exits with `ParseError` and
+        // `main` exits. That includes a known method whose `params` do not
+        // match, e.g. `$/cancelRequest` with no valid `id`; see
+        // `server-loop-semantics.md` §7.4.
         const message = try parseMessage(arena.allocator(), json);
 
         // P3.4: apply the cancel at receipt — the lane's one non-read mutation
@@ -812,6 +834,12 @@ fn reportShutdownDecision(server: *const Server, fast_path: bool) void {
     on_shutdown_decision(hooks.on_shutdown_decision_ctx.?, fast_path);
 }
 
+fn reportHandler(server: *const Server, method: []const u8) void {
+    const hooks = server.test_hooks;
+    const on_handler = hooks.on_handler orelse return;
+    on_handler(hooks.on_handler_ctx.?, method);
+}
+
 fn dispatchEventOf(message: Message) DispatchEvent {
     return switch (message) {
         .request => |request| switch (request.params) {
@@ -875,6 +903,7 @@ fn processMessage(server: *Server, arena: std.mem.Allocator, message: Message, t
             .other => return try jsonrpc.sendToClientResponse(server, request.id, @as(?void, null)),
             inline else => |params, method| {
                 const result = try server.sendRequestSync(arena, @tagName(method), params);
+                if (zig_builtin.is_test) server.reportHandler(@tagName(method));
                 // P3.6: read the verdict after the handler returned and before
                 // the response write; a cancel that arrives during or after the
                 // write is deliberately ignored. The result is arena-allocated,
