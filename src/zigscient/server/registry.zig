@@ -9,6 +9,7 @@ const std = @import("std");
 const ls_kit = @import("ls-kit");
 const lsp = ls_kit.lsp;
 
+const cancel = @import("cancel.zig");
 const documents = @import("documents.zig");
 const lifecycle = @import("lifecycle.zig");
 
@@ -95,6 +96,11 @@ pub const all = [_]Method{
     .{ .name = "textDocument/selectionRange", .kind = .request, .dispatch = .concurrent, .scope = .feature, .Module = selection_range, .func = "selectionRangeHandler" },
 
     // notifications
+    // `.concurrent` so the handler re-applies the cancel in a worker (P3/D13);
+    // the lane already applied it at receipt. The generated `CancelParams` has
+    // only `id`, so no method-match guard exists (documented residual: ABA id
+    // reuse).
+    .{ .name = "$/cancelRequest", .kind = .notification, .dispatch = .concurrent, .Module = cancel, .func = "cancelRequestHandler" },
     .{ .name = "initialized", .kind = .notification, .dispatch = .serialized, .Module = lifecycle, .func = "initializedHandler" },
     .{ .name = "exit", .kind = .notification, .dispatch = .serialized, .Module = lifecycle, .func = "exitHandler" },
     .{ .name = "textDocument/didOpen", .kind = .notification, .dispatch = .serialized, .Module = documents, .func = "openDocumentHandler" },

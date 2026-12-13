@@ -818,3 +818,169 @@ test "initialized - handler failure still publishes initialized_observed" {
     try std.testing.expectEqual(ls_kit.Server.Status.initialized, server.status);
     try std.testing.expect(server.initializedObserved());
 }
+
+/// Starts a 100 ms task at the dispatch of the serialized sentinel. The drain
+/// gives the reader lane time to read ahead and apply the `$/cancelRequest`
+/// before the loop pops the request it cancels — that head start is the
+/// determinism of the acceptance test below, not a race. No shutdown read
+/// gate: the test ends with `exit`, and P3 shares the hook without adding
+/// shutdown-specific steps to it.
+const CancelDrainProbe = struct {
+    harness: *LoopHarness,
+    spawn_failed: bool = false,
+
+    fn onDispatch(ctx: *anyopaque, event: DispatchEvent) void {
+        const self: *CancelDrainProbe = @ptrCast(@alignCast(ctx));
+        const name = methodName(event) orelse return;
+        if (!std.mem.eql(u8, name, "workspace/didChangeWatchedFiles")) return;
+        self.harness.server.wait_group.concurrent(self.harness.io, work, .{self}) catch {
+            self.spawn_failed = true;
+        };
+    }
+
+    fn work(self: *CancelDrainProbe) std.Io.Cancelable!void {
+        self.harness.io.sleep(.fromMilliseconds(100), .awake) catch return error.Canceled;
+    }
+};
+
+const cancel_hover_json =
+    \\{"jsonrpc":"2.0","id":42,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///nonexistent/cancel-test.zig"},"position":{"line":0,"character":0}}}
+;
+const cancel_request_json =
+    \\{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":42}}
+;
+
+// P3 acceptance: a request cancelled at receipt is answered `RequestCancelled`
+// and never spawned; an un-cancelled control request on the same queue runs
+// and answers normally. `requests_dispatched` counts exactly the control
+// (D17).
+//
+// Recipe: `initialize`, `initialized`, the serialized sentinel that starts the
+// 100 ms drain, a hover on a nonexistent document (known `.concurrent`
+// request: it would run → `result: null`; skipped → error), `$/cancelRequest`
+// for it, an un-cancelled control hover (id 43: exercises the worker path and
+// the reporter's token removal, whose leak the `destroy` teardown assertion
+// would catch), and **`exit`** — not `shutdown`: a `shutdown` read during the
+// drain is answered at receipt by the lane, and D8a would then discard the
+// queued hovers before they can be answered — correct teardown behavior, but
+// not what this test measures.
+//
+// Teeth: disable the lane-side apply (P3.4) and the cancelled hover is popped
+// after the drain and spawned before the queued cancel notification is handled,
+// so the counter is 2 and this fails even if the post-handler verdict happens
+// to win the response race. Remove the loop-side verdict (P3.5) alone and the
+// cancelled hover is spawned: the counter is 2, and its response is decided by
+// the race the counter was added to pin down. Remove the reporter's removal
+// (P3.7) and the control's token leaks into `destroy`'s teardown assertion.
+test "loop - a request cancelled at receipt is answered without being dispatched" {
+    const harness = try LoopHarness.init();
+    defer harness.deinit();
+
+    var probe: CancelDrainProbe = .{ .harness = harness };
+    harness.server.test_hooks.on_dispatch = &CancelDrainProbe.onDispatch;
+    harness.server.test_hooks.on_dispatch_ctx = &probe;
+
+    try harness.enqueue(initialize_json);
+    try harness.enqueue(initialized_json);
+    try harness.enqueue(did_change_watched_files_json);
+    try harness.enqueue(cancel_hover_json);
+    try harness.enqueue(cancel_request_json);
+    try harness.enqueue(
+        \\{"jsonrpc":"2.0","id":43,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///nonexistent/cancel-test-control.zig"},"position":{"line":0,"character":0}}}
+    );
+    try harness.enqueue(exit_json);
+
+    try harness.run();
+
+    try std.testing.expect(!probe.spawn_failed);
+    try std.testing.expectEqual(ls_kit.Server.Status.exiting_failure, harness.server.status);
+
+    // Only the control hover was spawned: the cancelled one was skipped on the
+    // loop thread before dispatch.
+    try std.testing.expectEqual(@as(usize, 1), harness.server.requests_dispatched);
+
+    // The cancelled request's response is the cancellation, not the result.
+    const cancelled_response = (try harness.responseIndex(42)) orelse
+        return error.MissingHoverResponse;
+    var parsed = try std.json.parseFromSlice(
+        std.json.Value,
+        harness.allocator,
+        harness.outbound(cancelled_response),
+        .{},
+    );
+    defer parsed.deinit();
+    const error_object = parsed.value.object.get("error") orelse
+        return error.MissingErrorObject;
+    const code = error_object.object.get("code") orelse
+        return error.MissingErrorCode;
+    try std.testing.expectEqual(
+        @as(i64, @intFromEnum(ls_kit.lsp.types.LSPErrorCodes.RequestCancelled)),
+        code.integer,
+    );
+
+    // The control answered normally: a `result` field, no `error`.
+    const control_response = (try harness.responseIndex(43)) orelse
+        return error.MissingControlResponse;
+    var control_parsed = try std.json.parseFromSlice(
+        std.json.Value,
+        harness.allocator,
+        harness.outbound(control_response),
+        .{},
+    );
+    defer control_parsed.deinit();
+    try std.testing.expect(control_parsed.value.object.contains("result"));
+    try std.testing.expect(!control_parsed.value.object.contains("error"));
+
+    // Nothing is published for either request: feature requests are read-only
+    // and produce no diagnostics.
+    try std.testing.expectEqual(
+        @as(usize, 0),
+        try harness.countByMethod("textDocument/publishDiagnostics"),
+    );
+}
+
+// The P3.6 worker verdict at the seam (D18): a cancel during a running
+// handler is hard to make deterministic through real dispatch, so this
+// exercises `processMessage` directly. Same hover request, two tokens: the
+// un-cancelled control runs the handler and writes the (null) result; the
+// pre-cancelled token answers `error.RequestCancelled` after the handler ran
+// and writes nothing.
+test "seam - processMessage answers RequestCancelled for a cancelled token" {
+    const harness = try LoopHarness.init();
+    defer harness.deinit();
+
+    // Control: no token, the handler runs and its (null) result is written.
+    {
+        var arena: std.heap.ArenaAllocator = .init(harness.allocator);
+        defer arena.deinit();
+        const result = try ls_kit.Server.testProcessMessage(
+            harness.server,
+            arena.allocator(),
+            cancel_hover_json,
+            null,
+        );
+        harness.allocator.free(result.?);
+    }
+
+    // Cancelled: registered and cancelled through the table — the real path —
+    // then the verdict must fire instead of writing the response.
+    {
+        var arena: std.heap.ArenaAllocator = .init(harness.allocator);
+        defer arena.deinit();
+        const token = harness.server.cancel_table.register(
+            arena.allocator(),
+            .{ .number = 42 },
+            "textDocument/hover",
+        ) orelse return error.TokenRegistrationFailed;
+        harness.server.cancel_table.cancel(.{ .number = 42 });
+        try std.testing.expectError(
+            error.RequestCancelled,
+            ls_kit.Server.testProcessMessage(harness.server, arena.allocator(), cancel_hover_json, token),
+        );
+        // Leave the table empty for `destroy`'s teardown assertion.
+        harness.server.cancel_table.remove(token);
+    }
+
+    // Only the control wrote a response.
+    try std.testing.expectEqual(@as(usize, 1), harness.outboundCount());
+}

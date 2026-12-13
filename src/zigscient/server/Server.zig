@@ -21,6 +21,7 @@ const InternPool = ls_kit.asta.InternPool;
 const DiagnosticsCollection = ls_kit.DiagnosticsCollection;
 const request_ids = @import("../util/request_ids.zig");
 const registry = @import("registry.zig");
+const cancel = @import("cancel.zig");
 const FeatureContext = @import("../features/FeatureContext.zig");
 const lifecycle = @import("lifecycle.zig");
 const jsonrpc = @import("transport.zig");
@@ -80,6 +81,16 @@ shutdown_observed: std.atomic.Value(bool) = .init(false),
 /// `shutdown_observed` is lane→loop; it is not `status` and no other worker
 /// reads it. `.release` store / `.acquire` load.
 initialized_observed: std.atomic.Value(bool) = .init(false),
+/// In-flight request cancellation (P3). The reader lane writes it (registers
+/// at read time, applies cancels at receipt), workers read it (the P3.6
+/// verdict), and workers plus the loop's disposal sites remove entries.
+/// Mutex-protected; ownership and lifetime rules live in `cancel.zig`.
+cancel_table: cancel.Table,
+/// How many `.concurrent` requests the loop has spawned (D17), so tests can
+/// prove the P3.5 skip never spawned the task. Loop-thread only — the loop is
+/// the only writer, so no atomics are needed. The harness reads it after
+/// `run()` returns.
+requests_dispatched: usize = 0,
 /// Test observation hooks (D18); see `TestHooks`. Installed and cleared by
 /// `test/harness/loop.zig`; production code never reads them.
 test_hooks: TestHooks = .{},
@@ -165,6 +176,11 @@ const Inbound = struct {
     message: Message,
     arena: std.heap.ArenaAllocator.State,
     json: []u8,
+    /// The cancellation token for this request, registered by the reader lane
+    /// at read time (P3.3); `null` for everything else. The message arena owns
+    /// the token and the table only borrows it: whoever owns this `Inbound`
+    /// removes the token from the table *before* the arena deinits.
+    token: ?*cancel.Token,
 };
 
 /// One item in the P2.7 reader lane's FIFO. The `.shutdown` marker is enqueued
@@ -248,6 +264,39 @@ fn dispatchOf(msg: Message) Dispatch {
     }
 }
 
+/// The one predicate for P3 registration and the `requests_dispatched`
+/// counter (D17), so the two cannot drift: known `.concurrent` requests.
+/// `.other` requests are answered immediately, so a token would be pure
+/// churn (D11a); notifications and responses are not requests; the
+/// `.serialized`/`.ordered` requests (`initialize`, `shutdown`) are not
+/// cancellable here.
+fn isCancellableRequest(message: Message) bool {
+    return switch (message) {
+        .request => |request| switch (request.params) {
+            .other => false,
+            inline else => |_, method| comptime registry.request(@tagName(method)).dispatch == .concurrent,
+        },
+        .notification, .response => false,
+    };
+}
+
+/// Registers the cancel token for a cancellable request in the message arena
+/// — the arena owns the token, the table only borrows it; the caller removes
+/// it from the table before the arena deinits. `null` on OOM: the request
+/// runs un-cancellable, which must never fail the request (accepted residual,
+/// roadmap P3).
+fn registerForCancel(server: *Server, arena: std.mem.Allocator, message: Message) ?*cancel.Token {
+    std.debug.assert(isCancellableRequest(message));
+    const request = switch (message) {
+        .request => |request| request,
+        else => unreachable, // guaranteed by the predicate
+    };
+    switch (request.params) {
+        .other => unreachable, // guaranteed by the predicate
+        inline else => |_, method| return server.cancel_table.register(arena, request.id, @tagName(method)),
+    }
+}
+
 pub const CreateOptions = struct {
     /// An implementation that doesn't support `concurrent` is permitted but will not be able to provide some features like build on save.
     io: std.Io,
@@ -285,6 +334,7 @@ pub fn create(options: CreateOptions) std.mem.Allocator.Error!*Server {
             .allocator = allocator,
             .write_gate = &server.client_writes_closed,
         },
+        .cancel_table = cancel.Table.init(io, allocator),
     };
     server.document_store.settings = createResolvedSettings(server.settings_manager);
 
@@ -300,6 +350,12 @@ pub fn create(options: CreateOptions) std.mem.Allocator.Error!*Server {
 
 pub fn destroy(server: *Server) void {
     server.wait_group.cancel(server.io);
+    // Every token must have left the table by now: workers remove theirs
+    // before the arena deinits (P3.7) and the loop's disposal sites remove the
+    // rest. `cancel` above blocks until the tasks finished, so a non-zero
+    // count here is a forgotten deregistration.
+    std.debug.assert(server.cancel_table.count() == 0);
+    server.cancel_table.deinit();
     server.document_store.deinit();
     server.ip.deinit(server.allocator);
     for (server.workspaces.items) |*workspace| workspace.deinit(server.allocator);
@@ -395,12 +451,33 @@ pub fn loop(server: *Server) LoopError!void {
         // work and then reporting `InvalidRequest`.
         if (server.validateMessage(inbound.message)) |_| {
             defer server.allocator.free(inbound.json);
+            // P3.5: verdict before dispatch (D14). A request cancelled at
+            // receipt is answered without spawning the task — the loop-only
+            // table could not cover this, because the cancel notification
+            // would sit behind the same drain. `disposeInbound` would
+            // double-free `json` (the defer above owns it), so the token and
+            // the arena are disposed here, in the same order.
+            if (inbound.token) |token| {
+                if (token.isCancelled()) {
+                    log.debug("skipping {f}: cancelled before dispatch", .{fmtMessage(inbound.message)});
+                    try server.sendErrorMessage(inbound.message, error.RequestCancelled);
+                    server.cancel_table.remove(token);
+                    inbound.arena.promote(server.allocator).deinit();
+                    continue;
+                }
+            }
             // Test hook (D18): after validation, before the drain and before any
             // dispatch, so a task a probe spawns here is already in
             // `wait_group` when the drain below awaits it.
             if (zig_builtin.is_test) server.reportDispatch(inbound.message);
             switch (dispatchOf(inbound.message)) {
-                .concurrent => server.wait_group.async(server.io, processMessageReportError, .{ server, inbound.arena, inbound.message }),
+                .concurrent => {
+                    // D17: the loop thread is the only writer. Count exactly
+                    // the messages the lane registers (P3.3), so the harness
+                    // can prove the skip above never spawned.
+                    if (isCancellableRequest(inbound.message)) server.requests_dispatched += 1;
+                    server.wait_group.async(server.io, processMessageReportError, .{ server, inbound.arena, inbound.message, inbound.token });
+                },
                 .serialized, .ordered => |dispatch| {
                     const start = std.Io.Timestamp.now(server.io, .awake);
                     if (dispatch == .serialized) {
@@ -417,7 +494,7 @@ pub fn loop(server: *Server) LoopError!void {
                     }
                     const drained_at = std.Io.Timestamp.now(server.io, .awake);
 
-                    try server.processMessageReportError(inbound.arena, inbound.message);
+                    try server.processMessageReportError(inbound.arena, inbound.message, inbound.token);
 
                     const handled_ns = std.Io.Timestamp.now(server.io, .awake).nanoseconds - start.nanoseconds;
                     const waited_ns = drained_at.nanoseconds - start.nanoseconds;
@@ -493,6 +570,30 @@ fn readerLoop(server: *Server, queue: *std.Io.Queue(Entry)) LoopError!void {
 
         const message = try parseMessage(arena.allocator(), json);
 
+        // P3.4: apply the cancel at receipt — the lane's one non-read mutation
+        // (recorded in `server-loop-semantics.md` §1/§7.4). The notification
+        // is still enqueued: the handler re-applies it idempotently (D13), so
+        // the verdict never depends on lane timing and the loop still sees the
+        // notification in receive order. Cancelling an unknown or finished id
+        // is a no-op.
+        if (message == .notification and message.notification.params == .@"$/cancelRequest") {
+            server.cancel_table.cancel(message.notification.params.@"$/cancelRequest".id);
+        }
+
+        // P3.3: register at read time — after P2.8 there is exactly one reader,
+        // so exactly one registration site, with no `status`/`shutdown_seen`
+        // gate (D12/D16). A pre-init or post-shutdown request briefly has a
+        // token; the loop rejects it and the reject path removes it. OOM
+        // degrades to an un-cancellable request, never a failure.
+        var token: ?*cancel.Token = null;
+        if (isCancellableRequest(message)) {
+            token = registerForCancel(server, arena.allocator(), message);
+        }
+        // If the enqueue below fails, the `arena.deinit` errdefer above frees
+        // the token; take it out of the table first (errdefers run in reverse
+        // declaration order).
+        errdefer if (token) |t| server.cancel_table.remove(t);
+
         if (!shutdown_seen) {
             if (isShutdownRequest(message)) |id| {
                 // Gate on `initialized_observed`, not `status` (P2.8.3): the
@@ -511,7 +612,7 @@ fn readerLoop(server: *Server, queue: *std.Io.Queue(Entry)) LoopError!void {
                     server.answerShutdown(id) catch |err| {
                         log.debug("reader lane could not answer shutdown: {}", .{err});
                         // Hand it to the loop's ordered path instead; it will answer.
-                        try enqueue(server, queue, .{ .message = .{ .message = message, .arena = arena.state, .json = json } });
+                        try enqueue(server, queue, .{ .message = .{ .message = message, .arena = arena.state, .json = json, .token = token } });
                         continue;
                     };
                     // Enqueue the marker *before* publishing the flag: the loop's
@@ -526,7 +627,7 @@ fn readerLoop(server: *Server, queue: *std.Io.Queue(Entry)) LoopError!void {
             }
         }
 
-        try enqueue(server, queue, .{ .message = .{ .message = message, .arena = arena.state, .json = json } });
+        try enqueue(server, queue, .{ .message = .{ .message = message, .arena = arena.state, .json = json, .token = token } });
     }
 }
 
@@ -584,6 +685,9 @@ fn discardBacklog(server: *Server, reader: *Reader) LoopError!void {
 /// discard and `freeQueued`, so P3's token removal has a single site
 /// (P2.8.4).
 fn disposeInbound(server: *Server, inbound: Inbound) void {
+    // P3.7: the token must leave the table before the arena deinits — the
+    // table key is the arena-backed id.
+    if (inbound.token) |token| server.cancel_table.remove(token);
     server.allocator.free(inbound.json);
     inbound.arena.promote(server.allocator).deinit();
 }
@@ -678,6 +782,16 @@ pub fn setInitializedObserved(server: *Server, value: bool) void {
     server.initialized_observed.store(value, .release);
 }
 
+/// Test-only seam for the P3.6 worker verdict (D18 pattern): a cancel during a
+/// running handler is hard to make deterministic through real dispatch, so
+/// this exercises `processMessage` directly with a token the test pre-cancels.
+/// Parses `json` in `arena`; a returned message, if any, is caller-owned (free
+/// it with `server.allocator`). Production code never calls this.
+pub fn testProcessMessage(server: *Server, arena: std.mem.Allocator, json: []const u8, token: ?*cancel.Token) Error!?[]u8 {
+    const message = parseMessage(arena, json) catch return error.ParseError;
+    return server.processMessage(arena, message, token);
+}
+
 /// Test hook call sites (D18); the only readers of `test_hooks`. Comptime-
 /// gated at the call sites, so production builds never reach them.
 fn reportDispatch(server: *const Server, message: Message) void {
@@ -748,7 +862,7 @@ pub fn sendNotificationSync(server: *Server, arena: std.mem.Allocator, comptime 
     return @field(descriptor.Module, descriptor.func)(server, arena, params);
 }
 
-fn processMessage(server: *Server, arena: std.mem.Allocator, message: Message) Error!?[]u8 {
+fn processMessage(server: *Server, arena: std.mem.Allocator, message: Message, token: ?*cancel.Token) Error!?[]u8 {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
@@ -761,6 +875,15 @@ fn processMessage(server: *Server, arena: std.mem.Allocator, message: Message) E
             .other => return try jsonrpc.sendToClientResponse(server, request.id, @as(?void, null)),
             inline else => |params, method| {
                 const result = try server.sendRequestSync(arena, @tagName(method), params);
+                // P3.6: read the verdict after the handler returned and before
+                // the response write; a cancel that arrives during or after the
+                // write is deliberately ignored. The result is arena-allocated,
+                // so discarding it is free. Cancellation never stops the
+                // compiler: a handler already inside `comp.update` finishes,
+                // and the client gets `RequestCancelled` afterwards.
+                if (token) |t| {
+                    if (t.isCancelled()) return error.RequestCancelled;
+                }
                 return try jsonrpc.sendToClientResponse(server, request.id, result);
             },
         },
@@ -773,11 +896,17 @@ fn processMessage(server: *Server, arena: std.mem.Allocator, message: Message) E
     return null;
 }
 
-fn processMessageReportError(server: *Server, arena_state: std.heap.ArenaAllocator.State, message: Message) std.Io.Cancelable!void {
+fn processMessageReportError(server: *Server, arena_state: std.heap.ArenaAllocator.State, message: Message, token: ?*cancel.Token) std.Io.Cancelable!void {
     var arena_allocator = arena_state.promote(server.allocator);
-    defer arena_allocator.deinit();
+    defer arena_allocator.deinit(); // runs last
+    // P3.7: the token must leave the table before the arena deinits — the
+    // table key is the arena-backed id, and the lane dereferences the token
+    // under the mutex. Declared after the deinit defer, so it runs first. The
+    // loop's per-iteration defer is too early for `.concurrent` messages: it
+    // runs right after `wait_group.async`, while the worker is still running.
+    defer if (token) |t| server.cancel_table.remove(t);
 
-    if (server.processMessage(arena_allocator.allocator(), message)) |json_message| {
+    if (server.processMessage(arena_allocator.allocator(), message, token)) |json_message| {
         server.allocator.free(json_message orelse return);
     } else |err| {
         if (err == error.Canceled) return error.Canceled;
@@ -788,6 +917,12 @@ fn processMessageReportError(server: *Server, arena_state: std.heap.ArenaAllocat
 /// Report a handler failure. Runs on whichever thread handled the message, so it
 /// must not read loop-thread state (`status`): the loop may be moving it on.
 fn reportMessageError(server: *Server, message: Message, err: Error) std.Io.Cancelable!void {
+    // A cancellation is expected client behavior, not a server failure: log
+    // at debug and skip the error-return trace (P3.7).
+    if (err == error.RequestCancelled) {
+        log.debug("discarding the result of {f}: cancelled", .{fmtMessage(message)});
+        return server.sendErrorMessage(message, err);
+    }
     log.err("failed to process {f}: {}", .{ fmtMessage(message), err });
     if (@errorReturnTrace()) |trace| {
         std.debug.dumpErrorReturnTrace(trace);
