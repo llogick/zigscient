@@ -254,7 +254,12 @@ fn gatherReferences(
         dependencies.deinit(allocator);
     }
 
-    for (asta.store.handles.values()) |handle| {
+    // Snapshot under the store mutex: `wait_group` workers can insert into
+    // `handles` (lazy loads) while this loop runs.
+    var handles_snapshot = try asta.store.snapshotHandles(allocator);
+    defer handles_snapshot.deinit(allocator);
+
+    for (handles_snapshot.items) |handle| {
         if (skip_std_references and std.mem.indexOf(u8, handle.uri, "std") != null) {
             if (!include_decl or !std.mem.eql(u8, handle.uri, curr_handle.uri))
                 continue;

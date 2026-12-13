@@ -157,6 +157,27 @@ pub fn getHandle(self: *DocumentStore, uri: Uri) ?*Handle {
     return self.handles.get(uri);
 }
 
+/// Snapshot of the loaded handles, for iterating without holding the mutex:
+/// `handles` is shared with `wait_group` workers (lazy loads, build-file
+/// invalidations), so iterating the map directly races with concurrent
+/// insertions, which can rehash (and reallocate) the map's key/value storage.
+/// Copied pointers stay valid: handles removed from `handles` are retired into
+/// `retired_handles`, never freed while a task can still hold them. The
+/// snapshot simply does not reflect handles added or removed after it was
+/// taken — per-uri access must go through `getHandle` / `getOrLoadHandle`,
+/// which consult the map under the mutex. Caller frees the result.
+pub fn snapshotHandles(self: *DocumentStore, allocator: std.mem.Allocator) error{OutOfMemory}!std.ArrayList(*Handle) {
+    var result: std.ArrayList(*Handle) = .empty;
+    errdefer result.deinit(allocator);
+
+    self.mutex.lockUncancelable(self.io);
+    defer self.mutex.unlock(self.io);
+
+    try result.ensureTotalCapacity(allocator, self.handles.count());
+    for (self.handles.values()) |handle| result.appendAssumeCapacity(handle);
+    return result;
+}
+
 pub fn readFile(self: *DocumentStore, uri: Uri) error{ Canceled, OutOfMemory }!?[:0]u8 {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
@@ -223,6 +244,25 @@ pub fn getBuildFile(self: *DocumentStore, uri: Uri) ?*BldDoc {
     self.mutex.lockUncancelable(self.io);
     defer self.mutex.unlock(self.io);
     return self.build_files.get(uri);
+}
+
+/// Snapshot of the loaded build files' uris; same rationale as
+/// `snapshotHandles` (`build_files` is shared with `wait_group` workers, so
+/// iterating the map directly races with concurrent insertions). Entries are
+/// only ever added and key strings are owned by the map, so the copied
+/// slices remain valid. Caller frees the result.
+pub fn snapshotBuildFileUris(self: *DocumentStore, allocator: std.mem.Allocator) error{OutOfMemory}!std.ArrayList(Uri) {
+    comptime std.debug.assert(supports_build_system);
+
+    var result: std.ArrayList(Uri) = .empty;
+    errdefer result.deinit(allocator);
+
+    self.mutex.lockUncancelable(self.io);
+    defer self.mutex.unlock(self.io);
+
+    try result.ensureTotalCapacity(allocator, self.build_files.count());
+    for (self.build_files.keys()) |uri| result.appendAssumeCapacity(uri);
+    return result;
 }
 
 /// invalidates any pointers into `DocumentStore.build_files`

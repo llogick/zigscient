@@ -857,7 +857,11 @@ pub fn resolveSettings(server: *Server) error{ Canceled, OutOfMemory }!void {
 
     if (server.status == .initialized and DocumentStore.supports_build_system) {
         if (new_zig_exe_path or new_zig_lib_path) {
-            for (server.document_store.build_files.keys()) |build_file_uri| {
+            // Snapshot under the store mutex: `wait_group` workers can insert
+            // into `build_files` (build-file loads) while this loop runs.
+            var build_file_uris = try server.document_store.snapshotBuildFileUris(server.allocator);
+            defer build_file_uris.deinit(server.allocator);
+            for (build_file_uris.items) |build_file_uri| {
                 server.document_store.invalidateBuildFile(build_file_uri);
             }
             // for (server.workspaces.items) |*wrkspc| {
@@ -879,7 +883,11 @@ pub fn resolveSettings(server: *Server) error{ Canceled, OutOfMemory }!void {
         (new_zig_exe_path or new_zig_lib_path) and
         server.client_capabilities.supports_publish_diagnostics)
     {
-        for (server.document_store.handles.values()) |handle| {
+        // Snapshot under the store mutex: `wait_group` workers can insert into
+        // `handles` (lazy loads) while diagnostics are regenerated below.
+        var handles_snapshot = try server.document_store.snapshotHandles(server.allocator);
+        defer handles_snapshot.deinit(server.allocator);
+        for (handles_snapshot.items) |handle| {
             if (!handle.isLspSynced()) continue;
             server.generateDiagnostics(handle);
         }
