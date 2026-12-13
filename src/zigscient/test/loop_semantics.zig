@@ -4,7 +4,7 @@
 //! policy (what runs on the loop thread, what is drained, what is dropped) and
 //! the writes the loop performs itself.
 //!
-//! P2.8 (D18): the reader lane is the only reader, from before the first
+//! The reader lane is the only reader, from before the first
 //! message on, so `on_read` fires ahead of the loop and probes that used it as
 //! "the loop is about to process X" moved to the comptime-gated dispatch hook
 //! on `Server`. The fast-path promptness tests and the lifecycle test hold the
@@ -89,7 +89,7 @@ const LaneGate = struct {
     }
 };
 
-/// Records the reader lane's shutdown decisions (the D18 decision hook) so the
+/// Records the reader lane's shutdown decisions (the decision hook) so the
 /// promptness and lifecycle tests can assert the fast path was actually
 /// exercised. Last decision: -1 none, 0 false, 1 true.
 const ShutdownDecisionLog = struct {
@@ -622,7 +622,7 @@ const configuration_response_json =
 ;
 
 /// Counts how many `workspace/configuration` requests had been written when the
-/// loop dispatched the configuration *response* (the D18 dispatch hook): the
+/// loop dispatched the configuration *response* (the dispatch hook): the
 /// loop is about to handle it, which is what the coalescing property is about.
 const ConfigurationProbe = struct {
     harness: *LoopHarness,
@@ -850,10 +850,10 @@ const cancel_request_json =
     \\{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":42}}
 ;
 
-// P3 acceptance: a request cancelled at receipt is answered `RequestCancelled`
+// Cancellation acceptance: a request cancelled at receipt is answered `RequestCancelled`
 // and never spawned; an un-cancelled control request on the same queue runs
 // and answers normally. `requests_dispatched` counts exactly the control
-// (D17).
+// requests.
 //
 // Recipe: `initialize`, `initialized`, the serialized sentinel that starts the
 // 100 ms drain, a hover on a nonexistent document (known `.concurrent`
@@ -861,17 +861,17 @@ const cancel_request_json =
 // for it, an un-cancelled control hover (id 43: exercises the worker path and
 // the reporter's token removal, whose leak the `destroy` teardown assertion
 // would catch), and **`exit`** — not `shutdown`: a `shutdown` read during the
-// drain is answered at receipt by the lane, and D8a would then discard the
+// drain is answered at receipt by the lane, and the shutdown-backlog discard would then discard the
 // queued hovers before they can be answered — correct teardown behavior, but
 // not what this test measures.
 //
-// Teeth: disable the lane-side apply (P3.4) and the cancelled hover is popped
+// Teeth: disable the lane-side apply and the cancelled hover is popped
 // after the drain and spawned before the queued cancel notification is handled,
 // so the counter is 2 and this fails even if the post-handler verdict happens
-// to win the response race. Remove the loop-side verdict (P3.5) alone and the
+// to win the response race. Remove the loop-side verdict alone and the
 // cancelled hover is spawned: the counter is 2, and its response is decided by
 // the race the counter was added to pin down. Remove the reporter's removal
-// (P3.7) and the control's token leaks into `destroy`'s teardown assertion.
+// and the control's token leaks into `destroy`'s teardown assertion.
 test "loop - a request cancelled at receipt is answered without being dispatched" {
     const harness = try LoopHarness.init();
     defer harness.deinit();
@@ -939,7 +939,7 @@ test "loop - a request cancelled at receipt is answered without being dispatched
     );
 }
 
-// The P3.6 worker verdict at the seam (D18): a cancel during a running
+// The post-handler cancellation verdict at the seam: a cancel during a running
 // handler is hard to make deterministic through real dispatch, so this
 // exercises `processMessage` directly. Same hover request, two tokens: the
 // un-cancelled control runs the handler and writes the (null) result; the
@@ -949,7 +949,7 @@ test "seam - processMessage answers RequestCancelled for a cancelled token" {
     const harness = try LoopHarness.init();
     defer harness.deinit();
 
-    // The handler must run *before* the P3.6 verdict: a cancelled request is
+    // The handler must run *before* the cancellation verdict: a cancelled request is
     // not short-circuited, the client just gets the error instead of the
     // result. Without this probe the test would still pass if the token were
     // checked before `sendRequestSync`, because the error and the missing

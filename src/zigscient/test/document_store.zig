@@ -1,5 +1,5 @@
 //! Document-store invariants that are not observable through the LSP loop:
-//! mutex discipline (I1) and handle lifetime (I2).
+//! mutex discipline (map access under lock) and handle lifetime (retire, don't free).
 
 const std = @import("std");
 const ls_kit = @import("ls-kit");
@@ -29,7 +29,7 @@ test "DocumentStore - refresh serializes on the store mutex" {
 
     try std.testing.expect(!removed);
     // Without the mutex the lookup would return immediately while the holder is
-    // still sleeping. `wait_group` workers mutate the same map (I1).
+    // still sleeping. `wait_group` workers mutate the same map.
     try std.testing.expect(elapsed_ns >= 20 * std.time.ns_per_ms);
 
     try server.wait_group.await(io);
@@ -69,7 +69,7 @@ test "DocumentStore - deleting a handle retires it instead of freeing it" {
     try std.testing.expect(store.getHandle(uri) == null);
 
     // The handle (and its URI key) stays allocated so an in-flight
-    // `wait_group` task holding `*Handle` cannot use-after-free (I2).
+    // `wait_group` task holding `*Handle` cannot use-after-free.
     try std.testing.expectEqual(@as(usize, 1), store.retired_handles.items.len);
     try std.testing.expectEqualStrings(uri, store.retired_handles.items[0].uri);
 }

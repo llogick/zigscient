@@ -1,11 +1,13 @@
-//! In-flight request cancellation (P3).
+//! In-flight request cancellation.
 //!
 //! `$/cancelRequest` is applied at receipt by the reader lane and re-applied
-//! idempotently by its handler, so the verdict never depends on lane timing
-//! (D13). The table is the only shared cancel state: `Server` owns one
+//! idempotently by its handler, so the verdict never depends on lane timing:
+//! the lane applies the cancel flag and enqueues the notification, the handler
+//! re-applies it, so the loop and workers can check the flag without racing
+//! the lane. The table is the only shared cancel state: `Server` owns one
 //! instance, the lane writes it, the loop and workers read it. No futures, no
 //! reaper, no second thread — the JSON-RPC id is the only stable handle and
-//! one bit is all the signal needed (§5 of the correctness roadmap).
+//! one atomic bit is all the signal needed.
 //!
 //! Lifetime: the entry (the message arena) owns the token; the table only
 //! borrows it. `remove` must run before the arena deinits — the key is the
@@ -36,10 +38,10 @@ pub const Token = struct {
     /// Arena-backed or a comptime string literal; logging and table dumps
     /// only.
     method: []const u8,
-    /// The only signal. Set by the lane at receipt (P3.4) and re-applied by
+    /// The only signal. Set by the lane at receipt and re-applied by
     /// the notification handler (idempotent); read by the loop before
-    /// dispatch (P3.5) and by the worker after the handler, before the
-    /// response write (P3.6).
+    /// dispatch and by the worker after the handler, before the
+    /// response write.
     cancelled: std.atomic.Value(bool) = .init(false),
 
     pub fn isCancelled(self: *const Token) bool {
@@ -126,7 +128,7 @@ pub const Table = struct {
     }
 };
 
-/// `$/cancelRequest` (D13): the lane already applied the cancel at receipt;
+/// `$/cancelRequest`: the lane already applied the cancel at receipt;
 /// this re-applies it so the verdict never depends on lane timing, and keeps
 /// the notification in receive order like every other message. Idempotent.
 pub fn cancelRequestHandler(server: *Server, _: std.mem.Allocator, params: types.CancelParams) Server.Error!void {

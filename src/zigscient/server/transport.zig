@@ -92,7 +92,7 @@ fn sendToClientInternal(server: *Server, kind: MessageKind, message: anytype) er
         const tracy_zone = tracy.traceNamed(@src(), "Transport.writeJsonMessage");
         defer tracy_zone.end();
 
-        // I4: a client-bound frame is written atomically or not at all. A
+        // A client-bound frame is written atomically or not at all. A
         // cancellation in the middle of a write would truncate the JSON-RPC
         // frame and desync the stream, so the write must not be a cancel point
         // (`lsp.Transport` recommends the uncancelable variant for this).

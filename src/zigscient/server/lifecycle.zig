@@ -78,7 +78,7 @@ pub fn initializedHandler(server: *Server, arena: std.mem.Allocator, notificatio
     }
 
     server.status = .initialized;
-    // P2.8.3: publish `initialized_observed` from the handler's exit `defer`,
+    // Publish `initialized_observed` from the handler's exit `defer`,
     // installed immediately after the status transition: the store runs after
     // the registration/configuration requests below, on both success and error.
     // Publishing at the top would let the reader lane answer a `shutdown`

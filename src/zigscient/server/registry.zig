@@ -105,7 +105,7 @@ pub const all = [_]Method{
     .{ .name = "textDocument/selectionRange", .kind = .request, .dispatch = .concurrent, .scope = .feature, .Module = selection_range, .func = "selectionRangeHandler" },
 
     // notifications
-    // `.concurrent` so the handler re-applies the cancel in a worker (P3/D13);
+    // `.concurrent` so the handler re-applies the cancel in a worker;
     // the lane already applied it at receipt. The generated `CancelParams` has
     // only `id`, so no method-match guard exists (documented residual: ABA id
     // reuse).

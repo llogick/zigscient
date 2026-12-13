@@ -312,13 +312,13 @@ pub fn refreshLspSyncedDocument(self: *DocumentStore, uri: Uri, new_text: [:0]co
 }
 
 /// Refreshes a document from the file system, unless said document is synced over the LSP protocol.
-/// **Thread safe** takes the store mutex; see the `I1`/`I2` notes below.
+/// **Thread safe** takes the store mutex; `handles` is only accessed under the mutex.
 pub fn refreshDocumentFromFileSystem(self: *DocumentStore, uri: Uri, should_delete: bool) error{ Canceled, OutOfMemory }!bool {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
     if (should_delete) {
-        // I1: `handles` is shared with `wait_group` workers (lazy loads,
+        // `handles` is shared with `wait_group` workers (lazy loads,
         // build-file invalidations), so every map access takes the mutex.
         self.mutex.lock(self.io) catch |err| switch (err) {
             error.Canceled => return error.Canceled,
@@ -329,7 +329,7 @@ pub fn refreshDocumentFromFileSystem(self: *DocumentStore, uri: Uri, should_dele
         const handle = self.handles.values()[index];
         if (handle.isLspSynced()) return false;
 
-        // I2: a `wait_group` worker may still hold `*Handle`. Retire instead of
+        // A `wait_group` worker may still hold `*Handle`. Retire instead of
         // freeing; `deinit` releases it once no task can be running. Reserve
         // first so the removal below cannot fail halfway.
         try self.retired_handles.ensureUnusedCapacity(self.allocator, 1);
