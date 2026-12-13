@@ -259,6 +259,7 @@ args: Args,
 host: std.Target,
 server: std.zig.Server,
 eb_wip: std.zig.ErrorBundle.Wip,
+skipped: enum { no, yes_matrix_disabled },
 
 const Args = struct {
     @"test": ?struct {
@@ -270,6 +271,7 @@ const Args = struct {
     lib_dir: ?std.Io.Dir,
     src_dir: ?std.Io.Dir,
     batch: struct { index: u32, len: u32 },
+    no_matrix: bool,
     targets: std.array_hash_map.Custom(u32, Target.State, void, true),
     target_bytes: std.ArrayList(u8),
 
@@ -449,6 +451,8 @@ pub fn runServer(runner: *Runner) ProtocolError!void {
                                 } else if (std.mem.cutPrefix(u8, string, "--batch=")) |batch| {
                                     string = batch;
                                     continue :state .@"--batch";
+                                } else if (std.mem.eql(u8, string, "--no-matrix")) {
+                                    runner.args.no_matrix = true;
                                 } else if (std.mem.eql(u8, string, "--target")) {
                                     state = .@"--target";
                                     continue;
@@ -1016,9 +1020,12 @@ const Update = struct {
         },
         opts: struct { header: []const Pattern = &.{}, footer: []const Pattern = &.{} },
     ) FailError!void {
-        const gpa = update.runner.gpa;
+        const runner = update.runner;
+        const gpa = runner.gpa;
         var captures: std.array_hash_map.String(usize) = .empty;
         defer captures.deinit(gpa);
+        var source_map: std.ArrayList(usize) = .empty;
+        defer source_map.deinit(gpa);
         var expected_pattern: Pattern.Compiled = .empty;
         defer expected_pattern.deinit(gpa);
         try expected_pattern.append(gpa, opts.header);
@@ -1036,10 +1043,9 @@ const Update = struct {
                                 .context = expected,
                                 .start = @intCast(literal_end),
                                 .main = @intCast(name_start),
-                            }, try update.runner.eb_wip.printString(
-                                "{s} {q} pattern missing name",
-                                .{ what, pattern[0] },
-                            )),
+                            }, try runner.eb_wip.printString("{s} {q} pattern missing name", .{
+                                what, pattern[0],
+                            })),
                             .matched => |name_len| break :name .{
                                 expected[name_start..][0..name_len],
                                 name_start + name_len,
@@ -1047,7 +1053,8 @@ const Update = struct {
                         }
                     },
                 };
-                if (literal_end - literal_start > 0) try expected_pattern.append(gpa, &.{
+                try source_map.append(gpa, expected_pattern.nodes.len);
+                try expected_pattern.append(gpa, &.{
                     .{ .literal = expected[literal_start..literal_end] },
                 });
                 literal_end = name_end;
@@ -1066,66 +1073,234 @@ const Update = struct {
                 break;
             } else literal_end += 1;
         }
-        if (literal_end - literal_start > 0) try expected_pattern.append(gpa, &.{
+        try source_map.append(gpa, expected_pattern.nodes.len);
+        try expected_pattern.append(gpa, &.{
             .{ .literal = expected[literal_start..literal_end] },
         });
         try expected_pattern.append(gpa, opts.footer);
         switch (try expected_pattern.matches(gpa, actual, .all)) {
             .matched => {},
-            .expected => |failure| {
-                std.testing.failPrint("\n====== expected this output: =========\n", .{});
-                std.testing.failPrintWithVisibleNewlines(expected);
-                std.testing.failPrint("\n======== instead found this: =========\n", .{});
-                std.testing.failPrintWithVisibleNewlines(actual);
-                std.testing.failPrint("\n======================================\n", .{});
-
-                const diff_line_number = 1 + std.mem.countScalar(u8, actual[0..failure.index], '\n');
-                std.testing.failPrint("First difference occurs on line {d}:\n", .{diff_line_number});
-
-                std.testing.failPrint("expected:\n", .{});
-                switch (failure.what) {
-                    .any, .none => |acs, tag| if (acs.eql(.empty)) std.testing.failPrint("/{s}/\n", .{
-                        switch (tag) {
-                            else => unreachable,
-                            .any => "(?!)",
-                            .none => ".",
-                        },
-                    }) else {
-                        std.testing.failPrint("/[{s}", .{switch (tag) {
-                            else => unreachable,
-                            .any => "",
-                            .none => "^",
-                        }});
-                        var remaining = acs;
-                        while (remaining.findFirstSet()) |start| {
-                            remaining.toggleAll();
-                            remaining.setRangeValue(.{ .start = 0, .end = start }, false);
-                            const end = remaining.findFirstSet() orelse
-                                Pattern.AsciiCharSet.bit_length;
-                            remaining.toggleAll();
-                            remaining.setRangeValue(.{ .start = 0, .end = end }, false);
-                            switch (end - start) {
-                                0 => unreachable,
-                                1 => std.testing.failPrint("{c}", .{@as(u8, @intCast(start))}),
-                                else => std.testing.failPrint("{c}-{c}", .{
-                                    @as(u8, @intCast(start)),
-                                    @as(u8, @intCast(end - 1)),
-                                }),
-                            }
-                        }
-                        std.testing.failPrint("]/\n", .{});
+            .expected => |*failure| {
+                var stderr_buffer: [512]u8 = undefined;
+                const stderr = try runner.io.lockStderr(&stderr_buffer, null);
+                defer runner.io.unlockStderr();
+                var term = stderr.terminal();
+                const mismatch = diagnosePatternMismatch(
+                    &term,
+                    what,
+                    expected,
+                    actual,
+                    source_map.items,
+                    &expected_pattern.nodes,
+                    failure,
+                ) catch |err| switch (err) {
+                    error.WriteFailed => switch (stderr.file_writer.err.?) {
+                        error.Canceled => |e| return e,
+                        else => |e| return update.fail(try runner.eb_wip.printString(
+                            "unable to diagnose pattern mismatch for {s}: {t}",
+                            .{ what, e },
+                        ), &.{}),
                     },
-                    .literal => |literal| std.testing.failPrint("{q}\n", .{literal}),
-                }
-
-                std.testing.failPrint("found:\n", .{});
-                std.testing.failPrintIndicatorLine(actual, failure.index);
-
-                return update.fail(
-                    try update.runner.eb_wip.printString("{s} did not match expected", .{what}),
-                    &.{},
-                );
+                };
+                return update.failContents(.{
+                    .context = expected,
+                    .main = @intCast(mismatch),
+                }, try runner.eb_wip.printString("{s} did not match expected", .{what}));
             },
+        }
+    }
+    fn diagnosePatternMismatch(
+        term: *std.Io.Terminal,
+        what: []const u8,
+        expected: []const u8,
+        actual: []const u8,
+        source_map: []const usize,
+        expected_nodes: *const Pattern.Compiled.Nodes,
+        failure: *const Pattern.Matcher.Result.Expected,
+    ) std.Io.Writer.Error!usize {
+        const header_style: std.Io.Terminal.Style = .{ .weight = .bold };
+        try term.setStyle(header_style);
+        try term.writer.print("expected {s} pattern:\n", .{what});
+        const mismatch = try printPattern(term, expected, null, source_map, expected_nodes, failure);
+
+        try term.setStyle(header_style);
+        try term.writer.print("\nactual {s}:\n", .{what});
+        try printText(term, actual, false, failure);
+
+        try term.setStyle(header_style);
+        try term.writer.print("\nexpected {s} pattern line {d}:\n", .{
+            what, 1 + std.mem.countScalar(u8, expected[0..mismatch], '\n'),
+        });
+        assert(mismatch ==
+            try printPattern(term, expected, mismatch, source_map, expected_nodes, failure));
+
+        try term.setStyle(header_style);
+        try term.writer.print("\nactual {s} line {d}:\n", .{
+            what, 1 + std.mem.countScalar(u8, actual[0..failure.index], '\n'),
+        });
+        try printText(term, actual, true, failure);
+
+        const literal_style: std.Io.Terminal.Style = .{ .color = .bright_green };
+        try term.setStyle(header_style);
+        try term.writer.writeAll("\nexpected ");
+        switch (failure.what) {
+            .any, .none => |acs, tag| set: {
+                try term.writer.print("{t}", .{tag});
+                if (acs.eql(.empty)) break :set;
+                try term.writer.writeAll(" of ");
+                var first = true;
+                var remaining = acs;
+                while (remaining.findFirstSet()) |range_start| {
+                    if (first) first = false else try term.writer.writeAll(", ");
+                    remaining.toggleAll();
+                    remaining.setRangeValue(.{ .start = 0, .end = range_start }, false);
+                    const range_end =
+                        remaining.findFirstSet() orelse Pattern.AsciiCharSet.bit_length;
+                    remaining.toggleAll();
+                    remaining.setRangeValue(.{ .start = 0, .end = range_end }, false);
+                    try term.setStyle(literal_style);
+                    try term.writer.print("'{f}'", .{std.zig.fmtChar(@intCast(range_start))});
+                    if (range_end - range_start > 1) {
+                        try term.setStyle(header_style);
+                        try term.writer.writeByte('-');
+                        try term.setStyle(literal_style);
+                        try term.writer.print("'{f}'", .{std.zig.fmtChar(@intCast(range_end - 1))});
+                    }
+                    try term.setStyle(header_style);
+                }
+            },
+            .literal => |literal| {
+                try term.setStyle(literal_style);
+                try term.writer.print("{q}", .{literal});
+                try term.setStyle(header_style);
+            },
+        }
+        try term.writer.writeAll(", found ");
+        if (actual.len - failure.index > 0) {
+            const found_char = actual[failure.index];
+            try term.setStyle(literal_style);
+            try term.writer.print("'{f}'", .{std.zig.fmtChar(found_char)});
+            try term.setStyle(header_style);
+            if (std.ascii.isPrint(found_char)) {
+                try term.writer.writeAll(" (");
+                try term.setStyle(literal_style);
+                try term.writer.print("'\\x{x:02}'", .{found_char});
+                try term.setStyle(header_style);
+                try term.writer.writeByte(')');
+            }
+        } else try term.writer.print("end of {s}", .{what});
+
+        try term.setStyle(.reset);
+        try term.writer.flush();
+        return mismatch;
+    }
+    const indicator_style: std.Io.Terminal.Style = .{ .color = .green };
+    const mismatch_style_update: std.Io.Terminal.Style.UpdateOptions = .{
+        .background_color = .red,
+    };
+    fn printPattern(
+        term: *std.Io.Terminal,
+        expected: []const u8,
+        indicator: ?usize,
+        source_map: []const usize,
+        expected_nodes: *const Pattern.Compiled.Nodes,
+        failure: *const Pattern.Matcher.Result.Expected,
+    ) std.Io.Writer.Error!usize {
+        const print_start = print_start: {
+            break :print_start 1 + (std.mem.findScalarLast(u8, expected[0 .. indicator orelse
+                break :print_start 0], '\n') orelse break :print_start 0);
+        };
+        const print_end = print_end: {
+            break :print_end 1 + (std.mem.findScalarPos(u8, expected, indicator orelse
+                break :print_end expected.len, '\n') orelse break :print_end expected.len);
+        };
+        var expected_index: usize = 0;
+        var mismatch: ?struct { start: usize, len: usize } = null;
+        try term.writer.splatByteAll(' ', 4);
+        for (source_map) |literal_node_index| {
+            const literal = expected_nodes.get(literal_node_index).literal;
+            const literal_start = literal.ptr - expected.ptr;
+            const literal_end = literal_start + literal.len;
+
+            const mismatch_kind: ?enum { pattern, literal } = if (mismatch) |_|
+                null
+            else switch (std.math.order(failure.node_index, literal_node_index)) {
+                .lt => .pattern,
+                .eq => .literal,
+                .gt => null,
+            };
+
+            if (expected_index >= print_start and literal_start <= print_end) {
+                try term.setStyle(.{ .color = .cyan, .italic = true });
+                const pattern = expected[expected_index..literal_start];
+                if (mismatch_kind == .pattern) {
+                    mismatch = .{ .start = expected_index, .len = pattern.len };
+                    try term.updateStyle(mismatch_style_update);
+                }
+                if (std.mem.cutSuffix(u8, pattern, "\n")) |pattern_line| {
+                    if (mismatch_kind == .pattern) mismatch.?.len -= 1;
+                    try term.writer.writeAll(pattern_line);
+                    try term.setStyle(.reset);
+                    if (indicator == null) {
+                        try term.writer.writeByte('\n');
+                        try term.writer.splatByteAll(' ', 4);
+                    }
+                } else try term.writer.writeAll(pattern);
+            }
+
+            if (literal_start >= print_start and literal_end <= print_end) {
+                try term.setStyle(.reset);
+                if (mismatch_kind == .literal) {
+                    const match_prefix = literal[0 .. literal.len - failure.what.literal.len];
+                    try term.writer.writeAll(match_prefix);
+                    mismatch = .{
+                        .start = literal_start + match_prefix.len,
+                        .len = failure.what.literal.len,
+                    };
+                    try term.updateStyle(mismatch_style_update);
+                    try term.writer.writeAll(failure.what.literal);
+                } else try term.writer.writeAll(literal);
+            }
+
+            expected_index = literal_end;
+        } else assert(expected_index == expected.len);
+        if (indicator) |indicator_pos| {
+            try term.writer.writeByte('\n');
+            try term.writer.splatByteAll(' ', 4 + indicator_pos - print_start);
+            try term.setStyle(indicator_style);
+            try term.writer.writeByte('^');
+            try term.writer.splatByteAll('~', mismatch.?.len -| 1);
+        }
+        return mismatch.?.start;
+    }
+    fn printText(
+        term: *std.Io.Terminal,
+        actual: []const u8,
+        indicator: bool,
+        failure: *const Pattern.Matcher.Result.Expected,
+    ) std.Io.Writer.Error!void {
+        try term.setStyle(.reset);
+        var line_start: usize = 0;
+        while (std.mem.findScalarPos(u8, actual, line_start, '\n')) |line_end| {
+            if (line_start <= failure.index and failure.index <= line_end) {
+                try term.writer.splatByteAll(' ', 4);
+                try term.writer.writeAll(actual[line_start..failure.index]);
+                try term.updateStyle(mismatch_style_update);
+                try term.writer.writeAll(actual[failure.index..line_end]);
+                try term.setStyle(.reset);
+                try term.writer.writeByte('\n');
+                if (indicator) {
+                    try term.writer.splatByteAll(' ', 4 + failure.index - line_start);
+                    try term.setStyle(indicator_style);
+                    try term.writer.writeByte('^');
+                    try term.writer.splatByteAll('~', line_end - failure.index -| 1);
+                    break;
+                }
+            } else if (!indicator) {
+                try term.writer.splatByteAll(' ', 4);
+                try term.writer.writeAll(actual[line_start .. line_end + 1]);
+            }
+            line_start = line_end + 1;
         }
     }
 
@@ -1204,11 +1379,27 @@ const TestError = error{
     SkipTest,
 } || FailError;
 fn testOne(runner: *Runner, test_index: u32) (error{ServerWriteFailed} || TestError)!void {
+    const result = runner.testOneInner(test_index);
+    result catch |err| switch (err) {
+        else => |e| return e,
+        error.AlreadyReported => {},
+    };
+    if (runner.args.no_matrix) runner.skipped = .yes_matrix_disabled;
+    return result;
+}
+fn testOneInner(runner: *Runner, test_index: u32) (error{ServerWriteFailed} || TestError)!void {
     const target_query = runner.args.getTarget(test_index);
     std.log.info("testing target {q}...", .{target_query});
     if (runner.args.targets.values()[test_index].skipped) {
         std.log.info("skipped by the build system", .{});
         return error.SkipTest;
+    }
+    switch (runner.skipped) {
+        .no => {},
+        .yes_matrix_disabled => {
+            std.log.info("skipped because the matrix is disabled", .{});
+            return error.SkipTest;
+        },
     }
     const manifest_file = runner.args.manifest_file orelse
         return runner.fail("missing \"path/to/test\" arg", .{});
@@ -3527,6 +3718,7 @@ pub fn main(init: std.process.Init) (std.mem.Allocator.Error || std.Io.Cancelabl
                     .lib_dir = null,
                     .src_dir = null,
                     .batch = .{ .index = 0, .len = 1 },
+                    .no_matrix = false,
                     .targets = .empty,
                     .target_bytes = .empty,
 
@@ -3546,6 +3738,7 @@ pub fn main(init: std.process.Init) (std.mem.Allocator.Error || std.Io.Cancelabl
                     .out = &stdout.interface,
                 },
                 .eb_wip = try .init(init.gpa),
+                .skipped = .no,
             };
             defer runner.deinit();
             runner.runServer() catch |err| switch (err) {

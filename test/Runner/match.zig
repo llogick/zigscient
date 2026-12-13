@@ -18,7 +18,7 @@ pub const Pattern = union(enum) {
     }
 
     pub const Compiled = struct {
-        nodes: std.MultiArrayList(Node),
+        nodes: Nodes,
         stack: std.ArrayList(usize),
         captures: std.ArrayList(Node.Capture),
 
@@ -27,6 +27,8 @@ pub const Pattern = union(enum) {
             .stack = .empty,
             .captures = .empty,
         };
+
+        pub const Nodes = std.MultiArrayList(Node);
 
         const Node = union(enum) {
             any: AsciiCharSet,
@@ -148,11 +150,9 @@ pub const Pattern = union(enum) {
                 .text = text,
                 .states = .empty,
                 .best = .{
-                    .ni = 0,
-                    .expected = .{
-                        .index = 0,
-                        .what = .{ .any = .empty },
-                    },
+                    .node_index = 0,
+                    .index = 0,
+                    .what = .{ .any = .empty },
                 },
             };
             defer matcher.deinit();
@@ -332,19 +332,20 @@ pub const Pattern = union(enum) {
         }
     };
 
-    const Matcher = struct {
+    pub const Matcher = struct {
         gpa: Allocator,
         arena: Allocator,
         nodes: *const std.MultiArrayList(Compiled.Node),
         text: []const u8,
         states: std.ArrayList(State),
-        best: Failure,
+        best: Result.Expected,
 
-        const Result = union(enum) {
+        pub const Result = union(enum) {
             matched: usize,
             expected: Expected,
 
             pub const Expected = struct {
+                node_index: usize,
                 index: usize,
                 what: What,
 
@@ -411,8 +412,6 @@ pub const Pattern = union(enum) {
 
         const Anchor = enum { start, all };
 
-        const Failure = struct { ni: usize, expected: Result.Expected };
-
         fn deinit(m: *Matcher) void {
             m.states.deinit(m.gpa);
             m.* = undefined;
@@ -426,11 +425,9 @@ pub const Pattern = union(enum) {
                         .start => {},
                         .all => if (m.text.len - state.ti > 0) {
                             m.fail(.{
-                                .ni = state.ni,
-                                .expected = .{
-                                    .index = state.ti,
-                                    .what = .{ .any = .empty },
-                                },
+                                .node_index = state.ni,
+                                .index = state.ti,
+                                .what = .{ .any = .empty },
                             });
                             continue;
                         },
@@ -446,11 +443,9 @@ pub const Pattern = union(enum) {
                             break :fail !acs.isSet(c);
                         }) {
                             m.fail(.{
-                                .ni = state.ni,
-                                .expected = .{
-                                    .index = state.ti,
-                                    .what = .{ .any = acs },
-                                },
+                                .node_index = state.ni,
+                                .index = state.ti,
+                                .what = .{ .any = acs },
                             });
                             continue;
                         }
@@ -468,11 +463,9 @@ pub const Pattern = union(enum) {
                             break :fail acs.isSet(c);
                         }) {
                             m.fail(.{
-                                .ni = state.ni,
-                                .expected = .{
-                                    .index = state.ti,
-                                    .what = .{ .any = acs },
-                                },
+                                .node_index = state.ni,
+                                .index = state.ti,
+                                .what = .{ .any = acs },
                             });
                             continue;
                         }
@@ -488,11 +481,9 @@ pub const Pattern = union(enum) {
                                 break :fail;
                             if (literal.len - diff_index == 0) break :fail;
                             m.fail(.{
-                                .ni = state.ni,
-                                .expected = .{
-                                    .index = state.ti + diff_index,
-                                    .what = .{ .literal = literal[diff_index..] },
-                                },
+                                .node_index = state.ni,
+                                .index = state.ti + diff_index,
+                                .what = .{ .literal = literal[diff_index..] },
                             });
                             continue;
                         }
@@ -542,15 +533,15 @@ pub const Pattern = union(enum) {
                     },
                 }
             }
-            return .{ .expected = m.best.expected };
+            return .{ .expected = m.best };
         }
 
-        fn fail(m: *Matcher, failure: Failure) void {
-            switch (std.math.order(failure.ni, m.best.ni).differ() orelse
-                std.math.order(failure.expected.index, m.best.expected.index)) {
+        fn fail(m: *Matcher, expected: Result.Expected) void {
+            switch (std.math.order(expected.node_index, m.best.node_index).differ() orelse
+                std.math.order(expected.index, m.best.index)) {
                 .lt => {},
-                .eq => m.best.expected.what = m.best.expected.what.merge(failure.expected.what),
-                .gt => m.best = failure,
+                .eq => m.best.what = m.best.what.merge(expected.what),
+                .gt => m.best = expected,
             }
         }
     };

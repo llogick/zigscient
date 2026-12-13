@@ -3310,10 +3310,10 @@ fn makeSteps(
         if (maker.error_style.verboseContext()) break :code 1; // failure; print build command
         break :code 2; // failure; do not print build command
     };
+    cleanup_task.await(io); // There is a defer above but an exit below.
     if (code == 0) {
         return cleanExit(io, maker.scanned_config);
     }
-    cleanup_task.await(io); // There is a defer above but an exit below.
     _ = io.lockStderr(&.{}, graph.stderr_mode) catch {};
     process.exit(code);
 }
@@ -4029,6 +4029,10 @@ fn cleanTmpFiles(maker: *Maker, steps: []const Configuration.Step.Index) void {
         const tmp_path = generatedPath(maker, wf.generated_directory);
         tmp_path.root_dir.handle.deleteTree(io, tmp_path.subPathOrDot()) catch |err|
             log.warn("failed to delete temporary path {f}: {t}", .{ tmp_path, err });
+        // Now that the temporary directory has been deleted we will need to rerun this step on a future update.
+        assert(maker.invalidateResult(step) catch |err| switch (err) {
+            error.MustReconfigure => unreachable, // this is a tmp write files step
+        });
     }
 }
 
