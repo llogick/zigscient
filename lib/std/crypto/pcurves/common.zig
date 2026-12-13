@@ -3,6 +3,8 @@ const crypto = std.crypto;
 const debug = std.debug;
 const mem = std.mem;
 
+const Inverter = @import("safegcd.zig").Inverter;
+
 const NonCanonicalError = crypto.errors.NonCanonicalError;
 const NotSquareError = crypto.errors.NotSquareError;
 
@@ -194,54 +196,8 @@ pub fn Field(comptime params: FieldParams) type {
         }
 
         /// Return the inverse of a field element, or 0 if a=0.
-        // Field inversion from https://eprint.iacr.org/2021/549.pdf
         pub fn invert(a: Fe) Fe {
-            const iterations = (49 * field_bits + if (field_bits < 46) 80 else 57) / 17;
-            const Limbs = @TypeOf(a.limbs);
-            const Word = @TypeOf(a.limbs[0]);
-            const XLimbs = [a.limbs.len + 1]Word;
-
-            var d: Word = 1;
-            var f = comptime blk: {
-                var f: XLimbs = undefined;
-                fiat.msat(&f);
-                break :blk f;
-            };
-            var g: XLimbs = undefined;
-            fiat.fromMontgomery(g[0..a.limbs.len], a.limbs);
-            g[g.len - 1] = 0;
-
-            var r = Fe.one.limbs;
-            var v = Fe.zero.limbs;
-
-            var out1: Word = undefined;
-            var out2: XLimbs = undefined;
-            var out3: XLimbs = undefined;
-            var out4: Limbs = undefined;
-            var out5: Limbs = undefined;
-
-            var i: usize = 0;
-            while (i < iterations - iterations % 2) : (i += 2) {
-                fiat.divstep(&out1, &out2, &out3, &out4, &out5, d, f, g, v, r);
-                fiat.divstep(&d, &f, &g, &v, &r, out1, out2, out3, out4, out5);
-            }
-            if (iterations % 2 != 0) {
-                fiat.divstep(&out1, &out2, &out3, &out4, &out5, d, f, g, v, r);
-                v = out4;
-                f = out2;
-            }
-            var v_opp: Limbs = undefined;
-            fiat.opp(&v_opp, v);
-            fiat.selectznz(&v, @as(u1, @truncate(f[f.len - 1] >> (@bitSizeOf(Word) - 1))), v, v_opp);
-
-            const precomp = blk: {
-                var precomp: Limbs = undefined;
-                fiat.divstepPrecomp(&precomp);
-                break :blk precomp;
-            };
-            var fe: Fe = undefined;
-            fiat.mul(&fe.limbs, v, precomp);
-            return fe;
+            return .{ .limbs = Inverter(field_order, a.limbs.len).invert(a.limbs) };
         }
 
         /// Return true if the field element is a square.

@@ -182,3 +182,45 @@ test "p384 mixed addition with the neutral element" {
     try testing.expect(P384.identityElement.addMixed(AffineCoordinates.identityElement).equivalent(P384.identityElement));
     try testing.expect(P384.basePoint.addMixed(AffineCoordinates.identityElement).equivalent(P384.basePoint));
 }
+
+test "p384 multiplication with edge case scalars" {
+    const n = P384.scalar.field_order;
+    const windows = [_]u384{ 15, 16, 31 };
+    var scalars = [_]u384{ 0, 1, 2, 15, 16, 17, 31, 32, 33, n - 2, n - 1, n } ++ windows;
+    for (scalars[scalars.len - windows.len ..], windows) |*x, w| {
+        for (1..77) |i| x.* |= w << @intCast(5 * i);
+    }
+    const p3 = P384.basePoint.dbl().add(P384.basePoint);
+    for (scalars) |x| {
+        var s: [48]u8 = undefined;
+        std.mem.writeInt(u384, &s, x, .big);
+        var q = P384.identityElement;
+        for (s) |byte| for (0..8) |i| {
+            q = q.dbl();
+            if ((byte >> @intCast(7 - i)) & 1 != 0) q = q.add(P384.basePoint);
+        };
+        for ([_]P384{ P384.basePoint, p3 }, [_]P384{ q, q.dbl().add(q) }) |p, expected| {
+            if (x % n == 0) {
+                try testing.expectError(error.IdentityElement, p.mul(s, .big));
+                try testing.expectError(error.IdentityElement, p.mulPublic(s, .big));
+            } else {
+                try testing.expect((try p.mul(s, .big)).equivalent(expected));
+                try testing.expect((try p.mulPublic(s, .big)).equivalent(expected));
+            }
+        }
+    }
+}
+
+test "p384 base point table" {
+    const table = @import("../p384/base_table.zig").table;
+    var b = P384.basePoint;
+    for (table) |row| {
+        var p = b;
+        for (row) |xy| {
+            const a = p.affineCoordinates();
+            try testing.expectEqual(xy, [2][6]u64{ a.x.limbs, a.y.limbs });
+            p = p.add(b);
+        }
+        for (0..16) |_| b = b.dbl();
+    }
+}

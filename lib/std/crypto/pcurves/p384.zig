@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const crypto = std.crypto;
 const mem = std.mem;
 const meta = std.meta;
@@ -304,44 +305,68 @@ pub const P384 = struct {
         }
     }
 
+    // Doubling is cheaper in Jacobian coordinates: https://hyperelliptic.org/EFD/g1p/auto-shortw-jacobian-3.html#doubling-dbl-2001-b
+    fn dblN(p: P384, comptime n: usize) P384 {
+        var delta = p.z.sq();
+        var x = p.x.mul(p.z);
+        var y = p.y.mul(delta);
+        var z = p.z;
+        const is_identity = @intFromBool(z.isZero()); // the Jacobian identity is (1, 1, 0), not (0, 0, 0)
+        x.cMov(Fe.one, is_identity);
+        y.cMov(Fe.one, is_identity);
+        for (0..n) |_| {
+            const gamma = y.sq();
+            const beta4 = x.mul(gamma).dbl().dbl();
+            var alpha = x.sub(delta).mul(x.add(delta));
+            alpha = alpha.dbl().add(alpha);
+            const x3 = alpha.sq().sub(beta4.dbl());
+            z = y.add(z).sq().sub(gamma).sub(delta);
+            y = alpha.mul(beta4.sub(x3)).sub(gamma.sq().dbl().dbl().dbl());
+            x = x3;
+            delta = z.sq();
+        }
+        return .{ .x = x.mul(z), .y = y, .z = delta.mul(z) };
+    }
+
     fn cMov(p: *P384, a: P384, c: u1) void {
         p.x.cMov(a.x, c);
         p.y.cMov(a.y, c);
         p.z.cMov(a.z, c);
     }
 
-    fn pcSelect(comptime n: usize, pc: *const [n]P384, b: u8) P384 {
-        var t = P384.identityElement;
-        comptime var i: u8 = 1;
-        inline while (i < pc.len) : (i += 1) {
-            t.cMov(pc[i], @as(u1, @truncate((@as(usize, b ^ i) -% 1) >> 8)));
+    fn pcSelect(comptime T: type, comptime n: usize, pc: *const [n]T, digit: i8) T {
+        const sign: u8 = @bitCast(crypto.timing_safe.signMask(i8, digit));
+        const index = (@as(u8, @bitCast(digit)) ^ sign) -% sign;
+        var t = T.identityElement;
+        inline for (pc, 1..) |p, i| {
+            t.cMov(p, @truncate((@as(usize, index ^ i) -% 1) >> 8));
         }
+        t.y.cMov(t.y.neg(), @truncate(sign));
         return t;
     }
 
-    fn slide(s: [48]u8) [2 * 48 + 1]i8 {
-        var e: [2 * 48 + 1]i8 = undefined;
-        for (s, 0..) |x, i| {
-            e[i * 2 + 0] = @as(i8, @as(u4, @truncate(x)));
-            e[i * 2 + 1] = @as(i8, @as(u4, @truncate(x >> 4)));
+    fn slide(comptime w: comptime_int, s: [48]u8) [384 / w + 1]i8 {
+        var padded: [50]u8 = @splat(0);
+        padded[0..48].* = s;
+        var e: [384 / w + 1]i8 = undefined;
+        for (&e, 0..) |*digit, i| {
+            const bit = w * i;
+            const bits = mem.readInt(u16, padded[bit / 8 ..][0..2], .little) >> @intCast(bit % 8);
+            digit.* = @as(@Int(.unsigned, w), @truncate(bits));
         }
-        // Now, e[0..63] is between 0 and 15, e[63] is between 0 and 7
         var carry: i8 = 0;
-        for (e[0..96]) |*x| {
-            x.* += carry;
-            carry = (x.* + 8) >> 4;
-            x.* -= carry * 16;
-            std.debug.assert(x.* >= -8 and x.* <= 8);
+        for (e[0 .. e.len - 1]) |*digit| {
+            digit.* += carry;
+            carry = (digit.* + (1 << (w - 1))) >> w;
+            digit.* -= carry * (1 << w);
         }
-        e[96] = carry;
-        // Now, e[*] is between -8 and 8, including e[64]
-        std.debug.assert(carry >= -8 and carry <= 8);
-        return e;
+        e[e.len - 1] += carry;
+        return e; // digits in [-2^(w - 1), 2^(w - 1)]
     }
 
     fn pcMul(pc: *const [9]P384, s: [48]u8, comptime vartime: bool) IdentityElementError!P384 {
         std.debug.assert(vartime);
-        const e = slide(s);
+        const e = slide(4, s);
         var q = P384.identityElement;
         var pos = e.len - 1;
         while (true) : (pos -= 1) {
@@ -352,26 +377,20 @@ pub const P384 = struct {
                 q = q.sub(pc[@as(usize, @intCast(-slot))]);
             }
             if (pos == 0) break;
-            q = q.dbl().dbl().dbl().dbl();
+            q = q.dblN(4);
         }
         try q.rejectIdentity();
         return q;
     }
 
-    fn pcMul16(pc: *const [16]P384, s: [48]u8, comptime vartime: bool) IdentityElementError!P384 {
+    fn pcMul16(pc: *const [17]P384, s: [48]u8) IdentityElementError!P384 {
+        const e = slide(5, s);
         var q = P384.identityElement;
-        var pos: usize = 380;
-        while (true) : (pos -= 4) {
-            const slot = @as(u4, @truncate((s[pos >> 3] >> @as(u3, @truncate(pos)))));
-            if (vartime) {
-                if (slot != 0) {
-                    q = q.add(pc[slot]);
-                }
-            } else {
-                q = q.add(pcSelect(16, pc, slot));
-            }
+        var pos = e.len - 1;
+        while (true) : (pos -= 1) {
+            q = q.add(pcSelect(P384, 16, pc[1..], e[pos]));
             if (pos == 0) break;
-            q = q.dbl().dbl().dbl().dbl();
+            q = q.dblN(5);
         }
         try q.rejectIdentity();
         return q;
@@ -389,20 +408,52 @@ pub const P384 = struct {
     }
 
     const basePointPc = pc: {
-        @setEvalBranchQuota(70000);
-        break :pc precompute(P384.basePoint, 15);
+        var pc: [9]P384 = undefined;
+        pc[0] = P384.identityElement;
+        for (pc[1..], base_table[0]) |*p, a| p.* = .{ .x = a.x, .y = a.y };
+        break :pc pc;
     };
+
+    const base_table_step = if (builtin.mode == .small) 6 else 1;
+    const base_table = table: {
+        const full = @import("p384/base_table.zig").table;
+        var rows: [@divCeil(full.len, base_table_step)][8]AffineCoordinates = undefined;
+        for (&rows, 0..) |*row, i| {
+            for (row, full[i * base_table_step]) |*p, xy| {
+                p.* = .{ .x = .{ .limbs = xy[0] }, .y = .{ .limbs = xy[1] } };
+            }
+        }
+        break :table rows;
+    };
+
+    fn basePointMul(s: [48]u8) IdentityElementError!P384 {
+        const spacing = 4 * base_table_step;
+        const e = slide(4, s);
+        var q = P384.identityElement;
+        var u: usize = spacing - 1;
+        while (true) : (u -= 1) {
+            for (&base_table, 0..) |*row, i| {
+                const pos = i * spacing + u;
+                if (pos >= e.len) continue;
+                q = q.addMixed(pcSelect(AffineCoordinates, 8, row, e[pos]));
+            }
+            if (u == 0) break;
+            q = q.dblN(4);
+        }
+        try q.rejectIdentity();
+        return q;
+    }
 
     /// Multiply an elliptic curve point by a scalar.
     /// Return error.IdentityElement if the result is the identity element.
     pub fn mul(p: P384, s_: [48]u8, endian: std.lang.Endian) IdentityElementError!P384 {
         const s = if (endian == .little) s_ else Fe.orderSwap(s_);
         if (p.is_base) {
-            return pcMul16(&basePointPc, s, false);
+            return basePointMul(s);
         }
         try p.rejectIdentity();
-        const pc = precompute(p, 15);
-        return pcMul16(&pc, s, false);
+        const pc = precompute(p, 16);
+        return pcMul16(&pc, s);
     }
 
     /// Multiply an elliptic curve point by a *PUBLIC* scalar *IN VARIABLE TIME*
@@ -410,7 +461,7 @@ pub const P384 = struct {
     pub fn mulPublic(p: P384, s_: [48]u8, endian: std.lang.Endian) IdentityElementError!P384 {
         const s = if (endian == .little) s_ else Fe.orderSwap(s_);
         if (p.is_base) {
-            return pcMul16(&basePointPc, s, true);
+            return basePointMul(s);
         }
         try p.rejectIdentity();
         const pc = precompute(p, 8);
@@ -424,20 +475,20 @@ pub const P384 = struct {
         const s2 = if (endian == .little) s2_ else Fe.orderSwap(s2_);
         try p1.rejectIdentity();
         var pc1_array: [9]P384 = undefined;
-        const pc1 = if (p1.is_base) basePointPc[0..9] else pc: {
+        const pc1 = if (p1.is_base) &basePointPc else pc: {
             pc1_array = precompute(p1, 8);
             break :pc &pc1_array;
         };
         try p2.rejectIdentity();
         var pc2_array: [9]P384 = undefined;
-        const pc2 = if (p2.is_base) basePointPc[0..9] else pc: {
+        const pc2 = if (p2.is_base) &basePointPc else pc: {
             pc2_array = precompute(p2, 8);
             break :pc &pc2_array;
         };
-        const e1 = slide(s1);
-        const e2 = slide(s2);
+        const e1 = slide(4, s1);
+        const e2 = slide(4, s2);
         var q = P384.identityElement;
-        var pos: usize = 2 * 48;
+        var pos = e1.len - 1;
         while (true) : (pos -= 1) {
             const slot1 = e1[pos];
             if (slot1 > 0) {
@@ -452,7 +503,7 @@ pub const P384 = struct {
                 q = q.sub(pc2[@as(usize, @intCast(-slot2))]);
             }
             if (pos == 0) break;
-            q = q.dbl().dbl().dbl().dbl();
+            q = q.dblN(4);
         }
         try q.rejectIdentity();
         return q;
@@ -474,8 +525,14 @@ pub const AffineCoordinates = struct {
     fn isIdentity(p: AffineCoordinates) bool {
         return p.x.isZero() & p.y.isZero();
     }
+
+    fn cMov(p: *AffineCoordinates, a: AffineCoordinates, c: u1) void {
+        p.x.cMov(a.x, c);
+        p.y.cMov(a.y, c);
+    }
 };
 
 test {
+    _ = @import("safegcd.zig");
     _ = @import("tests/p384.zig");
 }
