@@ -80,7 +80,7 @@ pub fn computeRules(
 ) !CacheEntry {
     assert(unwinder.pc != 0);
 
-    const pc_vaddr = unwinder.pc - load_offset;
+    const pc_vaddr = unwinder.pc -% load_offset;
 
     const fde_offset = explicit_fde_offset orelse try unwind.lookupPc(
         pc_vaddr,

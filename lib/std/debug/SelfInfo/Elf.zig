@@ -42,7 +42,7 @@ pub fn getSymbols(
     const module = try si.findModule(gpa, io, address, .exclusive);
     defer si.rwlock.unlock(io);
 
-    const vaddr = address - module.load_offset;
+    const vaddr = address -% module.load_offset;
 
     const loaded_elf = try module.getLoadedElf(gpa, io);
     const dwarf_err: ?Error = err: {
@@ -308,14 +308,15 @@ const Module = struct {
             .len = 0,
         };
         if (mod.gnu_eh_frame) |section_bytes| {
-            const section_vaddr: u64 = @intFromPtr(section_bytes.ptr) - mod.load_offset;
+            const section_vaddr: u64 = @intFromPtr(section_bytes.ptr) -% mod.load_offset;
             const header = Dwarf.Unwind.EhFrameHeader.parse(section_vaddr, section_bytes, @sizeOf(usize), native_endian) catch |err| switch (err) {
                 error.ReadFailed => unreachable, // it's all fixed buffers
                 error.InvalidDebugInfo => |e| return e,
                 error.EndOfStream, error.Overflow => return error.InvalidDebugInfo,
                 error.UnsupportedAddrSize => return error.UnsupportedDebugInfo,
             };
-            us.buf[us.len] = .initEhFrameHdr(header, section_vaddr, @ptrFromInt(@as(usize, @intCast(mod.load_offset + header.eh_frame_vaddr))));
+            const eh_frame_vaddr = std.math.cast(usize, header.eh_frame_vaddr) orelse return error.InvalidDebugInfo;
+            us.buf[us.len] = .initEhFrameHdr(header, section_vaddr, @ptrFromInt(mod.load_offset +% eh_frame_vaddr));
             us.len += 1;
         } else {
             // There is no `.eh_frame_hdr` section. There may still be an `.eh_frame` or `.debug_frame`
@@ -482,7 +483,7 @@ const DlIterContext = struct {
             switch (phdr.type) {
                 .NOTE => {
                     // Look for .note.gnu.build-id
-                    const segment_ptr: [*]const u8 = @ptrFromInt(info.addr + phdr.vaddr);
+                    const segment_ptr: [*]const u8 = @ptrFromInt(info.addr +% phdr.vaddr);
                     var r: std.Io.Reader = .fixed(segment_ptr[0..phdr.memsz]);
                     const name_size = r.takeInt(u32, native_endian) catch continue;
                     const desc_size = r.takeInt(u32, native_endian) catch continue;
@@ -494,7 +495,7 @@ const DlIterContext = struct {
                     build_id = desc;
                 },
                 std.elf.PT.GNU_EH_FRAME => {
-                    const segment_ptr: [*]const u8 = @ptrFromInt(info.addr + phdr.vaddr);
+                    const segment_ptr: [*]const u8 = @ptrFromInt(info.addr +% phdr.vaddr);
                     gnu_eh_frame = segment_ptr[0..phdr.memsz];
                 },
                 else => {},
