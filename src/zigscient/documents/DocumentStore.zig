@@ -275,7 +275,7 @@ pub fn snapshotBuildFileUris(self: *DocumentStore, allocator: std.mem.Allocator)
 /// invalidates any pointers into `DocumentStore.build_files`
 /// **Thread safe** takes an exclusive lock
 /// This function does not protect against data races from modifying the BldDoc
-fn getOrLoadBuildFile(self: *DocumentStore, uri: Uri) error{ Canceled, OutOfMemory }!*BldDoc {
+pub fn getOrLoadBuildFile(self: *DocumentStore, uri: Uri) error{ Canceled, OutOfMemory }!*BldDoc {
     comptime std.debug.assert(supports_build_system);
 
     if (self.getBuildFile(uri)) |build_file| return build_file;
@@ -1039,17 +1039,6 @@ pub fn buildDotZigExists(io: std.Io, dir_path: []const u8) std.Io.Cancelable!boo
     return true;
 }
 
-/// `wait_group` task: lazily loads the handle for `uri` (which cascades into
-/// its closest build file). The result is discarded — the point is populating
-/// the store — so OOM is fatal, matching `invalidateBuildFileWorker`;
-/// `error.Canceled` propagates for group cancellation.
-fn triggerGetOrLoadHandle(self: *DocumentStore, uri: Uri) std.Io.Cancelable!void {
-    _ = self.getOrLoadHandle(uri) catch |err| switch (err) {
-        error.Canceled => return error.Canceled,
-        error.OutOfMemory => @panic("OOM"),
-    };
-}
-
 /// `wait_group` task: lazily loads the build file for `uri`, running the maker
 /// via `getOrLoadBuildFile`. Result discarded; OOM fatal, `error.Canceled`
 /// propagates.
@@ -1199,7 +1188,7 @@ pub fn uriAssociatedWithBuild(
     if (!success) return null;
 
     for (package_uris.items) |package_uri| {
-        if (try self.uriInImports(&checked_uris, build_file.flat_uri, package_uri, uri))
+        if (try self.uriInImports(&checked_uris, package_uri, uri))
             return true;
     }
 
@@ -1208,15 +1197,14 @@ pub fn uriAssociatedWithBuild(
 
 /// Recursively searches `source_uri`'s imports for `uri`, memoizing visited
 /// uris in `checked_uris` so import cycles terminate; std uris prune the walk.
-/// A visited source that resolves to an associated build file answers with
-/// whether that build file is `build_file_uri`; otherwise its imports are
-/// walked.
+/// Membership is decided purely by import-reachability: a visited source's own
+/// associated build file is not consulted, so a synced dep does not truncate the
+/// walk (which would abandon reachability beyond it).
 /// invalidates any pointers into `DocumentStore.build_files`
 /// **Thread safe** takes an exclusive lock
 fn uriInImports(
     self: *DocumentStore,
     checked_uris: *std.StringHashMapUnmanaged(void),
-    build_file_uri: Uri,
     source_uri: Uri,
     uri: Uri,
 ) error{ Canceled, OutOfMemory }!bool {
@@ -1233,12 +1221,8 @@ fn uriInImports(
     };
     gop.key_ptr.* = handle.uri;
 
-    if (try handle.getAssociatedBuildFileUri(self)) |associated_build_file_uri| {
-        return std.mem.eql(u8, associated_build_file_uri, build_file_uri);
-    }
-
     for (try handle.getImportUris()) |import_uri| {
-        if (try self.uriInImports(checked_uris, build_file_uri, import_uri, uri))
+        if (try self.uriInImports(checked_uris, import_uri, uri))
             return true;
     }
 
@@ -1250,9 +1234,10 @@ fn uriInImports(
 /// blocked), then inserts or replaces it in `handles` under the exclusive
 /// lock; for lsp-synced replaces the old handle's associated build file and
 /// computed data move to the new one. Also records the file's mtime (falling
-/// back to now) and queues lazy loads on the `wait_group`: the closest build
-/// file for regular documents, the build file itself for `build.zig`
-/// documents.
+/// back to now) and, for lsp-synced documents only, queues a build-config load
+/// on the `wait_group`: the closest build file for regular documents, the build
+/// file itself for `build.zig` documents. A non-synced (lazily loaded) document
+/// records `closest_build_file_uri` but never triggers a config load.
 /// **Thread safe** takes an exclusive lock
 fn createAndStoreDocument(
     self: *DocumentStore,
@@ -1295,6 +1280,14 @@ fn createAndStoreDocument(
     const gop = try self.handles.getOrPut(self.allocator, uri);
     errdefer if (!gop.found_existing) std.debug.assert(self.handles.swapRemove(uri));
 
+    // Record the nearest build.zig for every handle (cheap stat walk, consumed
+    // passively by import resolution / diagnostics / completions via getBuildFile,
+    // which never triggers a load). The config-load triggers below are gated on
+    // lsp_synced, so a non-synced handle never drags a build config in.
+    if (!isBuildFile(uri) and !isBuiltinFile(uri) and !isInStd(uri)) {
+        new_handle.closest_build_file_uri = findBuildZig(self.io, self.allocator, uri) catch null;
+    }
+
     if (gop.found_existing) {
         if (lsp_synced) {
             new_handle.impl.associated_build_file = gop.value_ptr.*.impl.associated_build_file;
@@ -1315,19 +1308,26 @@ fn createAndStoreDocument(
         gop.value_ptr.* = try self.allocator.create(Handle);
         errdefer self.allocator.destroy(gop.value_ptr.*);
 
-        if (!isBuildFile(uri) and !isBuiltinFile(uri) and !isInStd(uri)) {
-            new_handle.closest_build_file_uri = findBuildZig(self.io, self.allocator, uri) catch null;
-            if (new_handle.closest_build_file_uri) |bzfuri| self.wait_group.concurrent(self.io, triggerGetOrLoadHandle, .{ self, bzfuri }) catch {}; // This would trigger getOrLoadBuildFile too
-        }
-
         new_handle.uri = gop.key_ptr.*;
         gop.value_ptr.*.* = new_handle;
     }
 
-    if (supports_build_system and isBuildFile(uri) and !isInStd(uri)) {
-        self.wait_group.concurrent(self.io, triggerGetOrLoadBuildFile, .{ self, gop.key_ptr.* }) catch {
-            _ = try self.getOrLoadBuildFile(gop.key_ptr.*);
-        };
+    // Config loads are attributable to client-open (LspSync'd) documents only.
+    // Fire on both the new-handle and the didOpen-over-existing path, so a doc
+    // lazily loaded first and opened later still loads its build file. The
+    // nearest-build trigger loads the build *file* directly: loading the build.zig
+    // handle alone no longer cascades into a config load now that these triggers
+    // are gated on lsp_synced (the build.zig handle is loaded on demand by the
+    // config worker instead).
+    if (lsp_synced and supports_build_system) {
+        if (new_handle.closest_build_file_uri) |bzfuri| {
+            self.wait_group.concurrent(self.io, triggerGetOrLoadBuildFile, .{ self, bzfuri }) catch {};
+        }
+        if (isBuildFile(uri) and !isInStd(uri)) {
+            self.wait_group.concurrent(self.io, triggerGetOrLoadBuildFile, .{ self, gop.key_ptr.* }) catch {
+                _ = try self.getOrLoadBuildFile(gop.key_ptr.*);
+            };
+        }
     }
 
     return gop.value_ptr.*;

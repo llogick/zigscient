@@ -370,6 +370,13 @@ pub fn getAssociatedBuildFileUri(self: *ZigDoc, document_store: *DocumentStore) 
 fn getAssociatedBuildFileResolution(self: *ZigDoc, document_store: *DocumentStore) error{ Canceled, OutOfMemory }!AssociatedBuildFileResolution {
     comptime std.debug.assert(std.process.can_spawn);
 
+    // Only client-open (LspSync'd) documents resolve an associated build file.
+    // Resolving reaches collectPotentialBuildFiles → getOrLoadBuildFile, which
+    // would load a build config for a document the client never opened. Return
+    // `.unresolved` without caching, so nothing sticks on a handle that may later
+    // become synced and the resolution is retried then.
+    if (!self.isLspSynced()) return .unresolved;
+
     try self.impl.lock.lock(document_store.io);
     defer self.impl.lock.unlock(document_store.io);
 

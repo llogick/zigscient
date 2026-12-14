@@ -22,7 +22,14 @@ pub fn init(
             const bf_path = try std.fs.path.join(arena, &.{ dir_path, "build.zig" });
             const bf_uri = try uri_util.fromPath(server.allocator, bf_path);
             w.build_file_uri = bf_uri;
-            _ = try server.document_store.getOrLoadHandle(bf_uri);
+            // Load the workspace build file's configuration directly. With the
+            // config-load triggers gated on lsp_synced, loading the build.zig
+            // handle alone no longer cascades into a config load.
+            if (DocumentStore.supports_build_system) {
+                _ = try server.document_store.getOrLoadBuildFile(bf_uri);
+            } else {
+                _ = try server.document_store.getOrLoadHandle(bf_uri);
+            }
         }
     }
 
