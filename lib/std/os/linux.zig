@@ -7849,6 +7849,26 @@ pub const IORING_SETUP_REGISTERED_FD_ONLY = 1 << 15;
 /// Removes indirection through the SQ index array.
 pub const IORING_SETUP_NO_SQARRAY = 1 << 16;
 
+/// Use hybrid poll in iopoll process.
+pub const IORING_SETUP_HYBRID_IOPOLL = 1 << 17;
+
+/// Allow both 16b and 32b CQEs. If a 32b CQE is posted, it will have
+/// IORING_CQE_F_32 set in cqe->flags.
+pub const IORING_SETUP_CQE_MIXED = 1 << 18;
+
+/// Allow both 64b and 128b SQEs. If a 128b SQE is posted, it will use a 128b opcode.
+pub const IORING_SETUP_SQE_MIXED = 1 << 19;
+
+/// When set, io_uring ignores SQ head and tail and fetches SQEs to submit
+/// starting from index 0 instead from the index stored in the head pointer.
+/// IOW, the user should place all SQE at the beginning of the SQ memory
+/// before issuing a submission syscall.
+///
+/// It requires IORING_SETUP_NO_SQARRAY and is incompatible with
+/// IORING_SETUP_SQPOLL. The user must also never change the SQ head and tail
+/// values and keep it set to 0. Any other value is undefined behaviour.
+pub const IORING_SETUP_SQ_REWIND = 1 << 20;
+
 /// IO submission data structure (Submission Queue Entry)
 pub const io_uring_sqe = @import("linux/io_uring_sqe.zig").io_uring_sqe;
 
@@ -7976,6 +7996,8 @@ pub const IORING_TIMEOUT_BOOTTIME = 1 << 2; // Available since Linux 5.15
 pub const IORING_TIMEOUT_REALTIME = 1 << 3; // Available since Linux 5.15
 pub const IORING_LINK_TIMEOUT_UPDATE = 1 << 4; // Available since Linux 5.15
 pub const IORING_TIMEOUT_ETIME_SUCCESS = 1 << 5; // Available since Linux 5.16
+pub const IORING_TIMEOUT_MULTISHOT = 1 << 6; // Available since Linux 6.4
+pub const IORING_TIMEOUT_IMMEDIATE_ARG = 1 << 7; // Available since Linux 7.1
 pub const IORING_TIMEOUT_CLOCK_MASK = IORING_TIMEOUT_BOOTTIME | IORING_TIMEOUT_REALTIME;
 pub const IORING_TIMEOUT_UPDATE_MASK = IORING_TIMEOUT_UPDATE | IORING_LINK_TIMEOUT_UPDATE;
 
@@ -8003,6 +8025,10 @@ pub const IORING_ASYNC_CANCEL_FD = 1 << 1;
 pub const IORING_ASYNC_CANCEL_ANY = 1 << 2;
 /// 'fd' passed in is a fixed descriptor. Available since Linux 6.0
 pub const IORING_ASYNC_CANCEL_FD_FIXED = 1 << 3;
+/// Match on user_data, default for no other key.
+pub const IORING_ASYNC_CANCEL_USERDATA = 1 << 4;
+/// Match request based on opcode.
+pub const IORING_ASYNC_CANCEL_OP = 1 << 5;
 
 // send/sendmsg and recv/recvmsg flags (sqe->ioprio)
 
@@ -8020,11 +8046,16 @@ pub const IORING_SEND_ZC_REPORT_USAGE = 1 << 3;
 /// The buffers be contigious from the starting buffer ID.
 /// Used with IOSQE_BUFFER_SELECT.
 pub const IORING_RECVSEND_BUNDLE = 1 << 4;
+/// If set, SEND[_ZC] will take a pointer to a io_vec to allow vectorized send operations.
+pub const IORING_SEND_VECTORIZED = 1 << 5;
+
 /// CQE.RES FOR IORING_CQE_F_NOTIF if IORING_SEND_ZC_REPORT_USAGE was requested
 pub const IORING_NOTIF_USAGE_ZC_COPIED = 1 << 31;
 
 /// accept flags stored in sqe->iopri
 pub const IORING_ACCEPT_MULTISHOT = 1 << 0;
+pub const IORING_ACCEPT_DONTWAIT = 1 << 1;
+pub const IORING_ACCEPT_POLL_FIRST = 1 << 2;
 
 /// IORING_OP_MSG_RING command types, stored in sqe->addr
 pub const IORING_MSG_RING_COMMAND = enum(u8) {
@@ -8042,6 +8073,18 @@ pub const IORING_MSG_RING_CQE_SKIP = 1 << 0;
 
 /// Pass through the flags from sqe->file_index (splice_fd_in in the zig struct) to cqe->flags */
 pub const IORING_MSG_RING_FLAGS_PASS = 1 << 1;
+
+// IORING_OP_FIXED_FD_INSTALL flags (rw_flags in the Zig struct)
+
+/// Don't mark the fd as O_CLOEXEC.
+pub const IORING_FIXED_FD_NO_CLOEXEC = 1 << 0;
+
+// IORING_OP_NOP flags (rw_flags in the Zig struct)
+
+/// Inject result from sqe->len into cqe->res on completion.
+pub const IORING_NOP_INJECT_RESULT = 1 << 0;
+
+pub const IORING_NOP_CQE32 = 1 << 5;
 
 // IO completion data structure (Completion Queue Entry)
 pub const io_uring_cqe = extern struct {
@@ -8094,6 +8137,9 @@ pub const IORING_CQE_BUFFER_SHIFT = 16;
 pub const IORING_OFF_SQ_RING = 0;
 pub const IORING_OFF_CQ_RING = 0x8000000;
 pub const IORING_OFF_SQES = 0x10000000;
+pub const IORING_OFF_PBUF_RING = 0x80000000;
+pub const IORING_OFF_PBUF_SHIFT = 16;
+pub const IORING_OFF_MMAP_MASK = 0xf8000000;
 
 /// Filled with the offset for mmap(2)
 pub const io_sqring_offsets = extern struct {
