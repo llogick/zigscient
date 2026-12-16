@@ -283,6 +283,7 @@ pub fn runMaker(build_file: *BldDoc, ds: *DocumentStore) !void {
 
         if (cs.args) |prev_args| {
             for (prev_args) |prev_arg| ds.allocator.free(prev_arg);
+            ds.allocator.free(prev_args);
         }
         var new_args: std.ArrayList([]const u8) = .empty;
         errdefer {
