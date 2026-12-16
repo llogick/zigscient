@@ -702,8 +702,9 @@ const Unit = struct {
                 .eq => {
                     // no length will ever work, so undercount and futz with the leb encoding to make up the missing byte
                     op_len_bytes += 1;
-                    std.leb.writeUnsignedExtended(
+                    std.leb.writeExtended(
                         fw.writableSlice(op_len_bytes) catch unreachable,
+                        .unsigned,
                         len - extended_op_bytes - op_len_bytes,
                     );
                     break;
@@ -898,8 +899,9 @@ const Entry = struct {
                     .eq => {
                         // no length will ever work, so undercount and futz with the leb encoding to make up the missing byte
                         block_len_bytes += 1;
-                        std.leb.writeUnsignedExtended(
+                        std.leb.writeExtended(
                             fw.writableSlice(block_len_bytes) catch unreachable,
+                            .unsigned,
                             len - abbrev_code_bytes - block_len_bytes,
                         );
                         break;
@@ -920,8 +922,9 @@ const Entry = struct {
                     .eq => {
                         // no length will ever work, so undercount and futz with the leb encoding to make up the missing byte
                         op_len_bytes += 1;
-                        std.leb.writeUnsignedExtended(
+                        std.leb.writeExtended(
                             fw.writableSlice(op_len_bytes) catch unreachable,
+                            .unsigned,
                             len - extended_op_bytes - op_len_bytes,
                         );
                         break;
@@ -1756,9 +1759,10 @@ pub const WipNav = struct {
         if (wip_nav.any_children)
             try wip_nav.debug_info.writer.writeUleb128(@backingInt(AbbrevCode.null))
         else
-            std.leb.writeUnsignedFixed(
+            std.leb.writeFixed(
                 block_bytes,
                 wip_nav.debug_info.written()[block.abbrev_code..][0..block_bytes],
+                .unsigned,
                 @intCast(try wip_nav.dwarf.refAbbrevCode(.empty_block)),
             );
         std.mem.writeInt(
@@ -1823,9 +1827,10 @@ pub const WipNav = struct {
         if (wip_nav.any_children)
             try wip_nav.debug_info.writer.writeUleb128(@backingInt(AbbrevCode.null))
         else
-            std.leb.writeUnsignedFixed(
+            std.leb.writeFixed(
                 inlined_func_bytes,
                 wip_nav.debug_info.written()[block.abbrev_code..][0..inlined_func_bytes],
+                .unsigned,
                 @intCast(try wip_nav.dwarf.refAbbrevCode(.empty_inlined_func)),
             );
         std.mem.writeInt(
@@ -2961,9 +2966,10 @@ fn finishWipNavFuncWriterError(
             const abbrev_code: AbbrevCode = @fromBackingInt(@intCast(
                 abbrev_code_fr.takeLeb128(@typeInfo(AbbrevCode).@"enum".tag_type) catch unreachable,
             ));
-            std.leb.writeUnsignedFixed(
+            std.leb.writeFixed(
                 AbbrevCode.decl_bytes,
                 abbrev_code_buf,
+                .unsigned,
                 @intCast(try dwarf.refAbbrevCode(switch (abbrev_code) {
                     else => unreachable,
                     .decl_func => .decl_nullary_func,

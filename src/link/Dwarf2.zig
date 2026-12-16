@@ -197,6 +197,8 @@ pub const Func = struct {
     debug_line_ni: link.MappedFile.Node.Index.Optional,
     debug_line_first_reloc: Reloc.Index,
     debug_line_size: usize,
+    debug_rnglists_offset: usize,
+    debug_rnglists_size: u5,
 
     pub const State = enum { unresolved, resolved };
 
@@ -268,7 +270,7 @@ pub const Abbrev = struct {
     set: std.enums.EnumSet(AbbrevCode),
 
     pub fn size(a: *const Abbrev) usize {
-        return a.end + comptime uleb128Size(@backingInt(AbbrevCode.null));
+        return a.end + comptime std.leb.neededBytes(.unsigned, @backingInt(AbbrevCode.null));
     }
 };
 
@@ -1045,9 +1047,10 @@ pub const WipFunc = struct {
                 @intCast(func_length),
                 dwarf.endian,
             );
-            if (debug.is_empty) std.leb.writeUnsignedFixed(
+            if (debug.is_empty) std.leb.writeFixed(
                 AbbrevCode.decl_size,
                 di_w.buffered()[0..AbbrevCode.decl_size],
+                .unsigned,
                 @intCast(try dwarf.refAbbrevCode(di_nw.mf, debug.empty_abbrev_code)),
             ) else try di_w.writeUleb128(@backingInt(AbbrevCode.null));
             debug.wip_func.func.ptr(dwarf).debug_info_size = di_w.end;
@@ -1280,10 +1283,11 @@ pub const WipFunc = struct {
 
             const di_nw = &debug.info_writer;
             const di_w = &di_nw.interface;
-            const block_size = comptime uleb128Size(@backingInt(AbbrevCode.block));
-            if (debug.is_empty) std.leb.writeUnsignedFixed(
+            const block_size = comptime std.leb.neededBytes(.unsigned, @backingInt(AbbrevCode.block));
+            if (debug.is_empty) std.leb.writeFixed(
                 block_size,
                 di_w.buffered()[block.abbrev_code_offset..][0..block_size],
+                .unsigned,
                 @intCast(try dwarf.refAbbrevCode(di_nw.mf, .empty_block)),
             ) else try di_w.writeUleb128(@backingInt(AbbrevCode.null));
             std.mem.writeInt(
@@ -1362,10 +1366,12 @@ pub const WipFunc = struct {
 
             const di_nw = &debug.info_writer;
             const di_w = &di_nw.interface;
-            const inlined_func_size = comptime uleb128Size(@backingInt(AbbrevCode.inlined_func));
-            if (debug.is_empty) std.leb.writeUnsignedFixed(
+            const inlined_func_size =
+                comptime std.leb.neededBytes(.unsigned, @backingInt(AbbrevCode.inlined_func));
+            if (debug.is_empty) std.leb.writeFixed(
                 inlined_func_size,
                 di_w.buffered()[block.abbrev_code_offset..][0..inlined_func_size],
+                .unsigned,
                 @intCast(try dwarf.refAbbrevCode(di_nw.mf, .empty_inlined_func)),
             ) else try di_w.writeUleb128(@backingInt(AbbrevCode.null));
             std.mem.writeInt(
@@ -1787,6 +1793,8 @@ pub fn getFunc(dwarf: *Dwarf, nav: InternPool.Nav.Index) link.Error!Func.Index {
         .debug_line_ni = .none,
         .debug_line_first_reloc = .none,
         .debug_line_size = 0,
+        .debug_rnglists_offset = 0,
+        .debug_rnglists_size = 0,
     };
     const fi: Func.Index = @fromBackingInt(@intCast(func_gop.index));
     if (func_gop.value_ptr.debug_info_ni != .none) return fi;
@@ -2195,13 +2203,13 @@ pub fn genDebugInfoPadding(
     const padding = mf.memory_map.memory[@intCast(file_offset)..][0..@intCast(size)];
     switch (padding.len) {
         0 => @memcpy(padding, &[0]u8{}),
-        1 => std.leb.writeUnsignedExtended(padding, dwarf.refAbbrevCodeIfExists(.pad_1).?),
+        1 => std.leb.writeExtended(padding, .unsigned, dwarf.refAbbrevCodeIfExists(.pad_1).?),
         else => {
-            std.leb.writeUnsignedExtended(padding[0..1], dwarf.refAbbrevCodeIfExists(.pad_n).?);
+            std.leb.writeExtended(padding[0..1], .unsigned, dwarf.refAbbrevCodeIfExists(.pad_n).?);
             const length = padding[1..];
             var length_size: u6 = 1;
             while (length.len - length_size >= @as(u64, 1) << (7 * length_size)) length_size += 1;
-            std.leb.writeUnsignedExtended(length[0..length_size], length.len - length_size);
+            std.leb.writeExtended(length[0..length_size], .unsigned, length.len - length_size);
             const rest = length[length_size..];
             mf.zeroRange(rest.ptr - padding.ptr + file_offset, rest.len) catch |err| switch (err) {
                 else => |e| return e,
@@ -2329,7 +2337,7 @@ pub fn genDebugLinePadding(
             const length = padding[1..];
             var length_size: u6 = 1;
             while (length.len - length_size >= @as(u64, 1) << (7 * length_size)) length_size += 1;
-            std.leb.writeUnsignedExtended(length[0..length_size], length.len - length_size);
+            std.leb.writeExtended(length[0..length_size], .unsigned, length.len - length_size);
             length[length_size] = DW.LNE.padding;
             const rest = length[length_size + 1 ..];
             mf.zeroRange(rest.ptr - padding.ptr + file_offset, rest.len) catch |err| switch (err) {
@@ -2411,17 +2419,67 @@ pub fn genDebugRnglistsCompileUnitRange(
 pub fn genDebugRnglistsModuleRange(
     dwarf: *Dwarf,
     module: *Module,
+    func: *Func,
     dr_nw: *link.MappedFile.Node.Writer,
     func_si: link.File.SymbolId,
     func_length: u64,
 ) link.EmitError!void {
-    const dr_w = &dr_nw.interface;
-    dr_w.end = module.debug_rnglists_end;
+    size: switch (func.debug_rnglists_size) {
+        0 => {
+            const dr_w = &dr_nw.interface;
+            dr_w.end = module.debug_rnglists_end;
+            func.debug_rnglists_offset = dr_w.end;
+            try dwarf.genDebugRnglistsModuleRangeInner(dr_w, func_si, func_length, .minimal);
+            module.debug_rnglists_end = dr_w.end;
+            func.debug_rnglists_size = @intCast(dr_w.end - func.debug_rnglists_offset);
+            try dr_w.writeByte(DW.RLE.end_of_list);
+        },
+        else => |debug_rnglists_size| {
+            var dr_w: std.Io.Writer =
+                .fixed(dr_nw.interface.buffer[func.debug_rnglists_offset..][0..debug_rnglists_size]);
+            dwarf.genDebugRnglistsModuleRangeInner(
+                &dr_w,
+                func_si,
+                func_length,
+                .greedy,
+            ) catch |err| switch (err) {
+                else => |e| return e,
+                error.WriteFailed => {
+                    dr_w.end = 0;
+                    dwarf.genDebugRnglistsModuleRangeInner(
+                        &dr_w,
+                        func_si,
+                        0,
+                        .greedy,
+                    ) catch |retry_err| switch (retry_err) {
+                        else => |e| return e,
+                        error.WriteFailed => unreachable, // 0 length always fits
+                    };
+                    continue :size 0;
+                },
+            };
+        },
+    }
+}
+fn genDebugRnglistsModuleRangeInner(
+    dwarf: *Dwarf,
+    dr_w: *std.Io.Writer,
+    func_si: link.File.SymbolId,
+    func_length: u64,
+    writer_usage: enum { minimal, greedy },
+) (std.mem.Allocator.Error || std.Io.Writer.Error)!void {
     try dr_w.writeByte(DW.RLE.startx_length);
     try dwarf.addrxSym(dr_w, func_si);
-    try dr_w.writeUleb128(func_length);
-    module.debug_rnglists_end = dr_w.end;
-    try dr_w.writeByte(DW.RLE.end_of_list);
+    switch (writer_usage) {
+        .minimal => try dr_w.writeUleb128(func_length),
+        .greedy => {
+            const func_length_slice =
+                try dr_w.writableSliceGreedy(std.leb.neededBytes(.unsigned, func_length));
+            std.leb.writeExtended(func_length_slice, .unsigned, func_length);
+            dr_w.advance(func_length_slice.len);
+            assert(dr_w.unusedCapacityLen() == 0);
+        },
+    }
 }
 
 pub fn genDebugRnglistsPadding(
@@ -4887,19 +4945,39 @@ fn addrSym(
         .absAddr(elf),
     ) else unreachable;
 }
-fn addrxSym(dwarf: *Dwarf, w: *std.Io.Writer, si: link.File.SymbolId) link.EmitError!void {
+fn addrxSym(
+    dwarf: *Dwarf,
+    w: *std.Io.Writer,
+    si: link.File.SymbolId,
+) (std.mem.Allocator.Error || std.Io.Writer.Error)!void {
     try w.writeUleb128(try dwarf.debug_addr.get(dwarf.lf.comp.gpa, si));
 }
-fn addrx1Sym(dwarf: *Dwarf, w: *std.Io.Writer, si: link.File.SymbolId) link.EmitError!void {
+fn addrx1Sym(
+    dwarf: *Dwarf,
+    w: *std.Io.Writer,
+    si: link.File.SymbolId,
+) (std.mem.Allocator.Error || std.Io.Writer.Error)!void {
     try w.writeByte(@intCast(try dwarf.debug_addr.get(dwarf.lf.comp.gpa, si)));
 }
-fn addrx2Sym(dwarf: *Dwarf, w: *std.Io.Writer, si: link.File.SymbolId) link.EmitError!void {
+fn addrx2Sym(
+    dwarf: *Dwarf,
+    w: *std.Io.Writer,
+    si: link.File.SymbolId,
+) (std.mem.Allocator.Error || std.Io.Writer.Error)!void {
     try w.writeInt(u16, @intCast(try dwarf.debug_addr.get(dwarf.lf.comp.gpa, si)), dwarf.endian);
 }
-fn addrx3Sym(dwarf: *Dwarf, w: *std.Io.Writer, si: link.File.SymbolId) link.EmitError!void {
+fn addrx3Sym(
+    dwarf: *Dwarf,
+    w: *std.Io.Writer,
+    si: link.File.SymbolId,
+) (std.mem.Allocator.Error || std.Io.Writer.Error)!void {
     try w.writeInt(u24, @intCast(try dwarf.debug_addr.get(dwarf.lf.comp.gpa, si)), dwarf.endian);
 }
-fn addrx4Sym(dwarf: *Dwarf, w: *std.Io.Writer, si: link.File.SymbolId) link.EmitError!void {
+fn addrx4Sym(
+    dwarf: *Dwarf,
+    w: *std.Io.Writer,
+    si: link.File.SymbolId,
+) (std.mem.Allocator.Error || std.Io.Writer.Error)!void {
     try w.writeInt(u32, @intCast(try dwarf.debug_addr.get(dwarf.lf.comp.gpa, si)), dwarf.endian);
 }
 
@@ -5422,11 +5500,11 @@ pub const AbbrevCode = enum {
     module,
     compile_unit,
 
-    const decl_size = uleb128Size(@backingInt(AbbrevCode.decl_func_generic));
+    const decl_size = std.leb.neededBytes(.unsigned, @backingInt(AbbrevCode.decl_func_generic));
     comptime {
-        assert(uleb128Size(@backingInt(AbbrevCode.pad_1)) == 1);
-        assert(uleb128Size(@backingInt(AbbrevCode.pad_n)) == 1);
-        assert(uleb128Size(@backingInt(AbbrevCode.decl_lost)) == decl_size);
+        assert(std.leb.neededBytes(.unsigned, @backingInt(AbbrevCode.pad_1)) == 1);
+        assert(std.leb.neededBytes(.unsigned, @backingInt(AbbrevCode.pad_n)) == 1);
+        assert(std.leb.neededBytes(.unsigned, @backingInt(AbbrevCode.decl_lost)) == decl_size);
     }
 
     const Attr = struct {
@@ -6808,13 +6886,6 @@ pub const AbbrevCode = enum {
         },
     });
 };
-
-pub fn uleb128Size(value: anytype) usize {
-    var buf: [std.atomic.cache_line]u8 = undefined;
-    var dw: std.Io.Writer.Discarding = .init(&buf);
-    dw.writer.writeUleb128(value) catch unreachable;
-    return dw.fullCount();
-}
 
 const assert = std.debug.assert;
 const codegen = @import("../codegen.zig");

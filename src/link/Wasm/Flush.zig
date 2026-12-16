@@ -2574,11 +2574,11 @@ fn reloc_u64_table_index(code: []u8, i: IndirectFunctionTableIndex) void {
 }
 
 fn reloc_sleb_table_index(code: []u8, i: IndirectFunctionTableIndex) void {
-    leb.writeSignedFixed(5, code[0..5], i.toAbi());
+    leb.writeFixed(5, code[0..5], .signed, i.toAbi());
 }
 
 fn reloc_sleb64_table_index(code: []u8, i: IndirectFunctionTableIndex) void {
-    leb.writeSignedFixed(11, code[0..11], i.toAbi());
+    leb.writeFixed(11, code[0..11], .signed, i.toAbi());
 }
 
 fn reloc_u32_function(code: []u8, function: Wasm.OutputFunctionIndex) void {
@@ -2586,7 +2586,7 @@ fn reloc_u32_function(code: []u8, function: Wasm.OutputFunctionIndex) void {
 }
 
 fn reloc_leb_function(code: []u8, function: Wasm.OutputFunctionIndex) void {
-    leb.writeUnsignedFixed(5, code[0..5], @backingInt(function));
+    leb.writeFixed(5, code[0..5], .unsigned, @backingInt(function));
 }
 
 fn reloc_u32_global(code: []u8, global: Wasm.GlobalIndex) void {
@@ -2594,7 +2594,7 @@ fn reloc_u32_global(code: []u8, global: Wasm.GlobalIndex) void {
 }
 
 fn reloc_leb_global(code: []u8, global: Wasm.GlobalIndex) void {
-    leb.writeUnsignedFixed(5, code[0..5], @backingInt(global));
+    leb.writeFixed(5, code[0..5], .unsigned, @backingInt(global));
 }
 
 const RelocAddr = struct {
@@ -2641,27 +2641,27 @@ fn reloc_u64_addr(code: []u8, ra: RelocAddr) void {
 }
 
 fn reloc_leb_addr(code: []u8, ra: RelocAddr) void {
-    leb.writeUnsignedFixed(5, code[0..5], ra.addr);
+    leb.writeFixed(5, code[0..5], .unsigned, ra.addr);
 }
 
 fn reloc_leb64_addr(code: []u8, ra: RelocAddr) void {
-    leb.writeUnsignedFixed(11, code[0..11], ra.addr);
+    leb.writeFixed(11, code[0..11], .unsigned, ra.addr);
 }
 
 fn reloc_sleb_addr(code: []u8, ra: RelocAddr) void {
-    leb.writeSignedFixed(5, code[0..5], ra.addr);
+    leb.writeFixed(5, code[0..5], .signed, ra.addr);
 }
 
 fn reloc_sleb64_addr(code: []u8, ra: RelocAddr) void {
-    leb.writeSignedFixed(11, code[0..11], ra.addr);
+    leb.writeFixed(11, code[0..11], .signed, ra.addr);
 }
 
 fn reloc_leb_table(code: []u8, table: Wasm.TableIndex) void {
-    leb.writeUnsignedFixed(5, code[0..5], @backingInt(table));
+    leb.writeFixed(5, code[0..5], .unsigned, @backingInt(table));
 }
 
 fn reloc_leb_type(code: []u8, index: FuncTypeIndex) void {
-    leb.writeUnsignedFixed(5, code[0..5], @backingInt(index));
+    leb.writeFixed(5, code[0..5], .unsigned, @backingInt(index));
 }
 
 fn emitCallCtorsFunction(wasm: *const Wasm, binary_bytes: *ArrayList(u8)) Allocator.Error!void {

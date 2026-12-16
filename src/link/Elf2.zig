@@ -10700,7 +10700,9 @@ fn prelinkInner(elf: *Elf) Error!void {
                         }
                     }
                     _ = elf.addNodeAssumeCapacity(try debug_info_ni.addOnlyFooterChild(gpa, &elf.mf, .{
-                        .size = comptime Dwarf.uleb128Size(@backingInt(Dwarf.AbbrevCode.null)),
+                        .size = comptime std.leb.neededBytes(.unsigned, @backingInt(
+                            Dwarf.AbbrevCode.null,
+                        )),
                     }), .debug_info_footer);
                 }
             },
@@ -10911,7 +10913,9 @@ fn updateModules(elf: *Elf, zcu: *const Zcu) Error!void {
                         }
                     }
                     _ = elf.addNodeAssumeCapacity(try debug_info_ni.addOnlyFooterChild(gpa, &elf.mf, .{
-                        .size = comptime Dwarf.uleb128Size(@backingInt(Dwarf.AbbrevCode.null)),
+                        .size = comptime std.leb.neededBytes(.unsigned, @backingInt(
+                            Dwarf.AbbrevCode.null,
+                        )),
                     }), .debug_info_footer);
                 }
             },
@@ -12393,11 +12397,12 @@ fn updateFuncInner(
             .dwarf => unreachable,
             .eh_frame => |wip_func| wip_func.finishFde(func_length),
             .dwarf2 => |debug| {
+                const dwarf_func = dwarf_fi.ptr(&elf.dwarf);
                 try debug.finishDebugInfo(func_length);
-                dwarf_fi.ptr(&elf.dwarf).debug_line_size = debug.line_writer.interface.end;
-                const module = debug.wip_func.module.ptr(debug.wip_func.dwarf);
+                dwarf_func.debug_line_size = debug.line_writer.interface.end;
+                const dwarf_module = debug.wip_func.module.ptr(debug.wip_func.dwarf);
                 {
-                    const debug_rnglists_ni = module.debug_rnglists_ni.unwrap().?;
+                    const debug_rnglists_ni = dwarf_module.debug_rnglists_ni.unwrap().?;
                     try debug_rnglists_ni.nextMoved(gpa, &elf.mf);
                     var dr_nw: MappedFile.Node.Writer = undefined;
                     debug_rnglists_ni.writer(gpa, &elf.mf, &dr_nw);
@@ -12405,7 +12410,8 @@ fn updateFuncInner(
                     const first_ri = elf.relocs.items.len;
                     defer assert(first_ri == elf.relocs.items.len);
                     debug.wip_func.dwarf.genDebugRnglistsModuleRange(
-                        module,
+                        dwarf_module,
+                        dwarf_func,
                         &dr_nw,
                         debug.wip_func.func_si,
                         func_length,
@@ -13847,8 +13853,9 @@ fn flushPadding(elf: *Elf, ni: MappedFile.Node.Index) link.Error!void {
                 switch (next_sibling_ni.position(&elf.mf)) {
                     .header => unreachable,
                     .footer => {
-                        std.leb.writeUnsignedExtended(
+                        std.leb.writeExtended(
                             elf.mf.memory_map.memory[@intCast(parent_file_offset + end_offset)..][0..1],
+                            .unsigned,
                             @backingInt(Dwarf.AbbrevCode.null),
                         );
                         end_offset += 1;

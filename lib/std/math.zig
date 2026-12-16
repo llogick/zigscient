@@ -773,7 +773,7 @@ pub fn IntFittingRange(comptime from: comptime_int, comptime to: comptime_int) t
     return @Int(
         signedness,
         @as(u16, @intFromBool(signedness == .signed)) +
-            switch (if (from < 0) @max(@abs(from) - 1, to) else to) {
+            switch (if (from < 0) @max(-from - 1, to) else to) {
                 0 => 0,
                 else => |pos_max| 1 + log2(pos_max),
             },
@@ -1971,7 +1971,7 @@ pub fn log2(x: anytype) @TypeOf(x) {
             return result;
         },
         .int => |int_info| log2_int(switch (int_info.signedness) {
-            .signed => @Int(.unsigned, int_info.bits -| 1),
+            .signed => @Int(.unsigned, int_info.bits - 1),
             .unsigned => T,
         }, @intCast(x)),
         else => @compileError("log2 not implemented for " ++ @typeName(T)),
