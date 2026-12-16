@@ -492,7 +492,7 @@ pub fn loop(server: *Server) LoopError!void {
                     // Registration may have degraded to `null` on OOM; the
                     // count is "would have been cancellable", not "registered".
                     if (isCancellableRequest(inbound.message)) server.requests_dispatched += 1;
-                    server.wait_group.async(server.io, processMessageReportError, .{ server, inbound.arena, inbound.message, inbound.token, null });
+                    server.wait_group.async(server.io, processMessageInTask, .{ server, inbound.arena, inbound.message, inbound.token });
                 },
                 .serialized, .ordered => |dispatch| {
                     const start = std.Io.Timestamp.now(server.io, .awake);
@@ -510,11 +510,26 @@ pub fn loop(server: *Server) LoopError!void {
                     }
                     const drained_at = std.Io.Timestamp.now(server.io, .awake);
 
-                    try server.processMessageReportError(inbound.arena, inbound.message, inbound.token, .{
-                        .dispatch = dispatch,
-                        .start_ns = start.nanoseconds,
-                        .drained_ns = drained_at.nanoseconds,
-                    });
+                    // The message and everything the handler allocates live in
+                    // this arena. The defer is scoped to this branch, so the
+                    // slow log below still reads a live message.
+                    var arena_allocator = inbound.arena.promote(server.allocator);
+                    defer arena_allocator.deinit();
+
+                    try server.processMessageReportError(arena_allocator.allocator(), inbound.message, inbound.token);
+
+                    const handled_ns = std.Io.Timestamp.now(server.io, .awake).nanoseconds - start.nanoseconds;
+                    const waited_ns = drained_at.nanoseconds - start.nanoseconds;
+                    // Debug-only, so an editor session can be profiled after the fact
+                    // without changing behavior. 1ms threshold keeps it quiet.
+                    if (handled_ns > std.time.ns_per_ms) {
+                        log.debug("{t} {f}: waited {d}us for in-flight work, handled in {d}us", .{
+                            dispatch,
+                            fmtMessage(inbound.message),
+                            @divTrunc(waited_ns, std.time.ns_per_us),
+                            @divTrunc(handled_ns - waited_ns, std.time.ns_per_us),
+                        });
+                    }
                 },
             }
         } else |err| {
@@ -921,51 +936,40 @@ fn processMessage(server: *Server, arena: std.mem.Allocator, message: Message, t
     return null;
 }
 
-/// Timing for the debug-only slow-dispatch log. The log is emitted from inside
-/// `processMessageReportError`, before the parse arena is released, because the
-/// message's id and params live in that arena.
-const SlowDispatch = struct {
-    dispatch: Dispatch,
-    start_ns: i128,
-    drained_ns: i128,
-};
-
+/// Runs one already-validated message. `arena` must stay alive until this
+/// returns: the message and everything the handler allocates live there.
 fn processMessageReportError(
     server: *Server,
-    arena_state: std.heap.ArenaAllocator.State,
+    arena: std.mem.Allocator,
     message: Message,
     token: ?*cancel.Token,
-    slow: ?SlowDispatch,
 ) std.Io.Cancelable!void {
-    var arena_allocator = arena_state.promote(server.allocator);
-    defer arena_allocator.deinit(); // runs last
-    // The token must leave the table before the arena deinits — the
-    // table key is the arena-backed id, and the lane dereferences the token
-    // under the mutex. Declared after the deinit defer, so it runs first. The
-    // loop's per-iteration defer is too early for `.concurrent` messages: it
-    // runs right after `wait_group.async`, while the worker is still running.
+    // The token must leave the table before the arena deinits — the table key
+    // is the arena-backed id, and the lane dereferences the token under the
+    // mutex. Both callers dispose the arena after this returns: the loop's
+    // defer encloses the synchronous call, and `processMessageInTask` declares
+    // its defer before calling. Keep both orderings.
     defer if (token) |t| server.cancel_table.remove(t);
 
-    if (server.processMessage(arena_allocator.allocator(), message, token)) |json_message| {
+    if (server.processMessage(arena, message, token)) |json_message| {
         if (json_message) |jm| server.allocator.free(jm);
     } else |err| {
         if (err == error.Canceled) return error.Canceled;
         try server.reportMessageError(message, err);
     }
+}
 
-    const timing = slow orelse return;
-    const handled_ns = std.Io.Timestamp.now(server.io, .awake).nanoseconds - timing.start_ns;
-    const waited_ns = timing.drained_ns - timing.start_ns;
-    // Debug-only, so an editor session can be profiled after the fact
-    // without changing behavior. 1ms threshold keeps it quiet.
-    if (handled_ns > std.time.ns_per_ms) {
-        log.debug("{t} {f}: waited {d}us for in-flight work, handled in {d}us", .{
-            timing.dispatch,
-            fmtMessage(message),
-            @divTrunc(waited_ns, std.time.ns_per_us),
-            @divTrunc(handled_ns - waited_ns, std.time.ns_per_us),
-        });
-    }
+/// Detached-task entry point. The loop hands over the parse arena by value so
+/// it can keep reading; this task owns the arena for the message's lifetime.
+fn processMessageInTask(
+    server: *Server,
+    arena_state: std.heap.ArenaAllocator.State,
+    message: Message,
+    token: ?*cancel.Token,
+) std.Io.Cancelable!void {
+    var arena_allocator = arena_state.promote(server.allocator);
+    defer arena_allocator.deinit();
+    try server.processMessageReportError(arena_allocator.allocator(), message, token);
 }
 
 /// Report a handler failure. Runs on whichever thread handled the message, so it

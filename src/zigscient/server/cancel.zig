@@ -12,8 +12,9 @@
 //! Lifetime: the entry (the message arena) owns the token; the table only
 //! borrows it. `remove` must run before the arena deinits — the key is the
 //! arena-backed id and the lane dereferences the token under the mutex. The
-//! two removal sites are `processMessageReportError`'s defer (concurrent
-//! requests) and `disposeInbound` (everything else).
+//! removal sites are `processMessageReportError`'s defer (dispatched
+//! concurrent requests), the loop's cancelled-at-receipt skip, and
+//! `disposeInbound` (reject and discarded backlog).
 //!
 //! Rule: only read-only requests may be registered. Every `.concurrent`
 //! request is currently read-only (`rename`/`willSaveWaitUntil` return edits;
