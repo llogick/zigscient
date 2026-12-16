@@ -4,6 +4,7 @@ pub const cli = @import("server/cli.zig");
 pub const Logger = @import("server/Logger.zig");
 
 pub const Asta = @import("analysis/Asta.zig");
+pub const Aira = @import("analysis/Aira.zig");
 pub const BuildOptions = @import("documents/BuildOptions.zig");
 pub const Settings = @import("settings/Default.zig");
 pub const Server = @import("server/Server.zig");

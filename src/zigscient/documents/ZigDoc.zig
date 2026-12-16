@@ -91,6 +91,8 @@ pub const ComputedData = struct {
         ty: Compilation.Type,
         /// The compilation thread that computed the type.
         tid: Compilation.Zcu.PerThread.Id,
+        /// The compilation incarnation that produced this entry.
+        compilation_id: BldDoc.CompilationId,
     };
 
     /// A cached air plus the compilation thread that computed it.
@@ -99,6 +101,8 @@ pub const ComputedData = struct {
         air: Compilation.Zcu.Air,
         /// The compilation thread that computed the air.
         tid: Compilation.Zcu.PerThread.Id,
+        /// The compilation incarnation that produced this entry.
+        compilation_id: BldDoc.CompilationId,
     };
 
     /// Guards `build`, `type_decls` and `air`.
@@ -110,6 +114,34 @@ pub const ComputedData = struct {
     type_decls: std.AutoHashMapUnmanaged(Ast.Node.Index, TypeDecl) = .empty,
     /// Known air of the document's declarations, keyed by their AST node index.
     air: std.AutoHashMapUnmanaged(Ast.Node.Index, AirEntry) = .empty,
+
+    /// Returns the cached type only when it was produced by the current
+    /// compilation incarnation of `build`. A missing compilation or an entry
+    /// from a replaced compilation is a cache miss.
+    pub fn typeDeclForBuild(
+        self: *const ComputedData,
+        build: *const BldDoc.Build,
+        node: Ast.Node.Index,
+    ) ?TypeDecl {
+        if (build.currentCompilation() == null) return null;
+        const entry = self.type_decls.get(node) orelse return null;
+        if (!entry.compilation_id.eql(build.compilation_id)) return null;
+        return entry;
+    }
+
+    /// Returns the cached AIR only when it was produced by the current
+    /// compilation incarnation of `build`. A missing compilation or an entry
+    /// from a replaced compilation is a cache miss.
+    pub fn airForBuild(
+        self: *const ComputedData,
+        build: *const BldDoc.Build,
+        node: Ast.Node.Index,
+    ) ?AirEntry {
+        if (build.currentCompilation() == null) return null;
+        const entry = self.air.get(node) orelse return null;
+        if (!entry.compilation_id.eql(build.compilation_id)) return null;
+        return entry;
+    }
 };
 
 /// @bitCast from/to `Status`

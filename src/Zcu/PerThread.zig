@@ -1510,13 +1510,14 @@ pub fn ensureTypeLayoutUpToDate(
         const ds = zcu.lsp_document_store.?;
         const src_node = Zir.getTypeDeclSrcNode(zir, resolved.inst) orelse break :blk;
         const lsp_doc = ds.getHandle(uri) orelse break :blk;
+        const compilation_id = comp.lsp_compilation_id orelse break :blk;
         lsp_doc.computed_data.lock.lockUncancelable(comp.io);
         defer lsp_doc.computed_data.lock.unlock(comp.io);
         lsp_doc.computed_data.build = comp.lsp_comp_build;
         try lsp_doc.computed_data.type_decls.put(
             ds.allocator,
             src_node,
-            .{ .ty = ty, .tid = pt.tid },
+            .{ .ty = ty, .tid = pt.tid, .compilation_id = compilation_id },
         );
     }
 }
@@ -2365,12 +2366,14 @@ fn analyzeFuncBody(
         const zir_decl = zir.getDeclaration(inst_info.inst);
         const src_node = zir_decl.src_node;
         const lsp_doc = lsp_doc_store.getHandle(uri) orelse break :blk;
+        const compilation_id = zcu.comp.lsp_compilation_id orelse break :blk;
         lsp_doc.computed_data.lock.lockUncancelable(lsp_doc_store.io);
         defer lsp_doc.computed_data.lock.unlock(lsp_doc_store.io);
         const gop = try lsp_doc.computed_data.air.getOrPut(lsp_doc_store.allocator, src_node);
         if (gop.found_existing) gop.value_ptr.air.deinit(lsp_doc_store.allocator);
         gop.value_ptr.air = air;
         gop.value_ptr.tid = pt.tid;
+        gop.value_ptr.compilation_id = compilation_id;
         air_owned = false;
         return .{ .ies_outdated = ies_outdated };
     }

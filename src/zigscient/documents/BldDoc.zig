@@ -70,13 +70,46 @@ pub const CompileStep = struct {
     };
 };
 
+/// Identifies one `Compilation` incarnation for a `Build` slot. A slot survives
+/// a redo; its compilation does not. IDs are allocated from a process-wide
+/// monotonic counter and are never reused, so a cache entry tagged with an old
+/// ID can never be mistaken for a result of the current compilation.
+pub const CompilationId = struct {
+    raw: u64,
+
+    pub const zero: CompilationId = .{ .raw = 0 };
+
+    var next_raw: std.atomic.Value(u64) = .init(1);
+
+    pub fn next() CompilationId {
+        return .{ .raw = next_raw.fetchAdd(1, .monotonic) };
+    }
+
+    pub fn eql(a: CompilationId, b: CompilationId) bool {
+        return a.raw == b.raw;
+    }
+};
+
 pub const Build = struct {
     mutex: std.Io.Mutex = .init,
     arena_instance: std.heap.ArenaAllocator = undefined,
     state: ?*CompilationState = null,
     compilation: ?*Compilation = null,
+    /// Generation of `compilation`. Advanced before every new compilation and
+    /// when the current one is destroyed.
+    compilation_id: CompilationId = .zero,
     args: []const []const u8 = undefined,
     has_completed_once: bool = false,
+
+    /// Returns the attached compilation only when it belongs to the slot's
+    /// current generation. A redo advances `compilation_id` before the old
+    /// compilation is replaced, so a stale attachment is a miss.
+    pub fn currentCompilation(self: *const Build) ?*Compilation {
+        const comp = self.compilation orelse return null;
+        const id = comp.lsp_compilation_id orelse return null;
+        if (!id.eql(self.compilation_id)) return null;
+        return comp;
+    }
 };
 
 const LoaderState = enum {
@@ -296,6 +329,7 @@ fn redoCompilation(self: *BldDoc, ds: *DocumentStore) error{ Canceled, OutOfMemo
 fn destroyCompilation(self: *BldDoc, ds: *DocumentStore, do_retain_capacity: bool) void {
     self.build.mutex.lockUncancelable(ds.io);
     defer self.build.mutex.unlock(ds.io);
+    self.build.compilation_id = CompilationId.next();
     if (self.build.compilation) |comp| {
         log.info("Destroying the Compilation for {q}", .{self.flat_uri});
         comp.destroy();
@@ -393,6 +427,8 @@ fn initCompilation(self: *BldDoc, ds: *DocumentStore) error{ Canceled, OutOfMemo
             log.err("initCompilation: unknown cmd: {s}", .{cmd});
             return;
         };
+    const compilation_id = CompilationId.next();
+    self.build.compilation_id = compilation_id;
     buildOutputType(
         gpa,
         arena,
@@ -403,6 +439,7 @@ fn initCompilation(self: *BldDoc, ds: *DocumentStore) error{ Canceled, OutOfMemo
         self.build.state.?,
         ds,
         &self.build,
+        compilation_id,
     ) catch |err| switch (err) {
         error.Canceled, error.OutOfMemory => |e| return e,
         else => cleanup = true,

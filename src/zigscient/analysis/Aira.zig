@@ -14,6 +14,7 @@ const lsp = @import("ls-kit").lsp;
 
 const DocumentScope = @import("DocumentScope.zig");
 const ZigDoc = @import("../documents/ZigDoc.zig");
+const BldDoc = @import("../documents/BldDoc.zig");
 const DocumentStore = @import("../documents/DocumentStore.zig");
 const tree_util = @import("../util/offsets.zig");
 
@@ -28,6 +29,7 @@ const Result = struct {
 
 ds: *DocumentStore,
 zdoc: *ZigDoc,
+build: *BldDoc.Build,
 air: Air,
 active: Zcu.Active,
 
@@ -65,11 +67,16 @@ pub fn init(ds: *DocumentStore, zdoc: *ZigDoc, node: Ast.Node.Index) ErrSet!?Air
         return null;
     }
 
-    const args = zdoc.computed_data.air.get(fn_proto_node) orelse {
+    const compilation = build.currentCompilation() orelse {
         cleanup = true;
         return null;
     };
-    const zcu = build.compilation.?.zcu orelse {
+
+    const args = zdoc.computed_data.airForBuild(build, fn_proto_node) orelse {
+        cleanup = true;
+        return null;
+    };
+    const zcu = compilation.zcu orelse {
         cleanup = true;
         return null;
     };
@@ -77,6 +84,7 @@ pub fn init(ds: *DocumentStore, zdoc: *ZigDoc, node: Ast.Node.Index) ErrSet!?Air
     return .{
         .ds = ds,
         .zdoc = zdoc,
+        .build = build,
         .air = args.air,
         .active = zcu.activate(args.tid),
     };
@@ -84,7 +92,7 @@ pub fn init(ds: *DocumentStore, zdoc: *ZigDoc, node: Ast.Node.Index) ErrSet!?Air
 
 pub fn deinit(aira: *Aira) void {
     aira.active.deactivate();
-    aira.zdoc.computed_data.build.?.mutex.unlock(aira.ds.io);
+    aira.build.mutex.unlock(aira.ds.io);
     aira.zdoc.computed_data.lock.unlockShared(aira.ds.io);
 }
 

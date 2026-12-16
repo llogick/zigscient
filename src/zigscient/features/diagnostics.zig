@@ -127,7 +127,7 @@ pub fn generateProjectDiagnostics(
         try build.mutex.lock(ctx.io);
         defer build.mutex.unlock(ctx.io);
 
-        const comp = build.compilation orelse break :proj_diags;
+        const comp = build.currentCompilation() orelse break :proj_diags;
         const project_root_path = build.state.?.project_root_path orelse {
             log.err("compilation_state.project_root_path is null", .{});
             break :proj_diags;

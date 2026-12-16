@@ -621,7 +621,6 @@ fn hoverKeyword(
     b.zdoc.computed_data.lock.lockSharedUncancelable(b.ds.io);
     defer b.zdoc.computed_data.lock.unlockShared(b.ds.io);
 
-    const args = b.zdoc.computed_data.type_decls.get(nodes[0]) orelse return null;
     const build = b.zdoc.computed_data.build orelse return null;
 
     if (!build.mutex.tryLock()) return null;
@@ -629,7 +628,9 @@ fn hoverKeyword(
 
     if (!build.has_completed_once) return null;
 
-    const zcu = build.compilation.?.zcu orelse return null;
+    const compilation = build.currentCompilation() orelse return null;
+    const args = b.zdoc.computed_data.typeDeclForBuild(build, nodes[0]) orelse return null;
+    const zcu = compilation.zcu orelse return null;
 
     std.debug.assert(switch (zcu.intern_pool.indexToKey(args.ty.toIntern())) {
         .enum_type,
@@ -719,7 +720,7 @@ fn lookupNav(
     defer handle.computed_data.lock.unlockShared(ds.io);
 
     const build = handle.computed_data.build orelse return null;
-    const compilation = build.compilation orelse return null;
+    const compilation = build.currentCompilation() orelse return null;
 
     if (!compilation.mutex.tryLock()) return null;
     defer compilation.mutex.unlock(ds.io);
@@ -812,8 +813,9 @@ fn getAirSlice(
         else => return null,
     };
 
-    const args = decl.handle.computed_data.air.get(node) orelse return null;
-    const zcu = build.compilation.?.zcu orelse return null;
+    const args = decl.handle.computed_data.airForBuild(build, node) orelse return null;
+    const compilation = build.currentCompilation() orelse return null;
+    const zcu = compilation.zcu orelse return null;
 
     var aw: std.Io.Writer.Allocating = .init(arena);
     errdefer aw.deinit();

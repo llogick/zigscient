@@ -47,6 +47,11 @@ const debugLogScopeEnabled = @import("main.zig").debugLogScopeEnabled;
 
 pub const Config = @import("Compilation/Config.zig");
 
+/// Generation of an LSP build slot's compilation. It is defined alongside
+/// `Build` in `ls-kit` so the compiler and cached document data agree on the
+/// identity of one compilation incarnation without a new module cycle.
+pub const CompilationId = @import("ls-kit").BldDoc.CompilationId;
+
 /// General-purpose allocator. Used for both temporary and long-term storage.
 gpa: Allocator,
 /// Arena-allocated memory, mostly used during initialization. However, it can
@@ -251,6 +256,9 @@ emit_llvm_bc: ?[]const u8,
 emit_docs: ?[]const u8,
 
 lsp_comp_build: ?*@import("ls-kit").BldDoc.Build = null,
+/// Generation of the `Build` slot this compilation belongs to. Set when the
+/// compiler attaches to an LSP build; `null` for ordinary compilations.
+lsp_compilation_id: ?CompilationId = null,
 
 const QueuedJobs = struct {
     compiler_rt_lib: bool,

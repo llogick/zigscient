@@ -322,37 +322,37 @@ pub fn mainArgs(
             dev.check(.build_exe_command);
             var cs: CompilationState = .{};
             defer cs.deinit(gpa);
-            return buildOutputType(gpa, arena, io, args, .{ .build = .Exe }, environ_map, &cs, null, null);
+            return buildOutputType(gpa, arena, io, args, .{ .build = .Exe }, environ_map, &cs, null, null, null);
         },
         .@"build-lib" => {
             dev.check(.build_lib_command);
             var cs: CompilationState = .{};
             defer cs.deinit(gpa);
-            return buildOutputType(gpa, arena, io, args, .{ .build = .Lib }, environ_map, &cs, null, null);
+            return buildOutputType(gpa, arena, io, args, .{ .build = .Lib }, environ_map, &cs, null, null, null);
         },
         .@"build-obj" => {
             dev.check(.build_obj_command);
             var cs: CompilationState = .{};
             defer cs.deinit(gpa);
-            return buildOutputType(gpa, arena, io, args, .{ .build = .Obj }, environ_map, &cs, null, null);
+            return buildOutputType(gpa, arena, io, args, .{ .build = .Obj }, environ_map, &cs, null, null, null);
         },
         .@"test" => {
             dev.check(.test_command);
             var cs: CompilationState = .{};
             defer cs.deinit(gpa);
-            return buildOutputType(gpa, arena, io, args, .zig_test, environ_map, &cs, null, null);
+            return buildOutputType(gpa, arena, io, args, .zig_test, environ_map, &cs, null, null, null);
         },
         .@"test-obj" => {
             dev.check(.test_command);
             var cs: CompilationState = .{};
             defer cs.deinit(gpa);
-            return buildOutputType(gpa, arena, io, args, .zig_test_obj, environ_map, &cs, null, null);
+            return buildOutputType(gpa, arena, io, args, .zig_test_obj, environ_map, &cs, null, null, null);
         },
         .run => {
             dev.check(.run_command);
             var cs: CompilationState = .{};
             defer cs.deinit(gpa);
-            return buildOutputType(gpa, arena, io, args, .run, environ_map, &cs, null, null);
+            return buildOutputType(gpa, arena, io, args, .run, environ_map, &cs, null, null, null);
         },
         .dlltool, .ranlib, .lib, .ar => {
             dev.check(.ar_command);
@@ -382,13 +382,13 @@ pub fn mainArgs(
             dev.check(.cc_command);
             var cs: CompilationState = .{};
             defer cs.deinit(gpa);
-            return buildOutputType(gpa, arena, io, args, .cc, environ_map, &cs, null, null);
+            return buildOutputType(gpa, arena, io, args, .cc, environ_map, &cs, null, null, null);
         },
         .@"c++" => {
             dev.check(.cc_command);
             var cs: CompilationState = .{};
             defer cs.deinit(gpa);
-            return buildOutputType(gpa, arena, io, args, .cpp, environ_map, &cs, null, null);
+            return buildOutputType(gpa, arena, io, args, .cpp, environ_map, &cs, null, null, null);
         },
         .@"translate-c" => {
             // Deprecation notice to be removed after 0.18.0 is tagged.
@@ -1134,6 +1134,7 @@ pub fn buildOutputType(
     cs: *CompilationState,
     ds: ?*ls_kit.DocumentStore,
     lsp_compilation_build: ?*ls_kit.BldDoc.Build,
+    lsp_compilation_id: ?Compilation.CompilationId,
 ) !void {
     cs.provided_name = null;
     cs.root_src_file = null;
@@ -4028,10 +4029,15 @@ pub fn buildOutputType(
     };
 
     if (lsp_compilation_build) |lsp_comp_build| {
-        lsp_comp_build.compilation = comp;
+        std.debug.assert(lsp_compilation_id != null);
         comp.lsp_comp_build = lsp_comp_build;
+        comp.lsp_compilation_id = lsp_compilation_id;
+        // Publish only after the compilation is fully tagged, so a reader that
+        // observes the pointer also observes the ID it was created with.
+        lsp_comp_build.compilation = comp;
         return;
     }
+    std.debug.assert(lsp_compilation_id == null);
 
     var comp_destroyed = false;
     defer if (!comp_destroyed) comp.destroy();
