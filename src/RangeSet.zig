@@ -104,7 +104,7 @@ fn lessThan(ctx: SortCtx, a: Value, b: Value) bool {
 
 const std = @import("std");
 const math = std.math;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const Allocator = std.mem.Allocator;
 
 const InternPool = @import("InternPool.zig");

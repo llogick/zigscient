@@ -14,7 +14,7 @@ const Alignment = InternPool.Alignment;
 
 const builtin = @import("builtin");
 const std = @import("std");
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const leb = std.leb;
 
 instructions: std.MultiArrayList(Inst).Slice,

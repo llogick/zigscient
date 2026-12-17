@@ -5035,8 +5035,8 @@ pub fn addRunnerTests(
             run.addThirdPartyEnabledArgWasmtime(.{ .enabled = "-fwasmtime" });
             run.addThirdPartyEnabledArgWine(.{ .enabled = "-fwine" });
 
-            if (options.gdb) |gdb| run.addPrefixedFileArg("--gdb=", b.graph.cwdRelativePath(gdb));
-            if (options.lldb) |lldb| run.addPrefixedFileArg("--lldb=", b.graph.cwdRelativePath(lldb));
+            if (options.gdb) |gdb| run.addFileArg2(b.graph.cwdRelativePath(gdb), .{ .prefix = "--gdb=" });
+            if (options.lldb) |lldb| run.addFileArg2(b.graph.cwdRelativePath(lldb), .{ .prefix = "--lldb=" });
 
             tests_step.dependOn(&run.step);
         }

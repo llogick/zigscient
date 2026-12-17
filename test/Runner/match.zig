@@ -57,8 +57,8 @@ pub const Pattern = union(enum) {
         }
 
         pub fn append(c: *Compiled, gpa: Allocator, patterns: []const Pattern) Allocator.Error!void {
-            std.debug.assert(c.stack.items.len == 0);
-            defer std.debug.assert(c.stack.items.len == 0);
+            std.lang.assert(c.stack.items.len == 0);
+            defer std.lang.assert(c.stack.items.len == 0);
             try c.appendInner(gpa, patterns);
         }
 

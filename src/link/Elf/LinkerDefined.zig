@@ -463,7 +463,7 @@ const Format = struct {
     }
 };
 
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const elf = std.elf;
 const mem = std.mem;
 const std = @import("std");

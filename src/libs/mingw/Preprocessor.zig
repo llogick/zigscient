@@ -3,7 +3,7 @@ const Tokenizer = @import("./Tokenizer.zig");
 const Allocator = std.mem.Allocator;
 const Token = Tokenizer.Token;
 const mem = std.mem;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const Path = std.Build.Cache.Path;
 
 test {

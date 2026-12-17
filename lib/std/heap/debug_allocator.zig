@@ -86,7 +86,7 @@ const StackTrace = std.debug.StackTrace;
 const std = @import("std");
 const log = std.log.scoped(.DebugAllocator);
 const math = std.math;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const mem = std.mem;
 const Allocator = std.mem.Allocator;
 
@@ -1447,7 +1447,7 @@ test "retain metadata and never unmap" {
         .never_unmap = true,
         .retain_metadata = true,
     }){};
-    defer std.debug.assert(gpa.deinit() == .ok);
+    defer std.lang.assert(gpa.deinit() == .ok);
     const allocator = gpa.allocator();
 
     const alloc = try allocator.alloc(u8, 8);

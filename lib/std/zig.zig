@@ -5,7 +5,7 @@
 const builtin = @import("builtin");
 
 const std = @import("std.zig");
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const mem = std.mem;
 const log = std.log;
 const Allocator = std.mem.Allocator;

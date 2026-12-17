@@ -39,7 +39,7 @@ pub const featureSetHasAll = CpuFeature.FeatureSetFns(Feature).featureSetHasAll;
 
 pub const all_features = blk: {
     const len = @typeInfo(Feature).@"enum".field_names.len;
-    std.debug.assert(len <= CpuFeature.Set.needed_bit_count);
+    std.lang.assert(len <= CpuFeature.Set.needed_bit_count);
     var result: [len]CpuFeature = undefined;
     result[@backingInt(Feature.adrp)] = .{
         .llvm_name = null,

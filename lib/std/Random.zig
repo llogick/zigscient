@@ -6,7 +6,7 @@ const Random = @This();
 const std = @import("std.zig");
 const math = std.math;
 const mem = std.mem;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const maxInt = std.math.maxInt;
 
 /// Fast unbiased random numbers.

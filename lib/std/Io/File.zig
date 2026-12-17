@@ -6,7 +6,7 @@ const is_windows = native_os == .windows;
 
 const std = @import("../std.zig");
 const Io = std.Io;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const Dir = std.Io.Dir;
 
 handle: Handle,

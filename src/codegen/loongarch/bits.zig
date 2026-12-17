@@ -1,6 +1,6 @@
 const std = @import("std");
 const Target = std.Target;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const expectEqual = std.testing.expectEqual;
 const Writer = std.Io.Writer;
 

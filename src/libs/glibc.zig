@@ -4,7 +4,7 @@ const Allocator = std.mem.Allocator;
 const mem = std.mem;
 const log = std.log;
 const path = std.Io.Dir.path;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const Version = std.SemanticVersion;
 const Path = std.Build.Cache.Path;
 

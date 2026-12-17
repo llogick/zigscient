@@ -1005,7 +1005,7 @@ fn dbgAdvanceLineAndPc(emit: *Emit, loc: Loc) Error!void {
     }
 }
 
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const bits = @import("bits.zig");
 const codegen = @import("../../codegen.zig");
 const Emit = @This();

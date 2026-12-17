@@ -2970,7 +2970,7 @@ and or{#endsyntax#}</pre>
     {#header_open|Basics#}
     {#code|test_unreachable.zig#}
 
-    <p>In fact, this is how {#syntax#}std.debug.assert{#endsyntax#} is implemented:</p>
+    <p>In fact, this is how {#syntax#}std.lang.assert{#endsyntax#} is implemented:</p>
     {#code|test_assertion_failure.zig#}
 
     {#header_close#}
@@ -4496,7 +4496,7 @@ pub fn print(self: *Writer, arg0: []const u8, arg1: i32) !void {
     for the current target to match the C ABI. When the child type of a pointer has
     this alignment, the alignment can be omitted from the type.
     </p>
-    <pre>{#syntax#}const assert = @import("std").debug.assert;
+    <pre>{#syntax#}const assert = @import("std").lang.assert;
 comptime {
   assert(*u32 == *align(@alignOf(u32)) u32);
 }{#endsyntax#}</pre>

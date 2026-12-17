@@ -18,7 +18,7 @@ const builtin = @import("builtin");
 
 const std = @import("std.zig");
 const math = std.math;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const Allocator = std.mem.Allocator;
 const Alignment = std.mem.Alignment;
 
@@ -2995,12 +2995,12 @@ pub fn unreachableCheckCancel(userdata: ?*anyopaque) Cancelable!void {
 
 pub fn noFutexWait(userdata: ?*anyopaque, ptr: *const u32, expected: u32, timeout: Timeout) Cancelable!void {
     _ = userdata;
-    std.debug.assert(ptr.* == expected or timeout != .none);
+    std.lang.assert(ptr.* == expected or timeout != .none);
 }
 
 pub fn noFutexWaitUncancelable(userdata: ?*anyopaque, ptr: *const u32, expected: u32) void {
     _ = userdata;
-    std.debug.assert(ptr.* == expected);
+    std.lang.assert(ptr.* == expected);
 }
 
 pub fn noFutexWake(userdata: ?*anyopaque, ptr: *const u32, max_waiters: u32) void {

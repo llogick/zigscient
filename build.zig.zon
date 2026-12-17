@@ -26,8 +26,8 @@
             // .path = "../../../diffz",
         },
         .lsp_kit = .{
-            .url = "https://github.com/LamplightWorks/lsp-kit/archive/d148676ace1eaecf3c703ce7d350d0e94e502ed7.tar.gz",
-            .hash = "lsp_kit-0.1.0-bi_PLwc2DACoR7VTz_qKFXUvtx7veHvWcTQvP9pDFLpk",
+            .url = "https://github.com/LamplightWorks/lsp-kit/archive/ec93c34e2d4a4abcfea52d95ee795940d92936c2.tar.gz",
+            .hash = "lsp_kit-0.1.0-bi_PL-Q3DACOPBc4-eV-gS_URRAIoPydjMlChwZ588Ic",
             // .path = "../../../lws-lsp-kit",
         },
         .extended_zccs = .{

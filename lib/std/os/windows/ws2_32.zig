@@ -1,5 +1,5 @@
 const std = @import("../../std.zig");
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const windows = std.os.windows;
 
 const USHORT = windows.USHORT;

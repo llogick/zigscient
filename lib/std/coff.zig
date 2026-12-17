@@ -1,5 +1,5 @@
 const std = @import("std.zig");
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 
 pub const archive_signature = "!<arch>\n";
 pub const archive_end_of_header = "`\n";
@@ -658,7 +658,7 @@ pub const SectionHeader = extern struct {
             }
 
             pub fn fromByteUnits(n: u16) Align {
-                std.debug.assert(std.math.isPowerOfTwo(n));
+                std.lang.assert(std.math.isPowerOfTwo(n));
                 return @fromBackingInt(@intCast(@ctz(n) + 1));
             }
 

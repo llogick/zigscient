@@ -55,7 +55,7 @@ pub fn pbkdf2(dk: []u8, password: []const u8, salt: []const u8, rounds: u32, com
 
     const dk_len = dk.len;
     const h_len = Prf.mac_length;
-    comptime std.debug.assert(h_len >= 1);
+    comptime std.lang.assert(h_len >= 1);
 
     // FromSpec:
     //

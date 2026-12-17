@@ -4,7 +4,7 @@ const builtin = @import("builtin");
 
 const std = @import("std.zig");
 const math = std.math;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const mem = std.mem;
 const expectFmt = std.testing.expectFmt;
 const testing = std.testing;

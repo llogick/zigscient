@@ -24,7 +24,7 @@
 const std = @import("std");
 const crypto = std.crypto;
 const mem = std.mem;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const AuthenticationError = crypto.errors.AuthenticationError;
 const bitsliced = @import("aegis/bitsliced.zig");
 

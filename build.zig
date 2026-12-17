@@ -1,7 +1,7 @@
 const std = @import("std");
 const mem = std.mem;
 const fs = std.fs;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const Io = std.Io;
 
 const tests = @import("test/tests.zig");

@@ -244,7 +244,7 @@ const matcher_overrides = struct {
 };
 
 const Assemble = @This();
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const encoding = @import("encoding.zig");
 const bits = @import("bits.zig");
 const Instruction = encoding.Instruction;

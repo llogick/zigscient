@@ -7,7 +7,7 @@
 //
 // https://www.aumasson.jp/siphash/siphash.pdf
 const std = @import("../std.zig");
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const testing = std.testing;
 const math = std.math;
 const mem = std.mem;
@@ -75,7 +75,7 @@ fn SipHashStateless(comptime T: type, comptime c_rounds: usize, comptime d_round
         }
 
         fn update(self: *Self, b: []const u8) void {
-            std.debug.assert(b.len % 8 == 0);
+            std.lang.assert(b.len % 8 == 0);
 
             var off: usize = 0;
             while (off < b.len) : (off += 8) {
@@ -87,7 +87,7 @@ fn SipHashStateless(comptime T: type, comptime c_rounds: usize, comptime d_round
         }
 
         fn final(self: *Self, b: []const u8) T {
-            std.debug.assert(b.len < 8);
+            std.lang.assert(b.len < 8);
 
             self.msg_len +%= @as(u8, @truncate(b.len));
 

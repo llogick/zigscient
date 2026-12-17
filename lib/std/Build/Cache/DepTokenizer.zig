@@ -3,7 +3,7 @@ const Tokenizer = @This();
 const std = @import("std");
 const Io = std.Io;
 const testing = std.testing;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const Allocator = std.mem.Allocator;
 
 index: usize = 0,
@@ -43,7 +43,7 @@ pub fn next(self: *Tokenizer) ?Token {
                     self.state = .target_space;
 
                     const bytes = self.bytes[start..self.index];
-                    std.debug.assert(bytes.len != 0);
+                    std.lang.assert(bytes.len != 0);
                     self.index += 1;
 
                     return finishTarget(must_resolve, bytes);

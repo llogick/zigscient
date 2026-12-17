@@ -113,7 +113,7 @@ const aarch64 = struct {
     const util = @import("../aarch64.zig");
 };
 
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const dev = @import("../../dev.zig");
 const elf = std.elf;
 const log = std.log.scoped(.link);

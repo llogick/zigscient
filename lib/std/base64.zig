@@ -2,7 +2,7 @@
 //! [RFC 4648](https://datatracker.ietf.org/doc/html/rfc4648).
 
 const std = @import("std.zig");
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const builtin = @import("builtin");
 const testing = std.testing;
 const mem = std.mem;

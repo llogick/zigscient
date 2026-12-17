@@ -391,7 +391,7 @@ fn classifySystemVStruct(
         byte_offset += field_ty.abiSize(zcu);
     }
     const final_byte_offset = starting_byte_offset + loaded_struct.size;
-    std.debug.assert(final_byte_offset == loaded_struct.alignment.forward(byte_offset));
+    std.lang.assert(final_byte_offset == loaded_struct.alignment.forward(byte_offset));
     return final_byte_offset;
 }
 
@@ -638,7 +638,7 @@ pub const RegisterClass = struct {
 
 const builtin = @import("builtin");
 const std = @import("std");
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const testing = std.testing;
 
 const InternPool = @import("../../InternPool.zig");

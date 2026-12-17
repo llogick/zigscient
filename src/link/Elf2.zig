@@ -2,7 +2,7 @@ const Elf = @This();
 
 const std = @import("std");
 const Io = std.Io;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const log = std.log.scoped(.link);
 
 const codegen = @import("../codegen.zig");

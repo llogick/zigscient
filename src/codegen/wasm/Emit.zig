@@ -1,7 +1,7 @@
 const Emit = @This();
 
 const std = @import("std");
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const Allocator = std.mem.Allocator;
 const ArrayList = std.ArrayList;
 

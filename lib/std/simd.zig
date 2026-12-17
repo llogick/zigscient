@@ -214,7 +214,7 @@ pub fn extract(
 ) @Vector(count, std.meta.Child(@TypeOf(vec))) {
     const Child = std.meta.Child(@TypeOf(vec));
 
-    std.debug.assert(@as(comptime_int, @intCast(first)) + @as(comptime_int, @intCast(count)) <= vec.len);
+    std.lang.assert(@as(comptime_int, @intCast(first)) + @as(comptime_int, @intCast(count)) <= vec.len);
 
     return @shuffle(Child, vec, undefined, iota(i32, count) + @as(@Vector(count, i32), @splat(@intCast(first))));
 }

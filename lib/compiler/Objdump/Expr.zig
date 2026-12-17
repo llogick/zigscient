@@ -725,7 +725,7 @@ test parse {
 }
 
 const std = @import("std");
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const Allocator = std.mem.Allocator;
 
 const Objdump = @import("../Objdump.zig");

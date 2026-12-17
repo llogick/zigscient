@@ -1,6 +1,6 @@
 const std = @import("std");
 const Io = std.Io;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const Allocator = std.mem.Allocator;
 const DW = std.dwarf;
 const Builder = std.zig.llvm.Builder;

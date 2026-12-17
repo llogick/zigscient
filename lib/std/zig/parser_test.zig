@@ -2538,7 +2538,7 @@ test "zig fmt: same-line comment after a statement" {
     try testCanonical(
         \\test "" {
         \\    a = b;
-        \\    debug.assert(H.digest_size <= H.block_size); // HMAC makes this assumption
+        \\    lang.assert(H.digest_size <= H.block_size); // HMAC makes this assumption
         \\    a = b;
         \\}
         \\

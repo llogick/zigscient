@@ -476,7 +476,7 @@ pub const Instruction = union(enum) {
 };
 
 const std = @import("../../../std.zig");
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const Allocator = std.mem.Allocator;
 const Unwind = std.debug.Dwarf.Unwind;
 

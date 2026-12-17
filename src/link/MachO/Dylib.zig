@@ -911,7 +911,7 @@ const Export = struct {
 };
 
 const std = @import("std");
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const fs = std.fs;
 const fmt = std.fmt;
 const log = std.log.scoped(.link);

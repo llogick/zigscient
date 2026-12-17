@@ -1,4 +1,4 @@
-const assert = @import("std").debug.assert;
+const assert = @import("std").lang.assert;
 const testing = @import("std").testing;
 
 const updateHidden = @extern(*const fn (u32) callconv(.c) void, .{ .name = "updateHidden" });

@@ -6,7 +6,7 @@ const std = @import("std");
 const leb = std.leb;
 const OP = std.dwarf.OP;
 const mem = std.mem;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const testing = std.testing;
 const Writer = std.Io.Writer;
 

@@ -3,7 +3,7 @@ const builtin = @import("builtin");
 
 const std = @import("std");
 const Io = std.Io;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const BigIntConst = std.math.big.int.Const;
 const BigIntMutable = std.math.big.int.Mutable;
 const Target = std.Target;

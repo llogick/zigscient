@@ -1,5 +1,5 @@
 const std = @import("../std.zig");
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 
 /// A protocol is an interface identified by a GUID.
 pub const protocol = @import("uefi/protocol.zig");
@@ -95,7 +95,7 @@ pub const IpAddress = extern union {
 /// GUIDs are align(8) unless otherwise specified.
 pub const Guid = extern struct {
     comptime {
-        std.debug.assert(std.mem.Alignment.of(Guid) == .@"8");
+        std.lang.assert(std.mem.Alignment.of(Guid) == .@"8");
     }
 
     time_low: u32 align(8),
@@ -171,7 +171,7 @@ pub const Time = extern struct {
     _pad2: u8,
 
     comptime {
-        std.debug.assert(@sizeOf(Time) == 16);
+        std.lang.assert(@sizeOf(Time) == 16);
     }
 
     /// Time is to be interpreted as local time

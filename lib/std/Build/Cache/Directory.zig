@@ -3,7 +3,7 @@ const Directory = @This();
 const std = @import("../../std.zig");
 const Io = std.Io;
 const fs = std.fs;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const fmt = std.fmt;
 const Allocator = std.mem.Allocator;
 

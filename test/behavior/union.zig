@@ -2,7 +2,7 @@ const builtin = @import("builtin");
 const std = @import("std");
 const endian = builtin.cpu.arch.endian();
 const expect = std.testing.expect;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const expectEqual = std.testing.expectEqual;
 const Tag = std.meta.Tag;
 

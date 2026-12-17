@@ -8,7 +8,7 @@ const build_options = @import("build_options");
 const std = @import("std");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const BigIntConst = std.math.big.int.Const;
 const BigIntMutable = std.math.big.int.Mutable;
 const Cache = std.Build.Cache;
@@ -6375,7 +6375,7 @@ pub fn init(ip: *InternPool, gpa: Allocator, io: Io, available_threads: usize) !
 }
 
 pub fn deinit(ip: *InternPool, gpa: Allocator, io: Io) void {
-    std.debug.assert(debug_state.intern_pool == null);
+    std.lang.assert(debug_state.intern_pool == null);
 
     ip.src_hash_deps.deinit(gpa);
     ip.nav_val_deps.deinit(gpa);

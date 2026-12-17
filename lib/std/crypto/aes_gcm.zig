@@ -1,7 +1,7 @@
 const std = @import("std");
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const crypto = std.crypto;
-const debug = std.debug;
+const lang = std.lang;
 const Ghash = std.crypto.onetimeauth.Ghash;
 const math = std.math;
 const mem = std.mem;
@@ -12,7 +12,7 @@ pub const Aes128Gcm = AesGcm(crypto.core.aes.Aes128);
 pub const Aes256Gcm = AesGcm(crypto.core.aes.Aes256);
 
 fn AesGcm(comptime Aes: anytype) type {
-    debug.assert(Aes.block.block_length == 16);
+    std.lang.assert(Aes.block.block_length == 16);
 
     return struct {
         pub const tag_length = 16;
@@ -26,8 +26,8 @@ fn AesGcm(comptime Aes: anytype) type {
         /// `npub`: The nonce to use for encryption.
         /// `key`: The encryption key.
         pub fn encrypt(c: []u8, tag: *[tag_length]u8, m: []const u8, ad: []const u8, npub: [nonce_length]u8, key: [key_length]u8) void {
-            debug.assert(c.len == m.len);
-            debug.assert(m.len <= 16 * ((1 << 32) - 2));
+            std.lang.assert(c.len == m.len);
+            std.lang.assert(m.len <= 16 * ((1 << 32) - 2));
 
             const aes = Aes.initEnc(key);
             var h: [16]u8 = undefined;

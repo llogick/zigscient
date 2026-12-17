@@ -104,7 +104,7 @@ pub const Wyhash = struct {
     }
 
     inline fn smallKey(self: *Wyhash, input: []const u8) void {
-        std.debug.assert(input.len <= 16);
+        std.lang.assert(input.len <= 16);
 
         if (input.len >= 4) {
             const end = input.len - 4;
@@ -129,7 +129,7 @@ pub const Wyhash = struct {
     }
 
     inline fn read(comptime bytes: usize, data: []const u8) u64 {
-        std.debug.assert(bytes <= 8);
+        std.lang.assert(bytes <= 8);
         const T = @Int(.unsigned, 8 * bytes);
         return @as(u64, std.mem.readInt(T, data[0..bytes], .little));
     }
@@ -155,8 +155,8 @@ pub const Wyhash = struct {
     // used instead). We use an index into a slice to for comptime processing as opposed to if we
     // used pointers.
     inline fn final1(self: *Wyhash, input_lb: []const u8, start_pos: usize) void {
-        std.debug.assert(input_lb.len >= 16);
-        std.debug.assert(input_lb.len - start_pos <= 48);
+        std.lang.assert(input_lb.len >= 16);
+        std.lang.assert(input_lb.len - start_pos <= 48);
         const input = input_lb[start_pos..];
 
         var i: usize = 0;

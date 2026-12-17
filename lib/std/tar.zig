@@ -19,7 +19,7 @@ const builtin = @import("builtin");
 
 const std = @import("std");
 const Io = std.Io;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const testing = std.testing;
 const Allocator = std.mem.Allocator;
 const mem = std.mem;

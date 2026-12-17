@@ -80,7 +80,7 @@ pub const XxHash64 = struct {
         byte_count: usize,
         partial: anytype,
     ) u64 {
-        std.debug.assert(partial.len < 32);
+        std.lang.assert(partial.len < 32);
         var acc = unfinished +% @as(u64, byte_count) +% @as(u64, partial.len);
 
         switch (partial.len) {
@@ -349,7 +349,7 @@ pub const XxHash32 = struct {
     }
 
     fn finalize(unfinished: u32, byte_count: usize, partial: anytype) u32 {
-        std.debug.assert(partial.len < 16);
+        std.lang.assert(partial.len < 16);
         var acc = unfinished +% @as(u32, @intCast(byte_count)) +% @as(u32, @intCast(partial.len));
 
         switch (partial.len) {
@@ -551,7 +551,7 @@ pub const XxHash3 = struct {
 
         fn consume(noalias self: *Accumulator, input_blocks: []const InputBlock) void {
             const blocks_per_scramble = 1024 / block_bytes;
-            std.debug.assert(self.consumed <= blocks_per_scramble);
+            std.lang.assert(self.consumed <= blocks_per_scramble);
 
             var blocks = input_blocks;
             var blocks_until_scramble = blocks_per_scramble - self.consumed;
@@ -601,7 +601,7 @@ pub const XxHash3 = struct {
 
     fn hash3(seed: u64, input: anytype, noalias secret: *const [192]u8) u64 {
         @branchHint(.unlikely);
-        std.debug.assert(input.len > 0 and input.len < 4);
+        std.lang.assert(input.len > 0 and input.len < 4);
 
         const flip: [2]u32 = @bitCast(secret[0..8].*);
         const blk: u32 = @bitCast([_]u8{
@@ -617,7 +617,7 @@ pub const XxHash3 = struct {
 
     fn hash8(seed: u64, input: anytype, noalias secret: *const [192]u8) u64 {
         @branchHint(.cold);
-        std.debug.assert(input.len >= 4 and input.len <= 8);
+        std.lang.assert(input.len >= 4 and input.len <= 8);
 
         const flip: [2]u64 = @bitCast(secret[8..24].*);
         const blk: [2]u32 = @bitCast([_][4]u8{
@@ -633,7 +633,7 @@ pub const XxHash3 = struct {
 
     fn hash16(seed: u64, input: anytype, noalias secret: *const [192]u8) u64 {
         @branchHint(.unlikely);
-        std.debug.assert(input.len > 8 and input.len <= 16);
+        std.lang.assert(input.len > 8 and input.len <= 16);
 
         const flip: [4]u64 = @bitCast(secret[24..56].*);
         const blk: [2]u64 = @bitCast([_][8]u8{
@@ -649,7 +649,7 @@ pub const XxHash3 = struct {
 
     fn hash128(seed: u64, input: anytype, noalias secret: *const [192]u8) u64 {
         @branchHint(.unlikely);
-        std.debug.assert(input.len > 16 and input.len <= 128);
+        std.lang.assert(input.len > 16 and input.len <= 128);
 
         var acc = XxHash64.prime_1 *% @as(u64, input.len);
         inline for (0..4) |i| {
@@ -665,7 +665,7 @@ pub const XxHash3 = struct {
 
     fn hash240(seed: u64, input: anytype, noalias secret: *const [192]u8) u64 {
         @branchHint(.unlikely);
-        std.debug.assert(input.len > 128 and input.len <= 240);
+        std.lang.assert(input.len > 128 and input.len <= 240);
 
         var acc = XxHash64.prime_1 *% @as(u64, input.len);
         inline for (0..8) |i| {
@@ -684,7 +684,7 @@ pub const XxHash3 = struct {
 
     noinline fn hashLong(seed: u64, input: []const u8) u64 {
         @branchHint(.unlikely);
-        std.debug.assert(input.len >= 240);
+        std.lang.assert(input.len >= 240);
 
         const block_count = ((input.len - 1) / block_bytes) * block_bytes;
         const last_block = input[input.len - block_bytes ..][0..block_bytes];
@@ -707,7 +707,7 @@ pub const XxHash3 = struct {
 
     pub fn update(self: *XxHash3, input: anytype) void {
         self.total_len += input.len;
-        std.debug.assert(self.buffered <= self.buffer.len);
+        std.lang.assert(self.buffered <= self.buffer.len);
 
         // Copy the input into the buffer if we haven't filled it up yet.
         const remaining = self.buffer.len - self.buffered;
@@ -742,14 +742,14 @@ pub const XxHash3 = struct {
         }
 
         // Copy in any remaining input into the buffer.
-        std.debug.assert(consumable.len <= self.buffer.len);
+        std.lang.assert(consumable.len <= self.buffer.len);
         @memcpy(self.buffer[0..consumable.len], consumable);
         self.buffered = consumable.len;
     }
 
     pub fn final(self: *XxHash3) u64 {
-        std.debug.assert(self.buffered <= self.total_len);
-        std.debug.assert(self.buffered <= self.buffer.len);
+        std.lang.assert(self.buffered <= self.total_len);
+        std.lang.assert(self.buffered <= self.buffer.len);
 
         // Use Oneshot hashing for smaller sizes as it doesn't use Accumulator like hashLong.
         if (self.total_len <= 240) {

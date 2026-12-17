@@ -152,7 +152,7 @@ pub const featureSetHasAll = CpuFeature.FeatureSetFns(Feature).featureSetHasAll;
 pub const all_features = blk: {
     @setEvalBranchQuota(10000);
     const len = @typeInfo(Feature).@"enum".field_names.len;
-    std.debug.assert(len <= CpuFeature.Set.needed_bit_count);
+    std.lang.assert(len <= CpuFeature.Set.needed_bit_count);
     var result: [len]CpuFeature = undefined;
     result[@backingInt(Feature.@"8msecext")] = .{
         .llvm_name = "8msecext",

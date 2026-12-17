@@ -14,9 +14,9 @@ const std = @import("std");
 comptime {
     const check = struct {
         fn check(comptime T: type) void {
-            std.debug.assert(@typeInfo(T) == .@"struct");
-            std.debug.assert(@typeInfo(T).@"struct".layout == .@"extern");
-            std.debug.assert(std.meta.hasUniqueRepresentation(T));
+            std.lang.assert(@typeInfo(T) == .@"struct");
+            std.lang.assert(@typeInfo(T).@"struct".layout == .@"extern");
+            std.lang.assert(std.meta.hasUniqueRepresentation(T));
         }
     }.check;
 
@@ -301,7 +301,7 @@ pub const fuzz = struct {
 
         /// `inline` to propogate comptimeness
         pub inline fn rangeAtMost(T: type, at_least: T, at_most: T, weight: u64) Weight {
-            std.debug.assert(intFromValue(at_least) <= intFromValue(at_most));
+            std.lang.assert(intFromValue(at_least) <= intFromValue(at_most));
             return .{
                 .min = intFromValue(at_least),
                 .max = intFromValue(at_most),
@@ -311,7 +311,7 @@ pub const fuzz = struct {
 
         /// `inline` to propogate comptimeness
         pub inline fn rangeLessThan(T: type, at_least: T, less_than: T, weight: u64) Weight {
-            std.debug.assert(intFromValue(at_least) < intFromValue(less_than));
+            std.lang.assert(intFromValue(at_least) < intFromValue(less_than));
             return .{
                 .min = intFromValue(at_least),
                 .max = intFromValue(less_than) - 1,

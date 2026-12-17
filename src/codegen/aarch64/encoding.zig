@@ -16593,5 +16593,5 @@ pub const Instruction = bitpack union {
 };
 
 const aarch64 = @import("../aarch64.zig");
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const std = @import("std");

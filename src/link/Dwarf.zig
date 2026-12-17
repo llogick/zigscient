@@ -5,7 +5,7 @@ const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const DW = std.dwarf;
 const Zir = std.zig.Zir;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const log = std.log.scoped(.dwarf);
 const Writer = std.Io.Writer;
 

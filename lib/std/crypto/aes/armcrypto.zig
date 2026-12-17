@@ -299,7 +299,7 @@ pub fn BlockVec(comptime blocks_count: comptime_int) type {
 }
 
 fn KeySchedule(comptime Aes: type) type {
-    std.debug.assert(Aes.rounds == 10 or Aes.rounds == 14);
+    std.lang.assert(Aes.rounds == 10 or Aes.rounds == 14);
     const rounds = Aes.rounds;
 
     return struct {
@@ -424,7 +424,7 @@ fn KeySchedule(comptime Aes: type) type {
 
 /// A context to perform encryption using the standard AES key schedule.
 pub fn AesEncryptCtx(comptime Aes: type) type {
-    std.debug.assert(Aes.key_bits == 128 or Aes.key_bits == 256);
+    std.lang.assert(Aes.key_bits == 128 or Aes.key_bits == 256);
     const rounds = Aes.rounds;
 
     return struct {
@@ -513,7 +513,7 @@ pub fn AesEncryptCtx(comptime Aes: type) type {
 
 /// A context to perform decryption using the standard AES key schedule.
 pub fn AesDecryptCtx(comptime Aes: type) type {
-    std.debug.assert(Aes.key_bits == 128 or Aes.key_bits == 256);
+    std.lang.assert(Aes.key_bits == 128 or Aes.key_bits == 256);
     const rounds = Aes.rounds;
 
     return struct {

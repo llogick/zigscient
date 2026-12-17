@@ -2,7 +2,7 @@ const Writer = @This();
 
 const std = @import("std");
 const Io = std.Io;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const testing = std.testing;
 
 const block_size = @sizeOf(Header);

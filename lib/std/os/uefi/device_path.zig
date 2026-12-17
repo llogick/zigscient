@@ -1,5 +1,5 @@
 const std = @import("../../std.zig");
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const uefi = std.os.uefi;
 const Guid = uefi.Guid;
 

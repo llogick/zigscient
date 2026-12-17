@@ -2,7 +2,7 @@ const WriteFile = @This();
 
 const std = @import("std");
 const Io = std.Io;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const Path = std.Build.Cache.Path;
 const Configuration = std.Build.Configuration;
 

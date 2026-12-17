@@ -5,7 +5,7 @@
 //! index of the main expression.
 
 const std = @import("../std.zig");
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const testing = std.testing;
 const mem = std.mem;
 const Token = std.zig.Token;

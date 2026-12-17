@@ -1,7 +1,7 @@
 const std = @import("std");
 const Io = std.Io;
 const mem = std.mem;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const Allocator = std.mem.Allocator;
 
 const Maker = @import("../Maker.zig");

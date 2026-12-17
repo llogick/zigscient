@@ -7,7 +7,7 @@ const timing_safe = std.crypto.timing_safe;
 /// An inverter for numbers stored as 64-bit words
 pub fn Inverter(comptime modulus: comptime_int, comptime words: comptime_int) type {
     const bits = 64 * words;
-    comptime std.debug.assert(modulus & 1 == 1 and modulus > 1 and modulus < 1 << bits);
+    comptime std.lang.assert(modulus & 1 == 1 and modulus > 1 and modulus < 1 << bits);
 
     const T = @Int(.unsigned, bits);
     const batches = switch (bits) {

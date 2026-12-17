@@ -4,7 +4,7 @@ const builtin = @import("builtin");
 const std = @import("std");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const fatal = std.process.fatal;
 const Configuration = std.Build.Configuration;
 
@@ -210,7 +210,7 @@ const Os = switch (builtin.os.tag) {
                             var mount_id: MountId = undefined;
                             const dir_handle = getDirHandle(gpa, path, &mount_id) catch |err| switch (err) {
                                 error.FileNotFound => {
-                                    std.debug.assert(w.dir_table.swapRemove(path));
+                                    assert(w.dir_table.swapRemove(path));
                                     continue;
                                 },
                                 else => return err,

@@ -1,6 +1,6 @@
 const Decompress = @This();
 const std = @import("std");
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const Reader = std.Io.Reader;
 const Limit = std.Io.Limit;
 const zstd = @import("../zstd.zig");

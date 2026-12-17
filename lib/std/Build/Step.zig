@@ -2,7 +2,7 @@ const Step = @This();
 
 const std = @import("../std.zig");
 const Build = std.Build;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const Configuration = std.Build.Configuration;
 
 tag: Configuration.Step.Tag,

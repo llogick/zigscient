@@ -1,5 +1,5 @@
 const std = @import("../std.zig");
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const maxInt = std.math.maxInt;
 const builtin = @import("builtin");
 const caddr_t = std.c.caddr_t;

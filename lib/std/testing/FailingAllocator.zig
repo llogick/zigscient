@@ -132,7 +132,7 @@ fn free(
 
 /// Only valid once `has_induced_failure == true`
 pub fn getStackTrace(self: *FailingAllocator) std.debug.StackTrace {
-    std.debug.assert(self.has_induced_failure);
+    std.lang.assert(self.has_induced_failure);
     var len: usize = 0;
     while (len < self.stack_addresses.len and self.stack_addresses[len] != 0) {
         len += 1;

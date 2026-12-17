@@ -1,6 +1,6 @@
 const std = @import("std");
 const crypto = std.crypto;
-const debug = std.debug;
+const lang = std.lang;
 const mem = std.mem;
 const math = std.math;
 const testing = std.testing;
@@ -109,7 +109,7 @@ pub const IsapA128A = struct {
     }
 
     fn xor(out: []u8, in: []const u8, npub: [16]u8, key: [16]u8) void {
-        debug.assert(in.len == out.len);
+        std.lang.assert(in.len == out.len);
 
         const nb = trickle(key, iv3, npub[0..], 24);
         var isap = IsapA128A{

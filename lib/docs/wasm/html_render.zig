@@ -1,6 +1,6 @@
 const std = @import("std");
 const Ast = std.zig.Ast;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const ArrayList = std.ArrayList;
 const Writer = std.Io.Writer;
 

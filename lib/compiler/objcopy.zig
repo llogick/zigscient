@@ -7,7 +7,7 @@ const fs = std.fs;
 const elf = std.elf;
 const Allocator = std.mem.Allocator;
 const File = std.Io.File;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const fatal = std.process.fatal;
 const Server = std.zig.Server;
 

@@ -6,7 +6,7 @@ const native_endian = builtin.target.cpu.arch.endian();
 const std = @import("../std.zig");
 const Writer = std.Io.Writer;
 const Limit = std.Io.Limit;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const testing = std.testing;
 const Allocator = std.mem.Allocator;
 const ArrayList = std.ArrayList;
@@ -742,9 +742,6 @@ pub inline fn readSliceEndianAlloc(
     try r.readSliceEndian(Elem, dest, endian);
     return dest;
 }
-
-/// Deprecated; use readAllocAll. to be removed after 0.17.
-pub const readAlloc = readAllocAll;
 
 /// Shortcut for calling `readSliceAll` with a buffer provided by `allocator`.
 pub fn readAllocAll(r: *Reader, allocator: Allocator, len: usize) ReadAllocError![]u8 {

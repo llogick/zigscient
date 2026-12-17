@@ -362,7 +362,7 @@ const Section = struct {
         comptime {
             const dwarf_ids = @typeInfo(Dwarf.Section.Id).@"enum".field_names;
             for (@typeInfo(Id).@"enum".field_names[0..dwarf_ids.len], dwarf_ids) |id, dwarf_id| {
-                std.debug.assert(std.mem.eql(u8, id, dwarf_id));
+                std.lang.assert(std.mem.eql(u8, id, dwarf_id));
             }
         }
     };

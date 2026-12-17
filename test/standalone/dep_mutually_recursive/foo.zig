@@ -1,4 +1,4 @@
-const assert = @import("std").debug.assert;
+const assert = @import("std").lang.assert;
 pub const bar = @import("bar");
 
 comptime {

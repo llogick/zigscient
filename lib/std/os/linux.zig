@@ -5,7 +5,7 @@
 //!   provide `rename` when only the `renameat` syscall exists.
 const std = @import("../std.zig");
 const builtin = @import("builtin");
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const maxInt = std.math.maxInt;
 const elf = std.elf;
 const vdso = @import("linux/vdso.zig");
@@ -7411,7 +7411,7 @@ pub const sockaddr = extern struct {
         /// The total size of this structure should be exactly the same as that of struct sockaddr.
         zero: [3]u8 = @splat(0),
         comptime {
-            std.debug.assert(@sizeOf(vm) == @sizeOf(sockaddr));
+            std.lang.assert(@sizeOf(vm) == @sizeOf(sockaddr));
         }
     };
 };

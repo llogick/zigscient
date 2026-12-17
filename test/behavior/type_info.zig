@@ -5,7 +5,7 @@ const mem = std.mem;
 const Type = std.builtin.Type;
 const TypeId = std.builtin.TypeId;
 
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const expect = std.testing.expect;
 
 test "type info: integer, floating point type info" {
@@ -623,7 +623,7 @@ test "type info of tuple of string literal default value" {
     const struct_field_attrs = struct_info.field_attrs[0];
     const struct_field_type = struct_info.field_types[0];
     const value = struct_field_attrs.defaultValue(struct_field_type).?;
-    comptime std.debug.assert(value[0] == 'h');
+    comptime std.lang.assert(value[0] == 'h');
 }
 
 test "@typeInfo function with generic return type and inferred error set" {

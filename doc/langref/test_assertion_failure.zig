@@ -1,4 +1,4 @@
-// This is how std.debug.assert is implemented
+// This is how std.lang.assert is implemented
 fn assert(ok: bool) void {
     if (!ok) unreachable; // assertion failure
 }

@@ -10,8 +10,8 @@ pub fn ArithmeticConversion(comptime A: type, comptime B: type) type {
     const A_Promoted = PromotedIntType(A);
     const B_Promoted = PromotedIntType(B);
     comptime {
-        std.debug.assert(integerRank(A_Promoted) >= integerRank(c_int));
-        std.debug.assert(integerRank(B_Promoted) >= integerRank(c_int));
+        std.lang.assert(integerRank(A_Promoted) >= integerRank(c_int));
+        std.lang.assert(integerRank(B_Promoted) >= integerRank(c_int));
     }
 
     if (A_Promoted == B_Promoted) return A_Promoted;
@@ -149,7 +149,7 @@ pub fn shuffleVectorIndex(comptime this_index: c_int, comptime source_vector_len
 /// the type and denominator is -1. C has undefined behavior for those two cases; this function has safety
 /// checked undefined behavior
 pub fn signedRemainder(numerator: anytype, denominator: anytype) @TypeOf(numerator, denominator) {
-    std.debug.assert(@typeInfo(@TypeOf(numerator, denominator)).int.signedness == .signed);
+    std.lang.assert(@typeInfo(@TypeOf(numerator, denominator)).int.signedness == .signed);
     if (denominator > 0) return @rem(numerator, denominator);
     return numerator - @divTrunc(numerator, denominator) * denominator;
 }

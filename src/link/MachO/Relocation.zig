@@ -159,7 +159,7 @@ pub const Type = enum {
 const Tag = enum { local, @"extern" };
 
 const std = @import("std");
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const macho = std.macho;
 const math = std.math;
 const Writer = std.Io.Writer;

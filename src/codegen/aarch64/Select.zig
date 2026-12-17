@@ -12517,7 +12517,7 @@ pub const CallAbiIterator = struct {
 };
 
 const Air = @import("../../Air.zig");
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const codegen = @import("../../codegen.zig");
 const Constant = @import("../../Value.zig");
 const InternPool = @import("../../InternPool.zig");

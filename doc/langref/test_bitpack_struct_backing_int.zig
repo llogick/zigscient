@@ -1,5 +1,5 @@
 const std = @import("std");
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const expectEqual = std.testing.expectEqual;
 
 const BitpackStruct = bitpack struct(u8) {

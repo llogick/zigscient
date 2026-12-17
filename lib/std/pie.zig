@@ -1,7 +1,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const elf = std.elf;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 
 const R_ALPHA_RELATIVE = 27;
 const R_AMD64_RELATIVE = 8;

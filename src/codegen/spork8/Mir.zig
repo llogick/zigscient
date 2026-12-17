@@ -3,7 +3,7 @@ const InternPool = @import("../../InternPool.zig");
 
 const builtin = @import("builtin");
 const std = @import("std");
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 
 instructions: std.MultiArrayList(Inst).Slice,
 

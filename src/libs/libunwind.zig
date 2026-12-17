@@ -1,6 +1,6 @@
 const std = @import("std");
 const path = std.fs.path;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 
 const target_util = @import("../target.zig");
 const Compilation = @import("../Compilation.zig");

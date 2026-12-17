@@ -1,6 +1,6 @@
 const std = @import("std");
 const builtin = @import("builtin");
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const mem = std.mem;
 const Target = std.Target;
 const WindowsVersion = std.Target.Os.WindowsVersion;

@@ -16,7 +16,7 @@ const builtin = @import("builtin");
 const native_os = builtin.target.os.tag;
 
 const std = @import("../std.zig");
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const testing = std.testing;
 const mem = std.mem;
 const Allocator = std.mem.Allocator;

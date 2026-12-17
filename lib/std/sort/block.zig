@@ -107,7 +107,7 @@ pub fn block(
         fn lessThan(ctx: @TypeOf(context), lhs: T, rhs: T) bool {
             const lt = lessThanFn(ctx, lhs, rhs);
             const gt = lessThanFn(ctx, rhs, lhs);
-            std.debug.assert(!(lt and gt));
+            std.lang.assert(!(lt and gt));
             return lt;
         }
     }.lessThan else lessThanFn;

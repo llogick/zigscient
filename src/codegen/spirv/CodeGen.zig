@@ -8506,7 +8506,7 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Target = std.Target;
 const Signedness = std.lang.Signedness;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const log = std.log.scoped(.codegen);
 
 const builtin = @import("builtin");

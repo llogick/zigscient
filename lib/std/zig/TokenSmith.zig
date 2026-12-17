@@ -16,7 +16,7 @@ tags_len: u16,
 fn symbolLenWeights(t: *TokenSmith, min: u32, reserve: u32) [2]Smith.Weight {
     @disableInstrumentation();
     const space = @as(u32, t.source_buf.len - 1) - t.source_len - reserve;
-    std.debug.assert(space >= 15);
+    std.lang.assert(space >= 15);
     return .{
         .rangeAtMost(u32, min, space, 1),
         .rangeAtMost(u32, min, 15, space),
@@ -248,7 +248,7 @@ pub fn list(t: *TokenSmith) TokenList.Slice {
         .capacity = t.tags_len,
         .pointer_stability = .{},
     };
-    comptime std.debug.assert(slice.ptrs.len == 2);
+    comptime std.lang.assert(slice.ptrs.len == 2);
     slice.ptrs[@backingInt(TokenList.Field.tag)] = @ptrCast(&t.tag_buf);
     slice.ptrs[@backingInt(TokenList.Field.start)] = @ptrCast(&t.start_buf);
     return slice;

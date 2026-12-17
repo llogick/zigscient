@@ -241,7 +241,7 @@ pub const Edwards25519 = struct {
     // NAF could be useful to half the size of precomputation tables, but we intentionally
     // avoid these to keep the Zig Standard Module lightweight.
     fn pcMul(pc: *const [9]Edwards25519, s: [32]u8, comptime vartime: bool) IdentityElementError!Edwards25519 {
-        std.debug.assert(vartime);
+        std.lang.assert(vartime);
         const e = slide(s);
         var q = Edwards25519.identityElement;
         var pos: usize = 2 * 32 - 1;
@@ -470,7 +470,7 @@ pub const Edwards25519 = struct {
     }
 
     fn stringToPoints(comptime n: usize, ctx: []const u8, s: []const u8) [n]Edwards25519 {
-        debug.assert(n <= 2);
+        std.lang.assert(n <= 2);
         const H = crypto.hash.sha2.Sha512;
         const h_l: usize = 48;
         var xctx = ctx;

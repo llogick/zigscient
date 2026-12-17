@@ -1,6 +1,6 @@
 const builtin = @import("builtin");
 const std = @import("std");
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const math = std.math;
 const mem = std.mem;
 

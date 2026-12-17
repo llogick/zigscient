@@ -2,7 +2,7 @@ const CodeSignature = @This();
 
 const std = @import("std");
 const Io = std.Io;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const fs = std.fs;
 const log = std.log.scoped(.link);
 const macho = std.macho;

@@ -1,7 +1,7 @@
 const builtin = @import("builtin");
 const std = @import("../../std.zig");
 
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 
 pub const getprop_path = "/system/bin/getprop";
 

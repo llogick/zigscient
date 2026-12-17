@@ -1,5 +1,5 @@
 const std = @import("../../std.zig");
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const flate = std.compress.flate;
 const testing = std.testing;
 const Writer = std.Io.Writer;

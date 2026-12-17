@@ -22,7 +22,7 @@ test "switch on tagged union" {
     switch (c) {
         .ok => |_, tag| {
             // Because we're in the '.ok' prong, 'tag' is compile-time known to be '.ok':
-            comptime std.debug.assert(tag == .ok);
+            comptime std.lang.assert(tag == .ok);
         },
         .not_ok => unreachable,
     }

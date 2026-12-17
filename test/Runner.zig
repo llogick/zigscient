@@ -4257,7 +4257,7 @@ fn log(
     std.log.defaultLog(level, scope, format, args);
 }
 
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const builtin = @import("builtin");
 const std = @import("std");
 const Pattern = @import("Runner/match.zig").Pattern;

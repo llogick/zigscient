@@ -3,7 +3,7 @@ const Io = std.Io;
 const File = Io.File;
 const Allocator = std.mem.Allocator;
 const pdb = std.pdb;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 
 const Pdb = @This();
 
@@ -240,7 +240,7 @@ pub fn parseInfoStream(self: *Pdb) !void {
 
 pub fn getProcSym(self: *Pdb, module: *Module, address: u64) ?*align(1) pdb.ProcSym {
     _ = self;
-    std.debug.assert(module.populated);
+    std.lang.assert(module.populated);
     var reader: Io.Reader = .fixed(module.symbols);
     while (true) {
         const prefix = reader.takeStructPointer(pdb.RecordPrefix) catch return null;
@@ -751,7 +751,7 @@ pub fn getInlineeSourceLines(self: *Pdb, mod: *Module, inlinee: u32) InlineeSour
 }
 
 pub fn getLineNumberInfo(self: *Pdb, gpa: Allocator, module: *Module, address: u64) !std.debug.SourceLocation {
-    std.debug.assert(module.populated);
+    std.lang.assert(module.populated);
     const subsect_info = module.subsect_info;
 
     var sect_offset: usize = 0;

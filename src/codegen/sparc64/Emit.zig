@@ -3,7 +3,7 @@
 
 const std = @import("std");
 const Endian = std.lang.Endian;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const codegen = @import("../../codegen.zig");
 const link = @import("../../link.zig");
 const Zcu = @import("../../Zcu.zig");

@@ -1,5 +1,5 @@
 const std = @import("std");
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const elf = std.elf;
 const math = std.math;
 const mem = std.mem;

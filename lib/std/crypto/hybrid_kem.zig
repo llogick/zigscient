@@ -106,8 +106,8 @@ pub fn HybridKem(comptime params: Params) type {
         pub const encaps_seed_length = params.PqKem.encaps_seed_length + params.Group.seed_length;
 
         comptime {
-            std.debug.assert(params.Nek == params.PqKem.PublicKey.encoded_length + params.Group.element_length);
-            std.debug.assert(params.Nct == params.PqKem.ciphertext_length + params.Group.element_length);
+            std.lang.assert(params.Nek == params.PqKem.PublicKey.encoded_length + params.Group.element_length);
+            std.lang.assert(params.Nct == params.PqKem.ciphertext_length + params.Group.element_length);
         }
 
         fn expandDecapsKeyG(seed: [params.Nseed]u8) !struct {

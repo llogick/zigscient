@@ -3,7 +3,7 @@ const InstallArtifact = @This();
 const std = @import("std");
 const Io = std.Io;
 const Configuration = std.Build.Configuration;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 
 const Step = @import("../Step.zig");
 const Maker = @import("../../Maker.zig");

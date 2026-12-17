@@ -6,7 +6,7 @@ const Io = std.Io;
 const Dir = std.Io.Dir;
 const mem = std.mem;
 const json = std.json;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const Allocator = std.mem.Allocator;
 
 // All references to other features are based on "zig name" as the key.
@@ -486,7 +486,7 @@ fn processOneTargetInner(io: Io, job: Job) !void {
     }
     try w.writeAll(
         \\    const len = @typeInfo(Feature).@"enum".field_names.len;
-        \\    std.debug.assert(len <= CpuFeature.Set.needed_bit_count);
+        \\    std.lang.assert(len <= CpuFeature.Set.needed_bit_count);
         \\    var result: [len]CpuFeature = undefined;
         \\
     );

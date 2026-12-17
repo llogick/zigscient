@@ -98,7 +98,7 @@ pub fn benchmark(comptime H: anytype, io: Io, bytes: usize, comptime block_size:
     const elapsed_s = @as(f64, @floatFromInt(end - start)) / time.ns_per_s;
     const throughput = @as(u64, @intFromFloat(@as(f64, @floatFromInt(bytes)) / elapsed_s));
 
-    std.debug.assert(rng.random().int(u64) != 0);
+    std.lang.assert(rng.random().int(u64) != 0);
 
     return Result{
         .throughput = throughput,

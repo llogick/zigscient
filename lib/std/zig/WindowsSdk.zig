@@ -1156,7 +1156,7 @@ const MsvcLibDir = struct {
     }
 
     fn verifyLibDir(io: Io, lib_dir_path: []const u8) bool {
-        std.debug.assert(Dir.path.isAbsolute(lib_dir_path)); // should be already handled in `findVia*`
+        std.lang.assert(Dir.path.isAbsolute(lib_dir_path)); // should be already handled in `findVia*`
 
         var dir = Dir.openDirAbsolute(io, lib_dir_path, .{}) catch return false;
         defer dir.close(io);

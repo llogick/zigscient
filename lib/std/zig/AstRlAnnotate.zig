@@ -19,7 +19,7 @@ const Ast = std.zig.Ast;
 const Allocator = std.mem.Allocator;
 const AutoHashMapUnmanaged = std.AutoHashMapUnmanaged;
 const BuiltinFn = std.zig.BuiltinFn;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 
 gpa: Allocator,
 arena: Allocator,

@@ -138,7 +138,7 @@ pub fn benchmarkMac(comptime Mac: anytype, comptime bytes: comptime_int, io: Io)
 const exchanges = [_]Crypto{Crypto{ .ty = crypto.dh.X25519, .name = "x25519" }};
 
 pub fn benchmarkKeyExchange(comptime DhKeyExchange: anytype, comptime exchange_count: comptime_int, io: Io) !u64 {
-    std.debug.assert(DhKeyExchange.shared_length >= DhKeyExchange.secret_length);
+    std.lang.assert(DhKeyExchange.shared_length >= DhKeyExchange.secret_length);
 
     var secret: [DhKeyExchange.shared_length]u8 = undefined;
     random.bytes(secret[0..]);

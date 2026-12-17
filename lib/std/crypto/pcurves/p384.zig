@@ -365,7 +365,7 @@ pub const P384 = struct {
     }
 
     fn pcMul(pc: *const [9]P384, s: [48]u8, comptime vartime: bool) IdentityElementError!P384 {
-        std.debug.assert(vartime);
+        std.lang.assert(vartime);
         const e = slide(4, s);
         var q = P384.identityElement;
         var pos = e.len - 1;

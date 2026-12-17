@@ -1,5 +1,5 @@
 const expectEqual = @import("std").testing.expectEqual;
-const assert = @import("std").debug.assert;
+const assert = @import("std").lang.assert;
 const mem = @import("std").mem;
 
 // array literal

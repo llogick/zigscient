@@ -5,7 +5,7 @@ const std = @import("std");
 const Step = std.Build.Step;
 const Configuration = std.Build.Configuration;
 const LazyPath = std.Build.LazyPath;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 
 step: Step,
 generated_file: Configuration.GeneratedFileIndex,

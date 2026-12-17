@@ -2,7 +2,7 @@
 
 const std = @import("../std.zig");
 const mem = std.mem;
-const debug = std.debug;
+const lang = std.lang;
 
 /// Counter mode.
 ///
@@ -32,10 +32,10 @@ pub fn ctrSlice(
     comptime counter_offset: usize,
     comptime counter_size: usize,
 ) void {
-    debug.assert(dst.len >= src.len);
+    std.lang.assert(dst.len >= src.len);
     const block_length = BlockCipher.block_length;
-    debug.assert(counter_offset + counter_size <= block_length);
-    debug.assert(counter_size > 0 and counter_size <= block_length);
+    std.lang.assert(counter_offset + counter_size <= block_length);
+    std.lang.assert(counter_size > 0 and counter_size <= block_length);
 
     var i: usize = 0;
 

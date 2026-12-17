@@ -5,7 +5,7 @@ const builtin = @import("builtin");
 const std = @import("std");
 const Io = std.Io;
 const testing = std.testing;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const windows = std.os.windows;
 
 test "concurrent vs main prevents deadlock via oversubscription" {
@@ -561,7 +561,7 @@ test "getWin32PathType vs RtlDetermineDosPathNameType_U" {
         const wtf8_len = std.unicode.calcWtf8Len(path);
         try wtf8_buf.ensureTotalCapacity(std.testing.allocator, wtf8_len);
         wtf8_buf.items.len = wtf8_len;
-        std.debug.assert(std.unicode.wtf16LeToWtf8(wtf8_buf.items, path) == wtf8_len);
+        std.lang.assert(std.unicode.wtf16LeToWtf8(wtf8_buf.items, path) == wtf8_len);
 
         const windows_type = RtlDetermineDosPathNameType_U(path);
         const wtf16_type = std.fs.path.getWin32PathType(u16, path);

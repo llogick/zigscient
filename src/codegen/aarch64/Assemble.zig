@@ -3440,7 +3440,7 @@ test "unary vector" {
 
 const aarch64 = @import("../aarch64.zig");
 const Assemble = @This();
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const Instruction = aarch64.encoding.Instruction;
 const std = @import("std");
 const log = std.log.scoped(.@"asm");

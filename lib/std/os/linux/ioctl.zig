@@ -66,5 +66,5 @@ pub fn IOWR(io_type: u8, nr: u8, comptime T: type) u32 {
 }
 
 comptime {
-    std.debug.assert(@bitSizeOf(Request) == 32);
+    std.lang.assert(@bitSizeOf(Request) == 32);
 }

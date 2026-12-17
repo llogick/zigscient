@@ -14,7 +14,7 @@ const math = std.math;
 const mem = std.mem;
 const timing_safe = crypto.timing_safe;
 const testing = std.testing;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const Endian = std.builtin.Endian;
 
 // A Limb is a single digit in a big integer.

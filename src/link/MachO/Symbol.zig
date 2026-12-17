@@ -428,7 +428,7 @@ pub const Extra = struct {
 
 pub const Index = u32;
 
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const macho = std.macho;
 const std = @import("std");
 const Writer = std.Io.Writer;

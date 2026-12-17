@@ -4217,7 +4217,7 @@ fn writeOneFixup(
 }
 
 const std = @import("std");
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const log = std.log.scoped(.link);
 const Allocator = std.mem.Allocator;
 const Io = std.Io;

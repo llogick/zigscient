@@ -20,7 +20,7 @@ const builtin = @import("builtin");
 const std = @import("std");
 const mem = std.mem;
 const math = std.math;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const Io = std.Io;
 const Writer = Io.Writer;
 

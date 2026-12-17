@@ -9,7 +9,7 @@ const Dir = std.Io.Dir;
 const mem = std.mem;
 const process = std.process;
 const EnvMap = std.process.Environ.Map;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const Path = std.Build.Cache.Path;
 const Configuration = std.Build.Configuration;
 

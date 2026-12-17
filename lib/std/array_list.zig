@@ -1,6 +1,6 @@
 const std = @import("std.zig");
 const debug = std.debug;
-const assert = debug.assert;
+const assert = std.lang.assert;
 const testing = std.testing;
 const mem = std.mem;
 const math = std.math;
@@ -790,7 +790,7 @@ pub fn Aligned(comptime T: type, comptime alignment: ?mem.Alignment) type {
         /// Asserts that the capacity is equal to the length + 1.
         /// Never invalidates element pointers.
         pub fn toOwnedSliceSentinelAssert(self: *Self, comptime sentinel: T) SentinelSlice(sentinel) {
-            std.debug.assert(self.items.len + 1 == self.capacity);
+            std.lang.assert(self.items.len + 1 == self.capacity);
             self.appendAssumeCapacity(sentinel);
             const result = self.toOwnedSliceAssert();
             return result[0 .. result.len - 1 :sentinel];
@@ -997,7 +997,7 @@ pub fn Aligned(comptime T: type, comptime alignment: ?mem.Alignment) type {
             len: usize,
             new_items: []const T,
         ) void {
-            std.debug.assert(self.capacity - self.items.len >= new_items.len -| len);
+            std.lang.assert(self.capacity - self.items.len >= new_items.len -| len);
             self.pointer_stability.assertUnlocked();
             const tail = self.items[start + len ..];
             const vacated = self.items[self.items.len - (len -| new_items.len) ..];
@@ -1306,7 +1306,7 @@ pub fn Aligned(comptime T: type, comptime alignment: ?mem.Alignment) type {
         /// May invalidate element pointers.
         /// If succeds it is safe to call `toOwnedSliceSentinelAssert`.
         pub fn shrinkToLenSentinel(self: *Self, gpa: Allocator) Allocator.Error!void {
-            std.debug.assert(self.items.len <= self.capacity);
+            std.lang.assert(self.items.len <= self.capacity);
             const required_len = self.items.len + 1;
             switch (std.math.order(required_len, self.capacity)) {
                 .eq => return,

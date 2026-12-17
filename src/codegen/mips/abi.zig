@@ -1,7 +1,7 @@
 const std = @import("std");
 const Type = @import("../../Type.zig");
 const Zcu = @import("../../Zcu.zig");
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 
 pub const Class = union(enum) {
     memory,
@@ -13,7 +13,7 @@ pub const Context = enum { ret, arg };
 
 pub fn classifyType(ty: Type, zcu: *Zcu, ctx: Context) Class {
     const target = zcu.getTarget();
-    std.debug.assert(ty.hasRuntimeBits(zcu));
+    std.lang.assert(ty.hasRuntimeBits(zcu));
 
     const max_direct_size = target.ptrBitWidth() * 2;
     switch (ty.zigTypeTag(zcu)) {
@@ -64,11 +64,11 @@ pub fn classifyType(ty: Type, zcu: *Zcu, ctx: Context) Class {
             }
         },
         .optional => {
-            std.debug.assert(ty.isPtrLikeOptional(zcu));
+            std.lang.assert(ty.isPtrLikeOptional(zcu));
             return .byval;
         },
         .pointer => {
-            std.debug.assert(!ty.isSlice(zcu));
+            std.lang.assert(!ty.isSlice(zcu));
             return .byval;
         },
         .error_union,

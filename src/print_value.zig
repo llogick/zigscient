@@ -10,7 +10,7 @@ const InternPool = @import("InternPool.zig");
 const Allocator = std.mem.Allocator;
 const Target = std.Target;
 const Writer = std.Io.Writer;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 
 const max_aggregate_items = 100;
 const max_string_len = 256;

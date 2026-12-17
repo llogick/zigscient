@@ -4,7 +4,7 @@ const std = @import("std");
 const Io = std.Io;
 const mem = std.mem;
 const Allocator = std.mem.Allocator;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const Cache = std.Build.Cache;
 
 fn usage(io: Io) noreturn {

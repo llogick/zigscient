@@ -11,7 +11,7 @@
 
 const std = @import("std");
 const Io = std.Io;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const json = std.json;
 const fatal = std.process.fatal;
 const ClangCliParam = std.zig.ClangCliParam;

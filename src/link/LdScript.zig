@@ -444,6 +444,6 @@ const LdScript = @This();
 const Diags = @import("../link.zig").Diags;
 
 const std = @import("std");
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const Path = std.Build.Cache.Path;
 const Allocator = std.mem.Allocator;

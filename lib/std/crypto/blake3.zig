@@ -1194,7 +1194,7 @@ pub const Blake3 = struct {
                     if (run_start == null) {
                         run_start = subtree_start;
                     } else {
-                        std.debug.assert(run_end == subtree_start);
+                        std.lang.assert(run_end == subtree_start);
                     }
                     run_end = subtree_start + subtree_chunks;
                 } else if (chunks_per_cv > 1) {

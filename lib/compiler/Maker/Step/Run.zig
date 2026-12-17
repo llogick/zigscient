@@ -9,7 +9,7 @@ const Dir = std.Io.Dir;
 const EnvMap = std.process.Environ.Map;
 const Io = std.Io;
 const Path = std.Build.Cache.Path;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const mem = std.mem;
 const process = std.process;
 const Allocator = std.mem.Allocator;
@@ -2708,7 +2708,8 @@ fn spawnChildAndCollect(
     // function returns an error because only after this function returns
     // does the logic determine whether the child process termination was
     // success or failure.
-    step.setFailedCommand(gpa, argv, .{
+    step.setFailedCommand(gpa, .{
+        .argv = argv,
         .cwd = cwd_string,
         .child_env = environ_map,
         .parent_env = &graph.environ_map,

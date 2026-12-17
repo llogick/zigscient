@@ -1060,7 +1060,7 @@ pub const rsa = struct {
 
             // emLen = \ceil(emBits/8)
             const emLen = ((emBit - 1) / 8) + 1;
-            std.debug.assert(emLen == em.len);
+            std.lang.assert(emLen == em.len);
 
             // 2.   Let mHash = Hash(M), an octet string of length hLen.
             var mHash: [Hash.digest_length]u8 = undefined;

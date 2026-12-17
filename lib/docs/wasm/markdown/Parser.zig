@@ -20,7 +20,7 @@
 
 const std = @import("std");
 const mem = std.mem;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const isWhitespace = std.ascii.isWhitespace;
 const Allocator = mem.Allocator;
 const expectEqual = std.testing.expectEqual;

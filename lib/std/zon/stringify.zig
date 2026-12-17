@@ -22,7 +22,7 @@
 //! are followed.
 
 const std = @import("std");
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const Writer = std.Io.Writer;
 const Serializer = @import("Serializer.zig");
 

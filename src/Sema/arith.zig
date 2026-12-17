@@ -2437,6 +2437,6 @@ const CompileError = Zcu.CompileError;
 const LazySrcLoc = Zcu.LazySrcLoc;
 
 const std = @import("std");
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const Allocator = std.mem.Allocator;
 const BigIntMutable = std.math.big.int.Mutable;

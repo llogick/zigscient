@@ -8,7 +8,7 @@ const Coverage = std.debug.Coverage;
 const Configuration = std.Build.Configuration;
 const Io = std.Io;
 const abi = std.Build.abi.fuzz;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const fatal = std.process.fatal;
 const log = std.log;
 

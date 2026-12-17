@@ -97,7 +97,7 @@ pub const Params = struct {
     /// Create parameters from ops and mem limits, where mem_limit given in bytes
     pub fn fromLimits(ops_limit: u32, mem_limit: usize) Self {
         const m = mem_limit / 1024;
-        std.debug.assert(m <= max_int);
+        std.lang.assert(m <= max_int);
         return .{ .t = ops_limit, .m = @as(u32, @intCast(m)), .p = 1 };
     }
 };
@@ -127,12 +127,12 @@ fn initHash(
     b2.update(&tmp);
     b2.update(salt);
     const secret = params.secret orelse "";
-    std.debug.assert(secret.len <= max_int);
+    std.lang.assert(secret.len <= max_int);
     mem.writeInt(u32, &tmp, @as(u32, @intCast(secret.len)), .little);
     b2.update(&tmp);
     b2.update(secret);
     const ad = params.ad orelse "";
-    std.debug.assert(ad.len <= max_int);
+    std.lang.assert(ad.len <= max_int);
     mem.writeInt(u32, &tmp, @as(u32, @intCast(ad.len)), .little);
     b2.update(&tmp);
     b2.update(ad);

@@ -43,12 +43,12 @@ pub fn BitcodeWriter(comptime types: []const type) type {
         }
 
         pub fn toOwnedSlice(self: *BcWriter) Error![]const u32 {
-            std.debug.assert(self.bit_count == 0);
+            std.lang.assert(self.bit_count == 0);
             return self.buffer.toOwnedSlice(self.allocator);
         }
 
         pub fn length(self: BcWriter) usize {
-            std.debug.assert(self.bit_count == 0);
+            std.lang.assert(self.bit_count == 0);
             return self.buffer.items.len;
         }
 
@@ -94,7 +94,7 @@ pub fn BitcodeWriter(comptime types: []const type) type {
 
         pub fn writeVbr(self: *BcWriter, value: anytype, comptime vbr_bits: usize) Error!void {
             comptime {
-                std.debug.assert(vbr_bits > 1);
+                std.lang.assert(vbr_bits > 1);
                 if (@bitSizeOf(@TypeOf(value)) > 64) @compileError("Unsupported VBR block type: " ++ @typeName(@TypeOf(value)));
             }
 
@@ -116,7 +116,7 @@ pub fn BitcodeWriter(comptime types: []const type) type {
 
         pub fn bitsVbr(value: anytype, comptime vbr_bits: usize) u16 {
             comptime {
-                std.debug.assert(vbr_bits > 1);
+                std.lang.assert(vbr_bits > 1);
                 if (@bitSizeOf(@TypeOf(value)) > 64) @compileError("Unsupported VBR block type: " ++ @typeName(@TypeOf(value)));
             }
 

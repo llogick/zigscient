@@ -15,7 +15,7 @@ pub fn gcd(a: anytype, b: anytype) @TypeOf(a, b) {
 
     // using an optimised form of Stein's algorithm:
     // https://en.wikipedia.org/wiki/Binary_GCD_algorithm
-    std.debug.assert(a != 0 or b != 0);
+    std.lang.assert(a != 0 or b != 0);
 
     if (a == 0) return b;
     if (b == 0) return a;

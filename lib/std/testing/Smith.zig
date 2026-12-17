@@ -2,7 +2,7 @@
 
 const builtin = @import("builtin");
 const std = @import("../std.zig");
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const fuzz_abi = std.Build.abi.fuzz;
 const Smith = @This();
 

@@ -1,7 +1,7 @@
 const std = @import("std");
 const Ast = std.zig.Ast;
 const Walk = @This();
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const BuiltinFn = std.zig.BuiltinFn;
 
 ast: *const Ast,

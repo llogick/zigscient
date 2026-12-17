@@ -6,7 +6,7 @@ const C = @This();
 
 const std = @import("std");
 const mem = std.mem;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const Allocator = std.mem.Allocator;
 const fs = std.fs;
 const Path = std.Build.Cache.Path;

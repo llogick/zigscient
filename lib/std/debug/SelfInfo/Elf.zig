@@ -532,7 +532,7 @@ const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const Dwarf = std.debug.Dwarf;
 const Error = std.debug.SelfInfoError;
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 
 const builtin = @import("builtin");
 const native_endian = builtin.target.cpu.arch.endian();

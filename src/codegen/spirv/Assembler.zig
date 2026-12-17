@@ -1,5 +1,5 @@
 const std = @import("std");
-const assert = std.debug.assert;
+const assert = std.lang.assert;
 const CodeGen = @import("CodeGen.zig");
 const spec = @import("spec.zig");
 const Opcode = spec.Opcode;
