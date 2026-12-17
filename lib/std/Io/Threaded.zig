@@ -16798,7 +16798,7 @@ fn windowsCreateProcessPathExt(
         // According to the docs, this can only happen if there is not enough room in the
         // buffer to write at least one complete FILE_DIRECTORY_INFORMATION entry.
         // Therefore, this condition should not be possible to hit with the buffer size we use.
-        std.lang.assert(io_status.Information != 0);
+        assert(io_status.Information != 0);
 
         var it = windows.FileInformationIterator(windows.FILE_DIRECTORY_INFORMATION){ .buf = &file_information_buf };
         while (it.next()) |info| {

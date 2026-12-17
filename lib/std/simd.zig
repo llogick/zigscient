@@ -4,9 +4,10 @@
 //! the same operation on multiple elements at once.
 //!
 //! Some functions are known to not work on MIPS.
+const builtin = @import("builtin");
 
 const std = @import("std");
-const builtin = @import("builtin");
+const assert = std.lang.assert;
 
 pub fn suggestVectorLengthForCpu(comptime T: type, comptime cpu: std.Target.Cpu) ?comptime_int {
     @setEvalBranchQuota(2_000);
@@ -214,7 +215,7 @@ pub fn extract(
 ) @Vector(count, std.meta.Child(@TypeOf(vec))) {
     const Child = std.meta.Child(@TypeOf(vec));
 
-    std.lang.assert(@as(comptime_int, @intCast(first)) + @as(comptime_int, @intCast(count)) <= vec.len);
+    assert(@as(comptime_int, @intCast(first)) + @as(comptime_int, @intCast(count)) <= vec.len);
 
     return @shuffle(Child, vec, undefined, iota(i32, count) + @as(@Vector(count, i32), @splat(@intCast(first))));
 }

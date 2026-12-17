@@ -1447,7 +1447,7 @@ test "retain metadata and never unmap" {
         .never_unmap = true,
         .retain_metadata = true,
     }){};
-    defer std.lang.assert(gpa.deinit() == .ok);
+    defer assert(gpa.deinit() == .ok);
     const allocator = gpa.allocator();
 
     const alloc = try allocator.alloc(u8, 8);

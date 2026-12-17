@@ -1,8 +1,10 @@
 //! Allocator that fails after N allocations, useful for making sure out of
 //! memory conditions are handled correctly.
-const std = @import("../std.zig");
-const mem = std.mem;
 const FailingAllocator = @This();
+
+const std = @import("../std.zig");
+const assert = std.lang.assert;
+const mem = std.mem;
 
 alloc_index: usize,
 resize_index: usize,
@@ -132,7 +134,7 @@ fn free(
 
 /// Only valid once `has_induced_failure == true`
 pub fn getStackTrace(self: *FailingAllocator) std.debug.StackTrace {
-    std.lang.assert(self.has_induced_failure);
+    assert(self.has_induced_failure);
     var len: usize = 0;
     while (len < self.stack_addresses.len and self.stack_addresses[len] != 0) {
         len += 1;

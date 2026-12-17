@@ -14,6 +14,7 @@
 //! from the component shared secrets, ciphertext, and public key.
 
 const std = @import("std");
+const assert = std.lang.assert;
 const crypto = std.crypto;
 const fmt = std.fmt;
 
@@ -106,8 +107,8 @@ pub fn HybridKem(comptime params: Params) type {
         pub const encaps_seed_length = params.PqKem.encaps_seed_length + params.Group.seed_length;
 
         comptime {
-            std.lang.assert(params.Nek == params.PqKem.PublicKey.encoded_length + params.Group.element_length);
-            std.lang.assert(params.Nct == params.PqKem.ciphertext_length + params.Group.element_length);
+            assert(params.Nek == params.PqKem.PublicKey.encoded_length + params.Group.element_length);
+            assert(params.Nct == params.PqKem.ciphertext_length + params.Group.element_length);
         }
 
         fn expandDecapsKeyG(seed: [params.Nseed]u8) !struct {

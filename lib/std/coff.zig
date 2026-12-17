@@ -658,7 +658,7 @@ pub const SectionHeader = extern struct {
             }
 
             pub fn fromByteUnits(n: u16) Align {
-                std.lang.assert(std.math.isPowerOfTwo(n));
+                assert(std.math.isPowerOfTwo(n));
                 return @fromBackingInt(@intCast(@ctz(n) + 1));
             }
 

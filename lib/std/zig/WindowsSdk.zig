@@ -2,6 +2,7 @@ const WindowsSdk = @This();
 const builtin = @import("builtin");
 
 const std = @import("std");
+const assert = std.lang.assert;
 const Io = std.Io;
 const Dir = std.Io.Dir;
 const Writer = std.Io.Writer;
@@ -1156,7 +1157,7 @@ const MsvcLibDir = struct {
     }
 
     fn verifyLibDir(io: Io, lib_dir_path: []const u8) bool {
-        std.lang.assert(Dir.path.isAbsolute(lib_dir_path)); // should be already handled in `findVia*`
+        assert(Dir.path.isAbsolute(lib_dir_path)); // should be already handled in `findVia*`
 
         var dir = Dir.openDirAbsolute(io, lib_dir_path, .{}) catch return false;
         defer dir.close(io);

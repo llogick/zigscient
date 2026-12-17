@@ -9,6 +9,7 @@
 const log_f128 = @This();
 
 const std = @import("std");
+const assert = std.lang.assert;
 const float = std.math.float;
 
 pub const log2size = 7;
@@ -84,7 +85,7 @@ pub const Proc2 = struct {
 };
 
 pub fn proc2(comptime p: Proc2, x: f128) f128 {
-    std.lang.assert(Proc2.lo < x and x < Proc2.hi);
+    assert(Proc2.lo < x and x < Proc2.hi);
 
     const f = x - 1.0;
     const g = 1 / (2 + f);
@@ -127,13 +128,13 @@ pub fn proc2(comptime p: Proc2, x: f128) f128 {
 /// Returns (f, k) such that x = f * 2^k and f in [1,2).
 /// Asserts that x is finite and positive.
 pub fn frexp2(x: f128) std.math.Frexp(f128) {
-    std.lang.assert(float.isFinite(x));
-    std.lang.assert(x > 0.0);
+    assert(float.isFinite(x));
+    assert(x > 0.0);
 
     const bits: u128 = @bitCast(x);
     const uexp: i32 = @intCast(bits >> 112);
 
-    std.lang.assert(uexp >= 0);
+    assert(uexp >= 0);
 
     if (uexp == 0) {
         const shift: u7 = @intCast(@clz(bits) - 15);

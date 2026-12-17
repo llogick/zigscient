@@ -1,5 +1,6 @@
 //! Greatest common divisor (https://mathworld.wolfram.com/GreatestCommonDivisor.html)
 const std = @import("std");
+const assert = std.lang.assert;
 
 /// Returns the greatest common divisor (GCD) of two unsigned integers (`a` and `b`) which are not both zero.
 /// For example, the GCD of `8` and `12` is `4`, that is, `gcd(8, 12) == 4`.
@@ -15,7 +16,7 @@ pub fn gcd(a: anytype, b: anytype) @TypeOf(a, b) {
 
     // using an optimised form of Stein's algorithm:
     // https://en.wikipedia.org/wiki/Binary_GCD_algorithm
-    std.lang.assert(a != 0 or b != 0);
+    assert(a != 0 or b != 0);
 
     if (a == 0) return b;
     if (b == 0) return a;

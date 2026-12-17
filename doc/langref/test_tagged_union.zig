@@ -1,4 +1,5 @@
 const std = @import("std");
+const assert = std.lang.assert;
 const expectEqual = std.testing.expectEqual;
 
 const ComplexTypeTag = enum {
@@ -22,7 +23,7 @@ test "switch on tagged union" {
     switch (c) {
         .ok => |_, tag| {
             // Because we're in the '.ok' prong, 'tag' is compile-time known to be '.ok':
-            comptime std.lang.assert(tag == .ok);
+            comptime assert(tag == .ok);
         },
         .not_ok => unreachable,
     }

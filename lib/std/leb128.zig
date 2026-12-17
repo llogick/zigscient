@@ -1,4 +1,5 @@
 const std = @import("std");
+const assert = std.lang.assert;
 const testing = std.testing;
 
 /// The minimum number of bytes required to write `value` as a LEB128.
@@ -21,7 +22,7 @@ pub fn neededBytes(comptime signedness: std.lang.Signedness, value: anytype) usi
         }) {
             switch (signedness) {
                 .signed => {},
-                .unsigned => std.lang.assert(value >= 0),
+                .unsigned => assert(value >= 0),
             }
             return 1;
         } else switch (signedness) {

@@ -1,7 +1,7 @@
 const std = @import("std");
 const common = @import("../common.zig");
 const crypto = std.crypto;
-const lang = std.lang;
+const assert = std.lang.assert;
 const math = std.math;
 const mem = std.mem;
 
@@ -188,7 +188,7 @@ const ScalarDouble = struct {
     x3: Fe,
 
     fn fromBytes(comptime bits: usize, s_: [bits / 8]u8, endian: std.builtin.Endian) ScalarDouble {
-        lang.assert(bits > 0 and bits <= 512 and bits >= Fe.saturated_bits and bits <= Fe.saturated_bits * 3);
+        assert(bits > 0 and bits <= 512 and bits >= Fe.saturated_bits and bits <= Fe.saturated_bits * 3);
 
         var s = s_;
         if (endian == .big) {
@@ -217,7 +217,7 @@ const ScalarDouble = struct {
     }
 
     fn reduce(expanded: ScalarDouble, comptime bits: usize) Scalar {
-        lang.assert(bits > 0 and bits <= Fe.saturated_bits * 3 and bits <= 512);
+        assert(bits > 0 and bits <= Fe.saturated_bits * 3 and bits <= 512);
         var fe = expanded.x1;
         if (bits >= 192) {
             const st1 = Fe.fromInt(1 << 192) catch unreachable;

@@ -3,6 +3,7 @@
 const builtin = @import("builtin");
 
 const std = @import("std");
+const assert = std.lang.assert;
 const Io = std.Io;
 const mem = std.mem;
 const time = std.time;
@@ -138,7 +139,7 @@ pub fn benchmarkMac(comptime Mac: anytype, comptime bytes: comptime_int, io: Io)
 const exchanges = [_]Crypto{Crypto{ .ty = crypto.dh.X25519, .name = "x25519" }};
 
 pub fn benchmarkKeyExchange(comptime DhKeyExchange: anytype, comptime exchange_count: comptime_int, io: Io) !u64 {
-    std.lang.assert(DhKeyExchange.shared_length >= DhKeyExchange.secret_length);
+    assert(DhKeyExchange.shared_length >= DhKeyExchange.secret_length);
 
     var secret: [DhKeyExchange.shared_length]u8 = undefined;
     random.bytes(secret[0..]);

@@ -1,5 +1,7 @@
-const std = @import("std");
 const builtin = @import("builtin");
+
+const std = @import("std");
+const assert = std.lang.assert;
 const crypto = std.crypto;
 const mem = std.mem;
 const meta = std.meta;
@@ -365,7 +367,7 @@ pub const P384 = struct {
     }
 
     fn pcMul(pc: *const [9]P384, s: [48]u8, comptime vartime: bool) IdentityElementError!P384 {
-        std.lang.assert(vartime);
+        assert(vartime);
         const e = slide(4, s);
         var q = P384.identityElement;
         var pos = e.len - 1;

@@ -7411,7 +7411,7 @@ pub const sockaddr = extern struct {
         /// The total size of this structure should be exactly the same as that of struct sockaddr.
         zero: [3]u8 = @splat(0),
         comptime {
-            std.lang.assert(@sizeOf(vm) == @sizeOf(sockaddr));
+            assert(@sizeOf(vm) == @sizeOf(sockaddr));
         }
     };
 };

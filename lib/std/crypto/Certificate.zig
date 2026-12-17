@@ -1,11 +1,21 @@
-buffer: []const u8,
-index: u32,
+const Certificate = @This();
+
+const builtin = @import("builtin");
+
+const std = @import("../std.zig");
+const assert = std.lang.assert;
+const crypto = std.crypto;
+const mem = std.mem;
+const net = std.Io.net;
 
 pub const Bundle = @import("Certificate/Bundle.zig");
 pub const Chain = switch (builtin.os.tag) {
     else => void, // not a shim to also avoid expensive caller logic
     .windows => @import("Certificate/Chain.zig"),
 };
+
+buffer: []const u8,
+index: u32,
 
 pub const Version = enum { v1, v2, v3 };
 
@@ -174,8 +184,6 @@ pub const GeneralNameTag = enum(u5) {
     registeredID = 8,
     _,
 };
-
-const net = @import("../Io/net.zig");
 
 pub const Parsed = struct {
     certificate: Certificate,
@@ -916,12 +924,6 @@ fn verifyEd25519(
     };
 }
 
-const builtin = @import("builtin");
-const std = @import("../std.zig");
-const crypto = std.crypto;
-const mem = std.mem;
-const Certificate = @This();
-
 pub const der = struct {
     pub const Class = enum(u2) {
         universal,
@@ -1060,7 +1062,7 @@ pub const rsa = struct {
 
             // emLen = \ceil(emBits/8)
             const emLen = ((emBit - 1) / 8) + 1;
-            std.lang.assert(emLen == em.len);
+            assert(emLen == em.len);
 
             // 2.   Let mHash = Hash(M), an octet string of length hLen.
             var mHash: [Hash.digest_length]u8 = undefined;

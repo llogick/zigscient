@@ -7,6 +7,7 @@ const builtin = @import("builtin");
 const is_le = builtin.target.cpu.arch.endian() == .little;
 
 const std = @import("std");
+const assert = std.lang.assert;
 const Io = std.Io;
 const File = std.Io.File;
 const Writer = std.Io.Writer;
@@ -605,9 +606,9 @@ pub const Diagnostics = struct {
     pub fn nextFilename(self: *Diagnostics, name: []const u8) error{OutOfMemory}!void {
         if (!self.saw_first_file) {
             self.saw_first_file = true;
-            std.lang.assert(self.root_dir.len == 0);
+            assert(self.root_dir.len == 0);
             const root_len = std.mem.findScalar(u8, name, '/') orelse return;
-            std.lang.assert(root_len > 0);
+            assert(root_len > 0);
             self.root_dir = try self.allocator.dupe(u8, name[0..root_len]);
         } else if (self.root_dir.len > 0) {
             if (!filenameInRoot(name, self.root_dir)) {

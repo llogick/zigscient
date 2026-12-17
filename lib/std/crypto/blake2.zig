@@ -1,7 +1,9 @@
 const std = @import("../std.zig");
+const assert = std.lang.assert;
 const mem = std.mem;
 const math = std.math;
 const lang = std.lang;
+
 const htest = @import("test.zig");
 
 const RoundParam = struct {
@@ -73,7 +75,7 @@ pub fn Blake2s(comptime out_bits: usize) type {
         buf_len: u8,
 
         pub fn init(options: Options) Self {
-            comptime std.lang.assert(8 <= out_bits and out_bits <= 256);
+            comptime assert(8 <= out_bits and out_bits <= 256);
 
             var d: Self = undefined;
             d.h = iv;
@@ -521,7 +523,7 @@ pub fn Blake2b(comptime out_bits: usize) type {
         buf_len: u8,
 
         pub fn init(options: Options) Self {
-            comptime std.lang.assert(8 <= out_bits and out_bits <= 512);
+            comptime assert(8 <= out_bits and out_bits <= 512);
 
             var d: Self = undefined;
             d.h = iv;

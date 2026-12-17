@@ -4069,9 +4069,9 @@ fn lldiv0p5(quo: []Limb, rem: *Limb, a: []const Limb, b: HalfLimb) void {
 /// if a and r overlaps, then r.ptr >= a.ptr is asserted
 /// r must have the capacity to store a << shift
 fn llshl(r: []Limb, a: []const Limb, shift: usize) usize {
-    std.lang.assert(a.len >= 1);
+    assert(a.len >= 1);
     if (slicesOverlap(a, r))
-        std.lang.assert(@intFromPtr(r.ptr) >= @intFromPtr(a.ptr));
+        assert(@intFromPtr(r.ptr) >= @intFromPtr(a.ptr));
 
     if (shift == 0) {
         if (a.ptr != r.ptr) @memmove(r[0..a.len], a);
@@ -4094,9 +4094,9 @@ fn llshl(r: []Limb, a: []const Limb, shift: usize) usize {
     // This is useful for the implementation of `shiftLeftSat`.
     const overflows = a[a.len - 1] >> opposite_bit_shift != 0;
     if (overflows) {
-        std.lang.assert(r.len >= a.len + 1);
+        assert(r.len >= a.len + 1);
     } else {
-        std.lang.assert(r.len >= a.len);
+        assert(r.len >= a.len);
     }
 
     var i: usize = a.len;
@@ -4121,12 +4121,12 @@ fn llshl(r: []Limb, a: []const Limb, shift: usize) usize {
 /// See tests below for examples of behaviour
 fn llshr(r: []Limb, a: []const Limb, shift: usize) usize {
     if (slicesOverlap(a, r))
-        std.lang.assert(@intFromPtr(r.ptr) <= @intFromPtr(a.ptr));
+        assert(@intFromPtr(r.ptr) <= @intFromPtr(a.ptr));
 
     if (a.len == 0) return 0;
 
     if (shift == 0) {
-        std.lang.assert(r.len >= a.len);
+        assert(r.len >= a.len);
 
         if (a.ptr != r.ptr) @memmove(r[0..a.len], a);
         return a.len;
@@ -4155,7 +4155,7 @@ fn llshr(r: []Limb, a: []const Limb, shift: usize) usize {
 
     // if the most significant limb becomes 0 after the shift
     const shrink = a[a.len - 1] >> bit_shift == 0;
-    std.lang.assert(r.len >= a.len - @intFromBool(shrink));
+    assert(r.len >= a.len - @intFromBool(shrink));
 
     var i: usize = 0;
     while (i < a.len - 1) : (i += 1) {
@@ -4832,7 +4832,7 @@ fn testOneShiftCaseNoAliasing(func: fn ([]Limb, []const Limb, usize) usize, case
     const expected = case[1];
     const data = case[2];
 
-    std.lang.assert(expected.len <= 20);
+    assert(expected.len <= 20);
 
     const len = func(&r, data, shift);
 
@@ -4853,7 +4853,7 @@ fn testOneShiftCaseAliasing(func: fn ([]Limb, []const Limb, usize) usize, case: 
         const expected = case[1];
         const data = case[2];
 
-        std.lang.assert(expected.len <= 20);
+        assert(expected.len <= 20);
 
         @memset(&r, padding);
         const final_limb_base: usize = @intCast(base + shift_direction * @as(isize, @intCast(limb_shift)));

@@ -95,7 +95,7 @@ pub const IpAddress = extern union {
 /// GUIDs are align(8) unless otherwise specified.
 pub const Guid = extern struct {
     comptime {
-        std.lang.assert(std.mem.Alignment.of(Guid) == .@"8");
+        assert(std.mem.Alignment.of(Guid) == .@"8");
     }
 
     time_low: u32 align(8),
@@ -171,7 +171,7 @@ pub const Time = extern struct {
     _pad2: u8,
 
     comptime {
-        std.lang.assert(@sizeOf(Time) == 16);
+        assert(@sizeOf(Time) == 16);
     }
 
     /// Time is to be interpreted as local time

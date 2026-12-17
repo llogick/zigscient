@@ -1,7 +1,8 @@
 const std = @import("std");
+const assert = std.lang.assert;
 
 pub fn main() void {
-    std.lang.assert(false);
+    assert(false);
 }
 
 // exe=fail

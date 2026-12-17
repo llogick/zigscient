@@ -1,6 +1,7 @@
 const builtin = @import("builtin");
 
 const std = @import("std");
+const assert = std.lang.assert;
 const fmt = std.fmt;
 const mem = std.mem;
 const Io = std.Io;
@@ -1194,7 +1195,7 @@ pub const Blake3 = struct {
                     if (run_start == null) {
                         run_start = subtree_start;
                     } else {
-                        std.lang.assert(run_end == subtree_start);
+                        assert(run_end == subtree_start);
                     }
                     run_end = subtree_start + subtree_chunks;
                 } else if (chunks_per_cv > 1) {

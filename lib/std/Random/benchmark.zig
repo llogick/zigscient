@@ -3,6 +3,7 @@
 const builtin = @import("builtin");
 
 const std = @import("std");
+const assert = std.lang.assert;
 const Io = std.Io;
 const time = std.time;
 const Random = std.Random;
@@ -98,7 +99,7 @@ pub fn benchmark(comptime H: anytype, io: Io, bytes: usize, comptime block_size:
     const elapsed_s = @as(f64, @floatFromInt(end - start)) / time.ns_per_s;
     const throughput = @as(u64, @intFromFloat(@as(f64, @floatFromInt(bytes)) / elapsed_s));
 
-    std.lang.assert(rng.random().int(u64) != 0);
+    assert(rng.random().int(u64) != 0);
 
     return Result{
         .throughput = throughput,

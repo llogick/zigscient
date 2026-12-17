@@ -1,5 +1,7 @@
 const builtin = @import("builtin");
+
 const std = @import("std");
+const assert = std.lang.assert;
 const crypto = std.crypto;
 const asn1 = crypto.codecs.asn1;
 const fmt = std.fmt;
@@ -184,7 +186,7 @@ pub fn Ecdsa(comptime C: type, comptime H: type) type {
                 const h_len = @max(Hash.digest_length, scalar_encoded_length);
                 var h: [h_len]u8 = @as([h_len - Hash.digest_length]u8, @splat(0)) ++ msg_hash;
 
-                std.lang.assert(h.len >= scalar_encoded_length);
+                assert(h.len >= scalar_encoded_length);
                 const z = reduceToScalar(scalar_encoded_length, h[0..scalar_encoded_length].*);
 
                 const k = deterministicScalar(msg_hash, self.secret_key.bytes, self.noise);
@@ -261,7 +263,7 @@ pub fn Ecdsa(comptime C: type, comptime H: type) type {
 
                 const Fe = Curve.Fe;
                 const n = Curve.scalar.field_order;
-                comptime std.lang.assert(n < Fe.field_order and Fe.field_order < 2 * n);
+                comptime assert(n < Fe.field_order and Fe.field_order < 2 * n);
                 const r = Fe.fromBytes(self.r.toBytes(.little), .little) catch unreachable;
                 if (v.x.equivalent(r.mul(v.z))) return;
                 if (r.toInt() < Fe.field_order - n) {

@@ -1,4 +1,5 @@
 const std = @import("std");
+const assert = std.lang.assert;
 const debug = std.debug;
 const ArenaAllocator = std.heap.ArenaAllocator;
 const StringArrayHashMap = std.array_hash_map.String;
@@ -81,7 +82,7 @@ pub const Value = union(enum) {
 
         while (true) {
             // Assert the stack grammar at the top of the stack.
-            std.lang.assert(stack.items.len == 0 or
+            assert(stack.items.len == 0 or
                 stack.items[stack.items.len - 1] == .array or
                 (stack.items[stack.items.len - 2] == .object and stack.items[stack.items.len - 1] == .string));
 
@@ -135,7 +136,7 @@ fn handleCompleteValue(stack: *Array, allocator: Allocator, source: anytype, val
     var value = value_;
     while (true) {
         // Assert the stack grammar at the top of the stack.
-        std.lang.assert(stack.items[stack.items.len - 1] == .array or
+        assert(stack.items[stack.items.len - 1] == .array or
             (stack.items[stack.items.len - 2] == .object and stack.items[stack.items.len - 1] == .string));
         switch (stack.items[stack.items.len - 1]) {
             .string => |key| {

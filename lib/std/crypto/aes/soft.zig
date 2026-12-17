@@ -1,6 +1,8 @@
 const std = @import("../../std.zig");
+const assert = std.lang.assert;
 const math = std.math;
 const mem = std.mem;
+
 const bitsliced = @import("bitsliced.zig");
 
 const side_channels_mitigations = std.options.side_channels_mitigations;
@@ -477,7 +479,7 @@ pub fn BlockVec(comptime blocks_count: comptime_int) type {
 }
 
 fn KeySchedule(comptime Aes: type) type {
-    std.lang.assert(Aes.rounds == 10 or Aes.rounds == 14);
+    assert(Aes.rounds == 10 or Aes.rounds == 14);
     const key_length = Aes.key_bits / 8;
     const rounds = Aes.rounds;
 
@@ -577,7 +579,7 @@ fn bitslicedOperation(
 
 /// A context to perform encryption using the standard AES key schedule.
 pub fn AesEncryptCtx(comptime Aes: type) type {
-    std.lang.assert(Aes.key_bits == 128 or Aes.key_bits == 256);
+    assert(Aes.key_bits == 128 or Aes.key_bits == 256);
     const rounds = Aes.rounds;
 
     return struct {
@@ -639,7 +641,7 @@ pub fn AesEncryptCtx(comptime Aes: type) type {
 
 /// A context to perform decryption using the standard AES key schedule.
 pub fn AesDecryptCtx(comptime Aes: type) type {
-    std.lang.assert(Aes.key_bits == 128 or Aes.key_bits == 256);
+    assert(Aes.key_bits == 128 or Aes.key_bits == 256);
     const rounds = Aes.rounds;
 
     return struct {

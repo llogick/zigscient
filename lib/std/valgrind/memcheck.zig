@@ -1,4 +1,5 @@
 const std = @import("../std.zig");
+const assert = std.lang.assert;
 const testing = std.testing;
 const valgrind = std.valgrind;
 
@@ -188,7 +189,7 @@ test countLeakBlocks {
 /// The metadata is not copied in cases 0, 2 or 3 so it should be
 /// impossible to segfault your system by using this call.
 pub fn getVbits(zza: []u8, zzvbits: []u8) u2 {
-    std.lang.assert(zzvbits.len >= zza.len / 8);
+    assert(zzvbits.len >= zza.len / 8);
     return @as(u2, @intCast(doClientRequestExpr(0, .GetVbits, @intFromPtr(zza.ptr), @intFromPtr(zzvbits.ptr), zza.len, 0, 0)));
 }
 
@@ -201,7 +202,7 @@ pub fn getVbits(zza: []u8, zzvbits: []u8) u2 {
 /// The metadata is not copied in cases 0, 2 or 3 so it should be
 /// impossible to segfault your system by using this call.
 pub fn setVbits(zzvbits: []u8, zza: []u8) u2 {
-    std.lang.assert(zzvbits.len >= zza.len / 8);
+    assert(zzvbits.len >= zza.len / 8);
     return @as(u2, @intCast(doClientRequestExpr(0, .SetVbits, @intFromPtr(zza.ptr), @intFromPtr(zzvbits.ptr), zza.len, 0, 0)));
 }
 

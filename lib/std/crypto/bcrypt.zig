@@ -1,4 +1,5 @@
 const std = @import("std");
+const assert = std.lang.assert;
 const base64 = std.base64;
 const crypto = std.crypto;
 const lang = std.lang;
@@ -394,7 +395,7 @@ pub const State = struct {
     }
 
     fn encrypt(state: *const State, data: []u32) void {
-        std.lang.assert(data.len % 2 == 0);
+        assert(data.len % 2 == 0);
         var i: usize = 0;
         while (i < data.len) : (i += 2) {
             var halves = Halves{ .l = data[i], .r = data[i + 1] };
@@ -645,7 +646,7 @@ const crypt_format = struct {
             "{s}b${d}{d}${s}{s}",
             .{ prefix, params.rounds_log / 10, params.rounds_log % 10, salt_str, ct_str },
         ) catch unreachable;
-        std.lang.assert(s.len == s_buf.len);
+        assert(s.len == s_buf.len);
         return s_buf;
     }
 };

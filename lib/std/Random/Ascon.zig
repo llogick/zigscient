@@ -9,6 +9,7 @@
 //! - Ascon https://ascon.iaik.tugraz.at/files/asconv12-nist.pdf
 
 const std = @import("std");
+const assert = std.lang.assert;
 const mem = std.mem;
 const Self = @This();
 
@@ -28,7 +29,7 @@ pub fn init(secret_seed: [secret_seed_length]u8) Self {
 
 /// Inserts entropy to refresh the internal state.
 pub fn addEntropy(self: *Self, bytes: []const u8) void {
-    comptime std.lang.assert(secret_seed_length % rate == 0);
+    comptime assert(secret_seed_length % rate == 0);
     var i: usize = 0;
     while (i + rate < bytes.len) : (i += rate) {
         self.state.addBytes(bytes[i..][0..rate]);

@@ -43,7 +43,7 @@ pub fn next(self: *Tokenizer) ?Token {
                     self.state = .target_space;
 
                     const bytes = self.bytes[start..self.index];
-                    std.lang.assert(bytes.len != 0);
+                    assert(bytes.len != 0);
                     self.index += 1;
 
                     return finishTarget(must_resolve, bytes);

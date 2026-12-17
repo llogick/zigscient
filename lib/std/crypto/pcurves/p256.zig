@@ -1,4 +1,5 @@
 const std = @import("std");
+const assert = std.lang.assert;
 const crypto = std.crypto;
 const mem = std.mem;
 const meta = std.meta;
@@ -331,16 +332,16 @@ pub const P256 = struct {
             x.* += carry;
             carry = (x.* + 8) >> 4;
             x.* -= carry * 16;
-            std.lang.assert(x.* >= -8 and x.* <= 8);
+            assert(x.* >= -8 and x.* <= 8);
         }
         e[64] = carry;
         // Now, e[*] is between -8 and 8, including e[64]
-        std.lang.assert(carry >= -8 and carry <= 8);
+        assert(carry >= -8 and carry <= 8);
         return e;
     }
 
     fn pcMul(pc: *const [9]P256, s: [32]u8, comptime vartime: bool) IdentityElementError!P256 {
-        std.lang.assert(vartime);
+        assert(vartime);
         const e = slide(s);
         var q = P256.identityElement;
         var pos = e.len - 1;

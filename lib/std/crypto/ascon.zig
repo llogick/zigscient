@@ -7,14 +7,16 @@
 //!
 //! It is not meant to be used directly, but as a building block for symmetric cryptography.
 
-const std = @import("std");
 const builtin = @import("builtin");
+const native_endian = builtin.cpu.arch.endian();
+
+const std = @import("std");
+const assert = std.lang.assert;
 const crypto = std.crypto;
 const lang = std.lang;
 const mem = std.mem;
 const testing = std.testing;
 const rotr = std.math.rotr;
-const native_endian = builtin.cpu.arch.endian();
 
 /// An Ascon state.
 ///
@@ -174,7 +176,7 @@ pub fn State(comptime endian: std.builtin.Endian) type {
         ///
         /// Requires: out.len == in.len
         pub fn xorBytes(self: *Self, out: []u8, in: []const u8) void {
-            std.lang.assert(out.len == in.len);
+            assert(out.len == in.len);
 
             var i: usize = 0;
             while (i + 8 <= in.len) : (i += 8) {
@@ -239,7 +241,7 @@ pub fn State(comptime endian: std.builtin.Endian) type {
         /// provide forward security (ratcheting).
         pub fn permuteRatchet(state: *Self, comptime rounds: u4, comptime rate: u6) void {
             const capacity = block_bytes - rate;
-            std.lang.assert(capacity > 0 and capacity % 8 == 0); // capacity must be a multiple of 64 bits
+            assert(capacity > 0 and capacity % 8 == 0); // capacity must be a multiple of 64 bits
             var mask: [capacity / 8]u64 = undefined;
             inline for (&mask, state.st[state.st.len - mask.len ..]) |*m, x| m.* = x;
             state.permuteR(rounds);
@@ -419,7 +421,7 @@ pub const AsconAead128 = struct {
     ///
     /// Note: The ciphertext and tag must be transmitted together for decryption
     pub fn encrypt(c: []u8, tag: *[tag_length]u8, m: []const u8, ad: []const u8, npub: [nonce_length]u8, k: [key_length]u8) void {
-        std.lang.assert(c.len == m.len);
+        assert(c.len == m.len);
 
         var state = AeadState.init(k, npub);
 
@@ -500,7 +502,7 @@ pub const AsconAead128 = struct {
     ///
     /// Note: On authentication failure, the output buffer is securely zeroed
     pub fn decrypt(m: []u8, c: []const u8, tag: [tag_length]u8, ad: []const u8, npub: [nonce_length]u8, k: [key_length]u8) AuthenticationError!void {
-        std.lang.assert(m.len == c.len);
+        assert(m.len == c.len);
 
         var state = AeadState.init(k, npub);
 
@@ -734,7 +736,7 @@ pub const AsconXof128 = struct {
     ///
     /// Note: Cannot be called after squeeze() has been called
     pub fn update(self: *AsconXof128, b: []const u8) void {
-        std.lang.assert(!self.squeezed); // Cannot update after squeezing
+        assert(!self.squeezed); // Cannot update after squeezing
 
         var i: usize = 0;
 
@@ -817,7 +819,7 @@ pub const AsconCxof128 = struct {
     ///
     /// Note: Different customization strings produce independent XOF instances
     pub fn init(options: Options) AsconCxof128 {
-        std.lang.assert(options.custom.len <= max_custom_length);
+        assert(options.custom.len <= max_custom_length);
 
         // IV for Ascon-CXOF128: 0x0000080000cc0004
         const iv: u64 = 0x0000080000cc0004;
@@ -888,7 +890,7 @@ pub const AsconCxof128 = struct {
     ///
     /// Note: Cannot be called after squeeze() has been called
     pub fn update(self: *AsconCxof128, b: []const u8) void {
-        std.lang.assert(!self.squeezed); // Cannot update after squeezing
+        assert(!self.squeezed); // Cannot update after squeezing
 
         var i: usize = 0;
 

@@ -1953,7 +1953,7 @@ pub fn log2(x: anytype) @TypeOf(x) {
     return switch (@typeInfo(T)) {
         .comptime_float, .float => @log2(x),
         .comptime_int => comptime {
-            std.lang.assert(x > 0);
+            assert(x > 0);
             var x_shifted = x;
             // First, calculate floorPowerOfTwo(x)
             var shift_amt = 1;
@@ -2188,7 +2188,7 @@ pub fn log10_int(x: anytype) Log2Int(@TypeOf(x)) {
     if (@typeInfo(T) != .int or @typeInfo(T).int.signedness != .unsigned)
         @compileError("log10_int requires an unsigned integer, found " ++ @typeName(T));
 
-    std.lang.assert(x != 0);
+    assert(x != 0);
 
     const bit_size = @typeInfo(T).int.bits;
 

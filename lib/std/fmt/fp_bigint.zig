@@ -1,4 +1,5 @@
 const std = @import("std");
+const assert = std.lang.assert;
 
 pub const BigInt = struct {
     pub const Limb = u32;
@@ -40,7 +41,7 @@ pub const BigInt = struct {
     }
 
     pub fn mul(b: *BigInt, m: Limb) void {
-        std.lang.assert(m != 0);
+        assert(m != 0);
         var c: DoubleLimb = 0;
         for (b.limbs[0..b.len]) |*l| {
             const p = @as(DoubleLimb, l.*) * m + c;
@@ -97,14 +98,14 @@ pub const BigInt = struct {
         const limb_i = k / limb_bits;
         const bit_shift: LimbShift = @intCast(k % limb_bits);
         if (limb_i >= b.len) return 0;
-        std.lang.assert(b.len <= limb_i + 2);
+        assert(b.len <= limb_i + 2);
 
         var w: DoubleLimb = b.limbs[limb_i];
         if (limb_i + 1 < b.len) {
             w |= @as(DoubleLimb, b.limbs[limb_i + 1]) << limb_bits;
         }
         const r = w >> bit_shift;
-        std.lang.assert(r <= std.math.maxInt(Limb));
+        assert(r <= std.math.maxInt(Limb));
 
         b.limbs[limb_i] &= (@as(Limb, 1) << bit_shift) - 1;
         b.len = limb_i + 1;

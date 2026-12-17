@@ -1639,7 +1639,7 @@ pub fn attachSegfaultHandler() void {
 fn resetSegfaultHandler() void {
     if (native_os == .windows) {
         if (windows_segfault_handle) |handle| {
-            std.lang.assert(windows.ntdll.RtlRemoveVectoredExceptionHandler(handle) != 0);
+            assert(windows.ntdll.RtlRemoveVectoredExceptionHandler(handle) != 0);
             windows_segfault_handle = null;
         }
         return;
@@ -1836,7 +1836,7 @@ pub fn ConfigurableTrace(comptime size: usize, comptime stack_frame_count: usize
         pub const add = if (enabled) addNoInline else addNoOp;
 
         pub noinline fn addNoInline(t: *@This(), note: []const u8) void {
-            comptime std.lang.assert(enabled);
+            comptime assert(enabled);
             return addAddr(t, @returnAddress(), note);
         }
 
@@ -1919,43 +1919,43 @@ pub const SafetyLock = struct {
     /// Exclusive. Use when mutating data.
     pub fn lock(l: *SafetyLock) void {
         if (!runtime_safety) return;
-        std.lang.assert(l.state == .unlocked);
+        assert(l.state == .unlocked);
         l.state = .exclusive;
     }
 
     pub fn unlock(l: *SafetyLock) void {
         if (!runtime_safety) return;
-        std.lang.assert(l.state == .exclusive);
+        assert(l.state == .exclusive);
         l.state = .unlocked;
     }
 
     /// Use when consuming data in a read-only manner.
     pub fn lockShared(l: *SafetyLock) void {
         if (!runtime_safety) return;
-        std.lang.assert(l.state != .exclusive);
+        assert(l.state != .exclusive);
         l.state = @fromBackingInt(@backingInt(l.state) + 1);
-        std.lang.assert(l.state.isShared()); // Catch overflow to `exclusive`.
+        assert(l.state.isShared()); // Catch overflow to `exclusive`.
     }
 
     pub fn unlockShared(l: *SafetyLock) void {
         if (!runtime_safety) return;
-        std.lang.assert(l.state.isShared());
+        assert(l.state.isShared());
         l.state = @fromBackingInt(@backingInt(l.state) - 1);
     }
 
     pub fn assertUnlocked(l: SafetyLock) void {
         if (!runtime_safety) return;
-        std.lang.assert(l.state == .unlocked);
+        assert(l.state == .unlocked);
     }
 
     pub fn assertLocked(l: SafetyLock) void {
         if (!runtime_safety) return;
-        std.lang.assert(l.state == .exclusive);
+        assert(l.state == .exclusive);
     }
 
     pub fn assertLockedShared(l: SafetyLock) void {
         if (!runtime_safety) return;
-        std.lang.assert(l.state.isShared());
+        assert(l.state.isShared());
     }
 };
 

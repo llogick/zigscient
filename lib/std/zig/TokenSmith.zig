@@ -1,11 +1,12 @@
 //! Generates a list of tokens and a valid corresponding source.
 //! Smithed intertoken content is a non-goal of this.
+const TokenSmith = @This();
 
 const std = @import("../std.zig");
+const assert = std.lang.assert;
 const Smith = std.testing.Smith;
 const Token = std.zig.Token;
 const TokenList = std.zig.Ast.TokenList;
-const TokenSmith = @This();
 
 source_buf: [4096]u8,
 source_len: u32,
@@ -16,7 +17,7 @@ tags_len: u16,
 fn symbolLenWeights(t: *TokenSmith, min: u32, reserve: u32) [2]Smith.Weight {
     @disableInstrumentation();
     const space = @as(u32, t.source_buf.len - 1) - t.source_len - reserve;
-    std.lang.assert(space >= 15);
+    assert(space >= 15);
     return .{
         .rangeAtMost(u32, min, space, 1),
         .rangeAtMost(u32, min, 15, space),
@@ -248,7 +249,7 @@ pub fn list(t: *TokenSmith) TokenList.Slice {
         .capacity = t.tags_len,
         .pointer_stability = .{},
     };
-    comptime std.lang.assert(slice.ptrs.len == 2);
+    comptime assert(slice.ptrs.len == 2);
     slice.ptrs[@backingInt(TokenList.Field.tag)] = @ptrCast(&t.tag_buf);
     slice.ptrs[@backingInt(TokenList.Field.start)] = @ptrCast(&t.start_buf);
     return slice;

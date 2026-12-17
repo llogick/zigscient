@@ -7,6 +7,7 @@
 //! * The build runner communicates with the web interface over a WebSocket connection
 //! * The build runner communicates with `libfuzzer` over a shared memory-mapped file
 const std = @import("std");
+const assert = std.lang.assert;
 
 // Check that no WebSocket message type has implicit padding bits. This ensures we never send any
 // undefined bits over the wire, and also helps validate that the layout doesn't differ between, for
@@ -14,9 +15,9 @@ const std = @import("std");
 comptime {
     const check = struct {
         fn check(comptime T: type) void {
-            std.lang.assert(@typeInfo(T) == .@"struct");
-            std.lang.assert(@typeInfo(T).@"struct".layout == .@"extern");
-            std.lang.assert(std.meta.hasUniqueRepresentation(T));
+            assert(@typeInfo(T) == .@"struct");
+            assert(@typeInfo(T).@"struct".layout == .@"extern");
+            assert(std.meta.hasUniqueRepresentation(T));
         }
     }.check;
 
@@ -301,7 +302,7 @@ pub const fuzz = struct {
 
         /// `inline` to propogate comptimeness
         pub inline fn rangeAtMost(T: type, at_least: T, at_most: T, weight: u64) Weight {
-            std.lang.assert(intFromValue(at_least) <= intFromValue(at_most));
+            assert(intFromValue(at_least) <= intFromValue(at_most));
             return .{
                 .min = intFromValue(at_least),
                 .max = intFromValue(at_most),
@@ -311,7 +312,7 @@ pub const fuzz = struct {
 
         /// `inline` to propogate comptimeness
         pub inline fn rangeLessThan(T: type, at_least: T, less_than: T, weight: u64) Weight {
-            std.lang.assert(intFromValue(at_least) < intFromValue(less_than));
+            assert(intFromValue(at_least) < intFromValue(less_than));
             return .{
                 .min = intFromValue(at_least),
                 .max = intFromValue(less_than) - 1,

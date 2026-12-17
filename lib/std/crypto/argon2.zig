@@ -5,6 +5,7 @@
 const builtin = @import("builtin");
 
 const std = @import("std");
+const assert = std.lang.assert;
 const blake2 = crypto.hash.blake2;
 const crypto = std.crypto;
 const Io = std.Io;
@@ -97,7 +98,7 @@ pub const Params = struct {
     /// Create parameters from ops and mem limits, where mem_limit given in bytes
     pub fn fromLimits(ops_limit: u32, mem_limit: usize) Self {
         const m = mem_limit / 1024;
-        std.lang.assert(m <= max_int);
+        assert(m <= max_int);
         return .{ .t = ops_limit, .m = @as(u32, @intCast(m)), .p = 1 };
     }
 };
@@ -127,12 +128,12 @@ fn initHash(
     b2.update(&tmp);
     b2.update(salt);
     const secret = params.secret orelse "";
-    std.lang.assert(secret.len <= max_int);
+    assert(secret.len <= max_int);
     mem.writeInt(u32, &tmp, @as(u32, @intCast(secret.len)), .little);
     b2.update(&tmp);
     b2.update(secret);
     const ad = params.ad orelse "";
-    std.lang.assert(ad.len <= max_int);
+    assert(ad.len <= max_int);
     mem.writeInt(u32, &tmp, @as(u32, @intCast(ad.len)), .little);
     b2.update(&tmp);
     b2.update(ad);

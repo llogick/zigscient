@@ -75,7 +75,7 @@ fn SipHashStateless(comptime T: type, comptime c_rounds: usize, comptime d_round
         }
 
         fn update(self: *Self, b: []const u8) void {
-            std.lang.assert(b.len % 8 == 0);
+            assert(b.len % 8 == 0);
 
             var off: usize = 0;
             while (off < b.len) : (off += 8) {
@@ -87,7 +87,7 @@ fn SipHashStateless(comptime T: type, comptime c_rounds: usize, comptime d_round
         }
 
         fn final(self: *Self, b: []const u8) T {
-            std.lang.assert(b.len < 8);
+            assert(b.len < 8);
 
             self.msg_len +%= @as(u8, @truncate(b.len));
 

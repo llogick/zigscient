@@ -1,4 +1,5 @@
 const std = @import("std");
+const assert = std.lang.assert;
 const crypto = std.crypto;
 const math = std.math;
 const mem = std.mem;
@@ -343,11 +344,11 @@ pub const Secp256k1 = struct {
             x.* += carry;
             carry = (x.* + 8) >> 4;
             x.* -= carry * 16;
-            std.lang.assert(x.* >= -8 and x.* <= 8);
+            assert(x.* >= -8 and x.* <= 8);
         }
         e[64] = carry;
         // Now, e[*] is between -8 and 8, including e[64]
-        std.lang.assert(carry >= -8 and carry <= 8);
+        assert(carry >= -8 and carry <= 8);
         return e;
     }
 

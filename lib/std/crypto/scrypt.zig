@@ -3,6 +3,7 @@
 // https://github.com/Tarsnap/scrypt
 
 const std = @import("std");
+const assert = std.lang.assert;
 const crypto = std.crypto;
 const fmt = std.fmt;
 const math = std.math;
@@ -365,7 +366,7 @@ const crypt_format = struct {
             }
 
             fn decode(dst: []u8, src: []const u8) !void {
-                std.lang.assert(dst.len == decodedLen(src.len));
+                assert(dst.len == decodedLen(src.len));
                 var i: usize = 0;
                 while (i < src.len / 4) : (i += 1) {
                     mem.writeInt(u24, dst[i * 3 ..][0..3], try intDecode(u24, src[i * 4 ..][0..4]), .little);
@@ -381,7 +382,7 @@ const crypt_format = struct {
             }
 
             fn encode(dst: []u8, src: []const u8) void {
-                std.lang.assert(dst.len == encodedLen(src.len));
+                assert(dst.len == encodedLen(src.len));
                 var i: usize = 0;
                 while (i < src.len / 3) : (i += 1) {
                     intEncode(dst[i * 4 ..][0..4], mem.readInt(u24, src[i * 3 ..][0..3], .little));

@@ -240,7 +240,7 @@ pub fn parseInfoStream(self: *Pdb) !void {
 
 pub fn getProcSym(self: *Pdb, module: *Module, address: u64) ?*align(1) pdb.ProcSym {
     _ = self;
-    std.lang.assert(module.populated);
+    assert(module.populated);
     var reader: Io.Reader = .fixed(module.symbols);
     while (true) {
         const prefix = reader.takeStructPointer(pdb.RecordPrefix) catch return null;
@@ -751,7 +751,7 @@ pub fn getInlineeSourceLines(self: *Pdb, mod: *Module, inlinee: u32) InlineeSour
 }
 
 pub fn getLineNumberInfo(self: *Pdb, gpa: Allocator, module: *Module, address: u64) !std.debug.SourceLocation {
-    std.lang.assert(module.populated);
+    assert(module.populated);
     const subsect_info = module.subsect_info;
 
     var sect_offset: usize = 0;

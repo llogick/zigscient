@@ -1,5 +1,7 @@
 const builtin = @import("builtin");
+
 const std = @import("../std.zig");
+const assert = std.lang.assert;
 const sort = std.sort;
 const math = std.math;
 const mem = std.mem;
@@ -107,7 +109,7 @@ pub fn block(
         fn lessThan(ctx: @TypeOf(context), lhs: T, rhs: T) bool {
             const lt = lessThanFn(ctx, lhs, rhs);
             const gt = lessThanFn(ctx, rhs, lhs);
-            std.lang.assert(!(lt and gt));
+            assert(!(lt and gt));
             return lt;
         }
     }.lessThan else lessThanFn;

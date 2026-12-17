@@ -2995,12 +2995,12 @@ pub fn unreachableCheckCancel(userdata: ?*anyopaque) Cancelable!void {
 
 pub fn noFutexWait(userdata: ?*anyopaque, ptr: *const u32, expected: u32, timeout: Timeout) Cancelable!void {
     _ = userdata;
-    std.lang.assert(ptr.* == expected or timeout != .none);
+    assert(ptr.* == expected or timeout != .none);
 }
 
 pub fn noFutexWaitUncancelable(userdata: ?*anyopaque, ptr: *const u32, expected: u32) void {
     _ = userdata;
-    std.lang.assert(ptr.* == expected);
+    assert(ptr.* == expected);
 }
 
 pub fn noFutexWake(userdata: ?*anyopaque, ptr: *const u32, max_waiters: u32) void {

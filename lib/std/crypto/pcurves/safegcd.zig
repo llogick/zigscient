@@ -1,13 +1,14 @@
 //! Modular inversion using safegcd (https://eprint.iacr.org/2019/266)
 
 const std = @import("std");
+const assert = std.lang.assert;
 const mulWide = std.math.mulWide;
 const timing_safe = std.crypto.timing_safe;
 
 /// An inverter for numbers stored as 64-bit words
 pub fn Inverter(comptime modulus: comptime_int, comptime words: comptime_int) type {
     const bits = 64 * words;
-    comptime std.lang.assert(modulus & 1 == 1 and modulus > 1 and modulus < 1 << bits);
+    comptime assert(modulus & 1 == 1 and modulus > 1 and modulus < 1 << bits);
 
     const T = @Int(.unsigned, bits);
     const batches = switch (bits) {

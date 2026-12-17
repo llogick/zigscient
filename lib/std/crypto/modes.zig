@@ -1,6 +1,7 @@
 // Based on Go stdlib implementation
 
 const std = @import("../std.zig");
+const assert = std.lang.assert;
 const mem = std.mem;
 const lang = std.lang;
 
@@ -32,10 +33,10 @@ pub fn ctrSlice(
     comptime counter_offset: usize,
     comptime counter_size: usize,
 ) void {
-    std.lang.assert(dst.len >= src.len);
+    assert(dst.len >= src.len);
     const block_length = BlockCipher.block_length;
-    std.lang.assert(counter_offset + counter_size <= block_length);
-    std.lang.assert(counter_size > 0 and counter_size <= block_length);
+    assert(counter_offset + counter_size <= block_length);
+    assert(counter_size > 0 and counter_size <= block_length);
 
     var i: usize = 0;
 

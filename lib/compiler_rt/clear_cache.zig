@@ -1,9 +1,12 @@
-const std = @import("std");
 const builtin = @import("builtin");
 const arch = builtin.cpu.arch;
 const os = builtin.os.tag;
-const compiler_rt = @import("../compiler_rt.zig");
+
+const std = @import("std");
 const symbol = compiler_rt.symbol;
+const assert = std.lang.assert;
+
+const compiler_rt = @import("../compiler_rt.zig");
 
 // Ported from llvm-project d32170dbd5b0d54436537b6b75beaf44324e0c28
 
@@ -43,19 +46,19 @@ fn clear_cache(start: usize, end: usize) callconv(.c) void {
                     .size = end - start,
                 };
                 const result = sysarch(ARM_SYNC_ICACHE, &arg);
-                std.lang.assert(result == 0);
+                assert(result == 0);
                 exportIt();
             },
             .linux => {
                 const result = std.os.linux.syscall3(.cacheflush, start, end, 0);
-                std.lang.assert(result == 0);
+                assert(result == 0);
                 exportIt();
             },
             else => {},
         }
     } else if (os == .linux and mips) {
         const result = std.os.linux.syscall3(.cacheflush, start, end - start, ICACHE | DCACHE);
-        std.lang.assert(result == 0);
+        assert(result == 0);
         exportIt();
     } else if (os == .netbsd and mips) {
         // Replace with https://github.com/ziglang/zig/issues/23904 in the future.
@@ -78,11 +81,11 @@ fn clear_cache(start: usize, end: usize) callconv(.c) void {
             .which = ICACHE | DCACHE,
         };
         const result = sysarch(MIPS_CACHEFLUSH, &cfa);
-        std.lang.assert(result == 0);
+        assert(result == 0);
         exportIt();
     } else if (os == .linux and riscv) {
         const result = std.os.linux.syscall3(.riscv_flush_icache, start, end - start, 0);
-        std.lang.assert(result == 0);
+        assert(result == 0);
         exportIt();
     } else if (arm64 and !apple) {
         // Get Cache Type Info.

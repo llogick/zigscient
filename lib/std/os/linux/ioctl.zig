@@ -1,4 +1,5 @@
 const std = @import("../../std.zig");
+const assert = std.lang.assert;
 
 const bits = switch (@import("builtin").cpu.arch) {
     .mips,
@@ -66,5 +67,5 @@ pub fn IOWR(io_type: u8, nr: u8, comptime T: type) u32 {
 }
 
 comptime {
-    std.lang.assert(@bitSizeOf(Request) == 32);
+    assert(@bitSizeOf(Request) == 32);
 }

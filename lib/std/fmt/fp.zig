@@ -1,4 +1,6 @@
 const std = @import("std");
+const assert = std.lang.assert;
+
 const BigInt = @import("fp_bigint.zig").BigInt;
 
 pub const ParseError = error{
@@ -75,7 +77,7 @@ pub const min_buffer_size = 53;
 
 /// Returns the minimum buffer size needed to print every float of a specific type and format.
 pub fn bufferSize(comptime mode: Mode, comptime T: type) comptime_int {
-    comptime std.lang.assert(@typeInfo(T) == .float);
+    comptime assert(@typeInfo(T) == .float);
     return switch (mode) {
         .hex, .scientific => 53,
         // Based on minimum subnormal values.
@@ -124,8 +126,8 @@ pub const FormatError = error{
 /// Asserts s.len is at least min_buffer_size.
 pub fn render(s: []u8, f: anytype, options: Options) FormatError![]const u8 {
     const F = coerceComptimeFloat(@TypeOf(f));
-    comptime std.lang.assert(@typeInfo(F) == .float);
-    std.lang.assert(s.len >= min_buffer_size);
+    comptime assert(@typeInfo(F) == .float);
+    assert(s.len >= min_buffer_size);
     const engine = Engine(F);
     if (try engine.formatSpecial(F, s, f, options)) |r| return r;
 
@@ -242,7 +244,7 @@ fn Engine(comptime Float: type) type {
         };
 
         fn parseNumber(s: []const u8, comptime info: FormatInfo) ParseError!Number {
-            std.lang.assert(info.base == 10 or info.base == 16);
+            assert(info.base == 10 or info.base == 16);
             const implied_exp_mult: i32 = if (info.base == 16) 4 else 1;
             var n: Number = .{};
             var i: usize = 0;
@@ -445,7 +447,7 @@ fn Engine(comptime Float: type) type {
         // Converts decimal d * 10^p to binary form m * 2^e.
         fn parseDecimal(d: Number, precision_bits: std.math.Log2Int(Backing), max_subnormal_exp: i32) Binary {
             const W = @bitSizeOf(Backing);
-            std.lang.assert(d.m <= pow10[max_digits10]);
+            assert(d.m <= pow10[max_digits10]);
             const b: i32 = W - @clz(d.m);
             const lp: i32 = log2Pow10(d.e);
             var e = @min(max_subnormal_exp, precision_bits - b - lp);
@@ -606,7 +608,7 @@ fn Engine(comptime Float: type) type {
             const nd = frac_digits + 1 - @as(usize, zero_digits);
 
             var buf: [frac_digits + 1]u8 = undefined;
-            std.lang.assert(std.fmt.printInt(&buf, m, 16, options.case, .{ .fill = '0', .width = nd }) == nd);
+            assert(std.fmt.printInt(&buf, m, 16, options.case, .{ .fill = '0', .width = nd }) == nd);
             const trimmed = buf[1..nd];
             const frac_len = options.precision orelse trimmed.len;
 
@@ -656,9 +658,9 @@ fn Engine(comptime Float: type) type {
             var up = up_;
 
             if (Backing == u64) {
-                std.lang.assert(up < 1000);
+                assert(up < 1000);
             } else {
-                std.lang.assert(up < 10000);
+                assert(up < 10000);
                 if (up >= 1000) {
                     s[n] = @intCast('0' + up / 1000);
                     n += 1;
@@ -735,7 +737,7 @@ fn Engine(comptime Float: type) type {
         // Returns n-digit decimal form of f as d * 10^p.
         // n can be at most max_digits10.
         fn fixed(n: Binary, nd: i32, precision: i32, mode: Mode) Decimal {
-            std.lang.assert(nd < max_digits10);
+            assert(nd < max_digits10);
             var p = nd - 1 - log10Pow2(n.e + (@bitSizeOf(Backing) - 1));
             var u = uscale(n.m, prescale(n.e, p, log2Pow10(p)));
             if (u.round() >= pow10[@intCast(nd)]) {
@@ -810,7 +812,7 @@ fn Engine(comptime Float: type) type {
                 // the now free upper section of the storage block.
                 var n_chunks: usize = 0;
                 while (!big.isZero()) : (n_chunks += 1) {
-                    std.lang.assert(big.len < storage.len - n_chunks);
+                    assert(big.len < storage.len - n_chunks);
                     storage[storage.len - n_chunks - 1] = big.divRem(chunk_base);
                 }
 
@@ -824,7 +826,7 @@ fn Engine(comptime Float: type) type {
                         big.mul(chunk_base);
                         c = big.splitHigh(k);
                     }
-                    std.lang.assert(big.len < storage.len);
+                    assert(big.len < storage.len);
                     storage[storage.len - 1] = c;
                     n_chunks = 1;
                 }
@@ -920,7 +922,7 @@ fn Engine(comptime Float: type) type {
         // n is expected to be >= max_digits10.
         fn formatFixedExact(s: []u8, n: Binary, nd_: i32, precision: i32, mode: Mode) !usize {
             @branchHint(.cold);
-            std.lang.assert(nd_ >= max_digits10);
+            assert(nd_ >= max_digits10);
 
             const trailing_zeros = @ctz(n.m);
             var storage: [BigInt.limbsNeeded(Backing)]BigInt.Limb = undefined;
@@ -1185,7 +1187,7 @@ fn Engine(comptime Float: type) type {
 
         // Returns the highest 2*W bits of 10^e, scaled so the most significant bit is always set.
         fn pow10Scaled(e: i32) [2]Backing {
-            std.lang.assert(tables.min <= e and e <= tables.max);
+            assert(tables.min <= e and e <= tables.max);
             if (@hasDecl(tables, "full") and builtin.mode != .small) {
                 return tables.full[@intCast(e - tables.min)];
             }
@@ -1229,7 +1231,7 @@ fn Engine(comptime Float: type) type {
             if (adj != 0) {
                 m +%= adj;
                 // Normalize so top-bit is always set.
-                std.lang.assert(m != 0);
+                assert(m != 0);
                 const lz: std.math.Log2Int(DoubleBacking) = @intCast(@clz(m));
                 m <<= lz;
             }
