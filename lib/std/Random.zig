@@ -323,11 +323,9 @@ pub fn float(r: Random, comptime T: type) T {
                         @branchHint(.likely);
                         break;
                     }
-                    if (rand_lz >= 1022) {
-                        rand_lz = 1022;
-                        break;
-                    }
+                    if (rand_lz >= 1022) break;
                 }
+                rand_lz = @min(rand_lz, 1022);
             }
             const mantissa = rand & 0xFFFFFFFFFFFFF;
             const exponent = (1022 - rand_lz) << 52;
