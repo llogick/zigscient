@@ -1601,25 +1601,59 @@ pub const Dependency = struct {
     package: *Package,
 
     pub fn artifact(d: *Dependency, name: []const u8) *Step.Compile {
+        return compilation(d, .{ .name = name });
+    }
+
+    pub const CompilationQuery = struct {
+        name: ?[]const u8 = null,
+        kind: ?Step.Compile.Kind = null,
+        linkage: ?std.builtin.LinkMode = null,
+
+        pub fn format(cq: CompilationQuery, w: *Io.Writer) Io.Writer.Error!void {
+            if (cq.name) |name| try w.print("name={q}", .{name});
+            if (cq.kind) |kind| try w.print(" kind={t}", .{kind});
+            if (cq.linkage) |linkage| try w.print(" linkage={t}", .{linkage});
+        }
+    };
+
+    pub fn compilation(d: *Dependency, query: CompilationQuery) *Step.Compile {
         var found: ?*Step.Compile = null;
+        var ambiguous = false;
         for (d.package.install_tls.step.dependencies.items) |dep_step| {
             const inst = dep_step.cast(Step.InstallArtifact) orelse continue;
-            if (mem.eql(u8, inst.artifact.name, name)) {
-                if (found != null) panic("artifact name {q} is ambiguous", .{name});
+            if (query.kind) |kind| {
+                if (inst.artifact.kind != kind) continue;
+            }
+            if (query.name) |name| {
+                if (!mem.eql(u8, inst.artifact.name, name)) continue;
+            }
+            if (query.linkage) |linkage| {
+                const artifact_linkage = inst.artifact.linkage orelse continue;
+                if (linkage != artifact_linkage) continue;
+            }
+            if (found == null) {
                 found = inst.artifact;
+            } else {
+                ambiguous = true;
             }
         }
-        return found orelse {
-            const graph = d.package.install_tls.step.owner.graph;
-            if (graph.unlazy_deps.count() != 0) {
-                d.package.serializeConfigurationExiting();
-            }
-            for (d.package.install_tls.step.dependencies.items) |dep_step| {
-                const inst = dep_step.cast(Step.InstallArtifact) orelse continue;
-                log.info("available artifact: {q}", .{inst.artifact.name});
-            }
-            panic("unable to find artifact {q}", .{name});
-        };
+        if (!ambiguous) {
+            if (found) |f| return f;
+        }
+        const graph = d.package.install_tls.step.owner.graph;
+        if (graph.unlazy_deps.count() != 0) {
+            d.package.serializeConfigurationExiting();
+        }
+        for (d.package.install_tls.step.dependencies.items) |dep_step| {
+            const inst = dep_step.cast(Step.InstallArtifact) orelse continue;
+            log.info("available artifact: {f}", .{@as(CompilationQuery, .{
+                .name = inst.artifact.name,
+                .kind = inst.artifact.kind,
+                .linkage = inst.artifact.linkage,
+            })});
+        }
+        if (ambiguous) panic("query matched multiple artifacts: {f}", .{query});
+        panic("unable to find artifact based on query: {f}", .{query});
     }
 
     pub fn module(d: *Dependency, name: []const u8) *Module {
