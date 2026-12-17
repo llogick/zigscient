@@ -56,7 +56,7 @@ pub fn populateAdvanced(arena: Allocator, ops: []const *const Opcode, checked_ma
 
         for (ops) |op| {
             const variant = op.word & common_mask;
-            if (std.mem.indexOfScalar(u32, known_variants.items, variant) == null) {
+            if (std.mem.findScalar(u32, known_variants.items, variant) == null) {
                 // new variant
                 try known_variants.append(arena, variant);
 

@@ -368,7 +368,7 @@ pub fn parse(desc: *OpcodeDesc, gpa: Allocator, data: []const u8) !void {
         // parse attributes
         while (tokens.next()) |attr| {
             if (attr[0] != '@') return error.MalformedAttribute;
-            if (mem.indexOfScalar(u8, attr, '=')) |eql_pos| {
+            if (mem.findScalar(u8, attr, '=')) |eql_pos| {
                 const attr_name = attr[1..][0 .. eql_pos - 1];
                 const attr_val = attr[eql_pos + 1 ..];
 

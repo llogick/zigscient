@@ -175,7 +175,7 @@ pub fn verFromSoFile(file_reader: *std.Io.File.Reader) !std.SemanticVersion {
     try file_reader.seekTo(rodata.offset);
     while (offset < rodata.size) {
         if (file_reader.interface.takeSentinel(0)) |s| {
-            if (std.mem.indexOf(u8, s, needle)) |pos| {
+            if (std.mem.find(u8, s, needle)) |pos| {
                 const chopped = s[pos + needle.len ..];
                 const end = std.mem.findNone(u8, chopped, "0123456789.") orelse chopped.len;
                 var version = std.Target.Query.parseVersion(std.mem.trimEnd(u8, chopped[0..end], ".")) catch |err| switch (err) {
