@@ -40,6 +40,7 @@ red_zone: bool,
 sanitize_c: std.zig.SanitizeC,
 sanitize_thread: bool,
 fuzz: bool,
+allow_deprecated: bool,
 unwind_tables: std.lang.UnwindTables,
 cc_argv: []const []const u8,
 no_builtin: bool,
@@ -83,6 +84,7 @@ pub const CreateOptions = struct {
         sanitize_c: ?std.zig.SanitizeC = null,
         sanitize_thread: ?bool = null,
         fuzz: ?bool = null,
+        allow_deprecated: ?bool = null,
         no_builtin: ?bool = null,
         patchable_function_entry: u16 = 0,
     };
@@ -116,6 +118,8 @@ pub fn create(arena: Allocator, options: CreateOptions) !*Module {
     if (options.inherited.unwind_tables) |uwt| if (uwt != .none) assert(options.global.any_unwind_tables);
     if (options.inherited.sanitize_c) |sc| if (sc != .off) assert(options.global.any_sanitize_c != .off);
     if (options.inherited.error_tracing == true) assert(options.global.any_error_tracing);
+
+    const allow_deprecated = options.inherited.allow_deprecated orelse false;
 
     const resolved_target = options.inherited.resolved_target orelse options.parent.?.resolved_target;
     const target = &resolved_target.result;
@@ -432,6 +436,7 @@ pub fn create(arena: Allocator, options: CreateOptions) !*Module {
         .sanitize_c = sanitize_c,
         .sanitize_thread = sanitize_thread,
         .fuzz = fuzz,
+        .allow_deprecated = allow_deprecated,
         .unwind_tables = unwind_tables,
         .cc_argv = options.cc_argv,
         .no_builtin = no_builtin,
@@ -470,6 +475,7 @@ pub fn createLimited(gpa: Allocator, options: LimitedOptions) Allocator.Error!*M
         .sanitize_c = undefined,
         .sanitize_thread = undefined,
         .fuzz = undefined,
+        .allow_deprecated = undefined,
         .unwind_tables = undefined,
         .cc_argv = undefined,
         .no_builtin = undefined,
@@ -504,6 +510,7 @@ pub fn createBuiltin(arena: Allocator, opts: Builtin, dirs: *const std.zig.Direc
         .code_model = opts.code_model,
         .sanitize_thread = opts.sanitize_thread,
         .fuzz = opts.fuzz,
+        .allow_deprecated = false,
         .unwind_tables = opts.unwind_tables,
         .cc_argv = &.{},
         // These values are not in `opts`, but do not matter because `builtin.zig` contains no runtime code.

@@ -1187,12 +1187,12 @@ pub fn Custom(
 
 pub fn getAutoHashFn(comptime K: type, comptime Context: type) (fn (Context, K) u64) {
     comptime {
-        assert(@hasDecl(std, "StringHashMap")); // detect when the following message needs updated
+        assert(@hasDecl(std.hash_map, "String")); // detect when the following message needs updated
         if (K == []const u8) {
             @compileError("std.hash.autoHash does not allow slices here (" ++
                 @typeName(K) ++
                 ") because the intent is unclear. " ++
-                "Consider using std.StringHashMap for hashing the contents of []const u8. " ++
+                "Consider using std.hash_map.String for hashing the contents of []const u8. " ++
                 "Alternatively, consider using std.hash.autoHashStrat or providing your own hash function instead.");
         }
     }

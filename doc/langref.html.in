@@ -411,9 +411,8 @@ type of <code>main</code> because no errors are returned from the function.
 {#header_close#}
 
 {#header_open|Comments#}
-<p>There are three types of comments. Normal comments are ignored, while {#link|Doc Comments#}
-and {#link|Top-Level Doc Comments#} are used by the compiler to generate
-the package documentation.</p>
+<p>There are three types of comments. Normal comments are ignored, while {#link|Doc Comments#} and
+{#link|Top-Level Doc Comments#} are used by the compiler to generate documentation.</p>
 {#code|comments.zig#}
 
 <p>There are no multiline comments. Zig has the property that each line
@@ -4650,17 +4649,6 @@ comptime {
     {#see_also|@trap#}
     {#header_close#}
 
-    {#header_open|@mulAdd#}
-    <pre>{#syntax#}@mulAdd(comptime T: type, a: T, b: T, c: T) T{#endsyntax#}</pre>
-    <p>
-    Fused multiply-add, similar to {#syntax#}(a * b) + c{#endsyntax#}, except
-    only rounds once, and is thus more accurate.
-    </p>
-    <p>
-    Supports {#link|Floats#} and {#link|Vectors#} of floats.
-    </p>
-    {#header_close#}
-
     {#header_open|@byteSwap#}
     <pre>{#syntax#}@byteSwap(operand: anytype) T{#endsyntax#}</pre>
     <p>{#syntax#}@TypeOf(operand){#endsyntax#} must be an integer type or an integer vector type with bit count evenly divisible by 8.</p>
@@ -4871,6 +4859,27 @@ fn cmpxchgWeakButNotAtomic(comptime T: type, ptr: *T, expected_value: T, new_val
     </p>
     {#see_also|@cVaArg|@cVaCopy|@cVaEnd#}
     {#header_close#}
+
+{#header_open|@deprecated#}
+<pre>{#syntax#}@deprecated(value: anytype) @TypeOf(value){#endsyntax#}</pre>
+<p>Marks a given code path as scheduled for removal. Evaluates to the same
+value passed in as argument, which may be of any type, including {#syntax#}void{#endsyntax#}.</p>
+<p>When a public declaration has been moved to a new location, the old
+location can be marked {#syntax#}@deprecated{#endsyntax#}:</p>
+{#syntax_block|zig|root.zig#}
+pub const fooToBar = @deprecated(bar.fromFoo);
+{#end_syntax_block#}
+<p>{#link|Modules#} each have their own setting for whether deprecated code paths cause compile
+errors or are ignored. The command line options <code>-fallow-deprecated</code> and
+<code>-fno-allow-deprecated</code> control this setting. The default is
+<code>-fno-allow-deprecated</code>.</p>
+<p>When a deprecated code path is encountered, Zig emits a compile error if the referring source
+location occurs inside a module with deprecations disallowed.</p>
+<p>Using {#syntax#}@deprecated{#endsyntax#} with a {#link|void#} argument can be useful inside of
+conditionally compiled blocks:</p>
+{#code|test_deprecated_builtin.zig#}
+<p>The <a href="#related-documents">Build System Documentation</a> has a section about deprecations.</p>
+{#header_close#}
 
     {#header_open|@divExact#}
     <pre>{#syntax#}@divExact(numerator: T, denominator: T) T{#endsyntax#}</pre>
@@ -5173,8 +5182,8 @@ are allowed. Vectors are frozen element-wise.</p>
     <pre>{#syntax#}@import(comptime target: []const u8) anytype{#endsyntax#}</pre>
     <p>Imports the file at {#syntax#}target{#endsyntax#}, adding it to the compilation if it is not already
     added. {#syntax#}target{#endsyntax#} is either a relative path to another file from the file containing
-    the {#syntax#}@import{#endsyntax#} call, or it is the name of a {#link|module|Compilation Model#}, with
-    the import referring to the root source file of that module. Either way, the file path must end in
+    the {#syntax#}@import{#endsyntax#} call, or it is the name of a {#link|module|Modules#}, with
+    the import referring to the {#link|Root Source File#} of that module. Either way, the file path must end in
     either <code>.zig</code> (for a Zig source file) or <code>.zon</code> (for a ZON data file).</p>
     <p>If {#syntax#}target{#endsyntax#} refers to a Zig source file, then {#syntax#}@import{#endsyntax#} returns
     that file's {#link|corresponding struct type|Source File Structs#}, essentially as if the builtin call was
@@ -5184,7 +5193,7 @@ are allowed. Vectors are frozen element-wise.</p>
     is that type, and the ZON literal is interpreted as that type ({#link|Result Types#} are propagated through
     the ZON expression). Otherwise, the return type is the type of the equivalent Zig expression, essentially as
     if the builtin call was replaced by the ZON file contents.</p>
-    <p>The following modules are always available for import:</p>
+    <p>The following {#link|Modules#} are always available for import:</p>
     <ul>
         <li>{#syntax#}@import("std"){#endsyntax#} - {#link|Standard Module#}</li>
         <li>{#syntax#}@import("builtin"){#endsyntax#} - Target-specific information. The command <code>zig build-exe --show-builtin</code> outputs the source to stdout for reference.</li>
@@ -5392,6 +5401,13 @@ are allowed. Vectors are frozen element-wise.</p>
     {#see_also|@rem#}
     {#header_close#}
 
+{#header_open|@mulAdd#}
+<pre>{#syntax#}@mulAdd(comptime T: type, a: T, b: T, c: T) T{#endsyntax#}</pre>
+<p>Fused multiply-add, similar to {#syntax#}(a * b) + c{#endsyntax#}, except
+only rounds once, and is thus more accurate.</p>
+<p>Supports {#link|Floats#} and {#link|Vectors#} of floats.</p>
+{#header_close#}
+
     {#header_open|@mulWithOverflow#}
     <pre>{#syntax#}@mulWithOverflow(a: anytype, b: anytype) struct { @TypeOf(a, b), u1 }{#endsyntax#}</pre>
     <p>
@@ -5403,7 +5419,7 @@ are allowed. Vectors are frozen element-wise.</p>
     <pre>{#syntax#}@panic(message: []const u8) noreturn{#endsyntax#}</pre>
     <p>
     Invokes the panic handler function. By default the panic handler function
-    calls the public {#syntax#}panic{#endsyntax#} function exposed in the root source file, or
+    calls the public {#syntax#}panic{#endsyntax#} function exposed in the {#link|Root Source File#}, or
     if there is not one specified, the {#syntax#}std.lang.default_panic{#endsyntax#}
     function from {#syntax#}std/lang.zig{#endsyntax#}.
     </p>
@@ -5411,7 +5427,8 @@ are allowed. Vectors are frozen element-wise.</p>
         However, {#syntax#}@panic{#endsyntax#} can be useful for 2 scenarios:
     </p>
     <ul>
-      <li>From library code, calling the programmer's panic function if they exposed one in the root source file.</li>
+      <li>From library code, calling the programmer's panic function if they exposed one in the
+      {#link|Root Source File#}.</li>
       <li>When mixing C and Zig code, calling the canonical panic implementation across multiple .o files.</li>
     </ul>
     {#see_also|Panic Handler#}
@@ -5566,7 +5583,8 @@ are allowed. Vectors are frozen element-wise.</p>
     </ul>
     <p>
     The floating point mode is inherited by child scopes, and can be overridden in any scope.
-    You can set the floating point mode in a struct or module scope by using a comptime block.
+    You can set the floating point mode in a struct or {#link|module|Modules#} scope by using a
+    {#syntax#}comptime{#endsyntax#} block.
     </p>
     <p>{#syntax#}FloatMode{#endsyntax#} can be found with {#syntax#}@import("std").lang.FloatMode{#endsyntax#}.</p>
     {#see_also|Floating Point Operations#}
@@ -6734,46 +6752,38 @@ are allowed. Vectors are frozen element-wise.</p>
     the memory becomes inaccessible (lest {#link|Illegal Behavior#} occur).
     </p>
     {#header_close#}
-
     {#header_close#}
+
     {#header_open|Compile Variables#}
-    <p>
-    Compile variables are accessible by importing the {#syntax#}"builtin"{#endsyntax#} package,
-    which the compiler makes available to every Zig source file. It contains
-    compile-time constants such as the current target, endianness, and release mode.
-    </p>
-    {#code|compile_variables.zig#}
-
-    <p>
-    Example of what is imported with {#syntax#}@import("builtin"){#endsyntax#}:
-    </p>
-    {#builtin#}
-    {#see_also|Optimization Mode#}
-    {#header_close#}
+<p>Compile variables are accessible by importing the {#syntax#}"builtin"{#endsyntax#}
+{#link|module|Modules#}, which the compiler makes available to every Zig source file. It contains
+compile-time constants such as the current target, endianness, and release mode.</p>
+{#code|compile_variables.zig#}
+<p>Example of what is imported with {#syntax#}@import("builtin"){#endsyntax#}:</p>
+{#builtin#}
+{#see_also|Optimization Mode#}
+{#header_close#}
 
 {#header_open|Compilation Model#}
-<p>
-A Zig compilation is separated into <em>modules</em>. Each module is a collection of Zig source files,
-one of which is the module's <em>root source file</em>. Each module can <em>depend</em> on any number of
-other modules, forming a directed graph (dependency loops between modules are allowed). If module A
-depends on module B, then any Zig source file in module A can import the <em>root source file</em> of
+{#header_open|Modules#}
+<p>A Zig compilation is separated into <strong>modules</strong>. Each module is a collection of Zig source files,
+one of which is the module's {#link|Root Source File#}. Each module can <em>depend</em> on any number of
+other modules, forming a directed graph. Dependency loops between modules are allowed. If module A
+depends on module B, then any Zig source file in module A can import the {#link|Root Source File#} of
 module B using {#syntax#}@import{#endsyntax#} with the module's name. In essence, a module acts as an
-alias to import a Zig source file (which might exist in a completely separate part of the filesystem).
-</p>
-<p>
-A simple Zig program compiled with <code>zig build-exe</code> has two key modules: the one containing your
+alias to import a Zig source file (which might exist in a completely separate part of the filesystem).</p>
+<p>A simple Zig program compiled with <code>zig build-exe</code> has two key modules: the one containing your
 code, known as the "main" or "root" module, and the {#link|Standard Module#}. Your module <em>depends on</em>
 the {#link|Standard Module#} under the name "std", which is what allows you to write
-{#syntax#}@import("std"){#endsyntax#}! In fact, every single module in a Zig compilation &mdash; including
-the {#link|Standard Module#} itself &mdash; implicitly depends on the {#link|Standard Module#} under the name "std".
-</p>
-<p>
-The "root module" (the one provided by you in the <code>zig build-exe</code> example) has a special
+{#syntax#}@import("std"){#endsyntax#}. All modules in a Zig compilation, including
+the {#link|Standard Module#} itself, implicitly depends on the {#link|Standard Module#} via
+the name "std".</p>
+<p>The "root module" (the one provided by you in the <code>zig build-exe</code> example) has a special
 property. Like the {#link|Standard Module#}, it is implicitly made available to all modules (including itself),
 this time under the name "root". So, {#syntax#}@import("root"){#endsyntax#} will always be equivalent to
 {#syntax#}@import{#endsyntax#} of your "main" source file (often, but not necessarily, named
-<code>main.zig</code>).
-</p>
+<code>main.zig</code>).</p>
+{#header_close#}
 
 {#header_open|Standard Module#}
 <p>Zig is distributed with commonly used algorithms, data structures, and definitions that are always
@@ -6815,7 +6825,7 @@ The answer to that is the root of the {#link|Standard Module#}: every Zig compil
 file <code>lib/std/std.zig</code>. This file contains a {#syntax#}comptime{#endsyntax#} declaration
 which imports {#syntax#}lib/std/start.zig{#endsyntax#}, and that file in turn uses
 {#syntax#}@import("root"){#endsyntax#} to reference the "root module"; so, the file you provide as your
-main module's root source file is effectively also a root, because the {#link|Standard Module#} will always
+main module's {#link|Root Source File#} is effectively also a root, because the {#link|Standard Module#} will always
 reference it.
 </p>
 <p>
@@ -6868,7 +6878,7 @@ When building an executable, the most important thing to be looked up in this fi
 <p>
 Alternatively, the presence of a declaration named {#syntax#}_start{#endsyntax#} (for instance,
 {#syntax#}pub const _start = {};{#endsyntax#}) will disable the default {#syntax#}std.start{#endsyntax#}
-logic, allowing your root source file to export a low-level entry point as needed.
+logic, allowing your {#link|Root Source File#} to export a low-level entry point as needed.
 </p>
 {#code|entry_point.zig#}
 <p>
@@ -6883,21 +6893,19 @@ as {#syntax#}wWinMain{#endsyntax#} or {#syntax#}EfiMain{#endsyntax#}. Refer to t
 </p>
 {#header_close#}
 
-{#header_open|Standard Module Options#}
-<p>
-The {#link|Standard Module#} also looks for a declaration in the root module's root source file named
+{#header_open|Root Source File#}
+<p>The {#link|Standard Module#} looks for declarations in the root module's root source file named
 {#syntax#}std_options{#endsyntax#}. If present, this declaration is expected to be a struct of type
 {#syntax#}std.Options{#endsyntax#}, and allows the program to customize some
 {#link|Standard Module#}
-functionality, such as the {#syntax#}std.log{#endsyntax#} implementation.
-</p>
+functionality, such as the {#syntax#}std.log{#endsyntax#} implementation.</p>
 {#code|std_options.zig#}
 {#header_close#}
 
 {#header_open|Panic Handler#}
 <p>
 The {#link|Standard Module#} looks for a declaration named {#syntax#}panic{#endsyntax#} in the root module's
-root source file. If present, it is expected to be a {#link|Namespace#} with declarations
+{#link|Root Source File#}. If present, it is expected to be a {#link|Namespace#} with declarations
 providing different panic handlers.
 </p>
 <p>

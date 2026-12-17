@@ -1,0 +1,27 @@
+#zig test {
+--name test -fno-emit-bin
+-Mroot=test.zig
+#}
+
+#write test.zig {
+const bad = @deprecated(42);
+pub export fn foo() usize {
+    return bad;
+}
+#}
+#update
+#check errors {
+test.zig:3:12: error: use of deprecated functionality
+test.zig:1:13: note: declared deprecated here
+#}
+
+#write test.zig {
+test "example" {
+    @deprecated({});
+}
+#}
+#update "@deprecated directly in a test"
+#check errors {
+test.zig:2:5: error: use of deprecated functionality
+test.zig:2:5: note: declared deprecated here
+#}

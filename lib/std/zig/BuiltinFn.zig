@@ -31,6 +31,7 @@ pub const Tag = enum {
     c_va_copy,
     c_va_end,
     c_va_start,
+    deprecated,
     div_ceil,
     div_exact,
     div_floor,
@@ -400,6 +401,13 @@ pub const list = list: {
             .{
                 .tag = .div_floor,
                 .param_count = 2,
+            },
+        },
+        .{
+            "@deprecated",
+            .{
+                .tag = .deprecated,
+                .param_count = 1,
             },
         },
         .{

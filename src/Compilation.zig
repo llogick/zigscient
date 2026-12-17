@@ -1206,6 +1206,7 @@ pub const cache_helpers = struct {
         hh.add(mod.sanitize_c);
         hh.add(mod.sanitize_thread);
         hh.add(mod.fuzz);
+        hh.add(mod.allow_deprecated);
         hh.add(mod.unwind_tables);
         hh.add(mod.no_builtin);
         hh.add(mod.patchable_function_entry);
@@ -1993,6 +1994,8 @@ pub fn create(gpa: Allocator, arena: Allocator, io: Io, diag: *CreateDiagnostic,
                 .analysis_in_progress = .empty,
                 .failed_analysis = .empty,
                 .transitive_failed_analysis = .empty,
+                .deprecated_uses = .empty,
+                .deprecated_messages = .empty,
                 .dependency_loops = .empty,
                 .dependency_loop_nodes = .empty,
                 .failed_codegen = .empty,
@@ -3837,7 +3840,7 @@ pub fn getAllErrorsAlloc(comp: *Compilation) Allocator.Error!ErrorBundle {
             assert(zcu.alive_files.contains(failed.file_index)); // otherwise it wouldn't have been added
             const file = zcu.fileByIndex(failed.file_index);
             const tree = file.getTree(zcu) catch |err| {
-                try unableToLoadZcuFile(zcu, &bundle, file, err);
+                try zcu.unableToLoadFile(&bundle, file, err);
                 continue;
             };
             const start = tree.tokenStart(failed.import_token);
@@ -3897,7 +3900,7 @@ pub fn getAllErrorsAlloc(comp: *Compilation) Allocator.Error!ErrorBundle {
                 // AstGen/ZoirGen succeeded with errors. Note that this may include AST errors.
                 // Tree must be loaded.
                 _ = file.getTree(zcu) catch |err| {
-                    try unableToLoadZcuFile(zcu, &bundle, file, err);
+                    try zcu.unableToLoadFile(&bundle, file, err);
                     continue;
                 };
                 const path = try gpa.print("{f}", .{file.path.fmt(comp)});
@@ -3950,19 +3953,20 @@ pub fn getAllErrorsAlloc(comp: *Compilation) Allocator.Error!ErrorBundle {
                 error_msg.msg, zcu.fmtAnalUnit(anal_unit),
             });
 
-            try addModuleErrorMsg(zcu, &bundle, error_msg.*, added_any_analysis_error);
+            try zcu.addErrorMsg(&bundle, error_msg.*, added_any_analysis_error);
             added_any_analysis_error = true;
         }
         try zcu.addDependencyLoopErrors(&bundle);
         for (zcu.failed_codegen.values()) |error_msg| {
-            try addModuleErrorMsg(zcu, &bundle, error_msg.*, false);
+            try zcu.addErrorMsg(&bundle, error_msg.*, false);
         }
         for (zcu.failed_types.values()) |error_msg| {
-            try addModuleErrorMsg(zcu, &bundle, error_msg.*, false);
+            try zcu.addErrorMsg(&bundle, error_msg.*, false);
         }
         for (zcu.failed_exports.values()) |value| {
-            try addModuleErrorMsg(zcu, &bundle, value.*, false);
+            try zcu.addErrorMsg(&bundle, value.*, false);
         }
+        try zcu.addDeprecatedMessages(&bundle);
 
         const actual_error_count = zcu.intern_pool.global_error_set.getNamesFromMainThread().len;
         if (actual_error_count > zcu.error_limit) {
@@ -4059,7 +4063,7 @@ pub fn getAllErrorsAlloc(comp: *Compilation) Allocator.Error!ErrorBundle {
         // We don't actually include the error here if `!include_compile_log_sources`.
         // The sorting above was still necessary, though, to get `log_text` in the right order.
         if (include_compile_log_sources) {
-            try addModuleErrorMsg(zcu, &bundle, messages.items[0], false);
+            try zcu.addErrorMsg(&bundle, messages.items[0], false);
         }
 
         should_free_compile_log_text = true;
@@ -4125,148 +4129,6 @@ pub fn anyErrors(comp: *Compilation) bool {
     return errors.errorMessageCount() > 0;
 }
 
-pub const ErrorNoteHashContext = struct {
-    eb: *const ErrorBundle.Wip,
-
-    pub fn hash(ctx: ErrorNoteHashContext, key: ErrorBundle.ErrorMessage) u32 {
-        var hasher = std.hash.Wyhash.init(0);
-        const eb = ctx.eb.tmpBundle();
-
-        hasher.update(eb.nullTerminatedString(key.msg));
-        if (key.src_loc != .none) {
-            const src = eb.getSourceLocation(key.src_loc);
-            hasher.update(eb.nullTerminatedString(src.src_path));
-            std.hash.autoHash(&hasher, src.line);
-            std.hash.autoHash(&hasher, src.column);
-            std.hash.autoHash(&hasher, src.span_main);
-        }
-
-        return @as(u32, @truncate(hasher.final()));
-    }
-
-    pub fn eql(
-        ctx: ErrorNoteHashContext,
-        a: ErrorBundle.ErrorMessage,
-        b: ErrorBundle.ErrorMessage,
-        b_index: usize,
-    ) bool {
-        _ = b_index;
-        const eb = ctx.eb.tmpBundle();
-        const msg_a = eb.nullTerminatedString(a.msg);
-        const msg_b = eb.nullTerminatedString(b.msg);
-        if (!mem.eql(u8, msg_a, msg_b)) return false;
-
-        if (a.src_loc == .none and b.src_loc == .none) return true;
-        if (a.src_loc == .none or b.src_loc == .none) return false;
-        const src_a = eb.getSourceLocation(a.src_loc);
-        const src_b = eb.getSourceLocation(b.src_loc);
-
-        const src_path_a = eb.nullTerminatedString(src_a.src_path);
-        const src_path_b = eb.nullTerminatedString(src_b.src_path);
-
-        return mem.eql(u8, src_path_a, src_path_b) and
-            src_a.line == src_b.line and
-            src_a.column == src_b.column and
-            src_a.span_main == src_b.span_main;
-    }
-};
-
-const default_reference_trace_len = 2;
-pub fn addModuleErrorMsg(
-    zcu: *Zcu,
-    eb: *ErrorBundle.Wip,
-    module_err_msg: Zcu.ErrorMsg,
-    /// If `-freference-trace` is not specified, we only want to show the one reference trace.
-    /// So, this is whether we have already emitted an error with a reference trace.
-    already_added_error: bool,
-) Allocator.Error!void {
-    const gpa = eb.gpa;
-    const err_src_loc = module_err_msg.src_loc.upgrade(zcu);
-    const err_source = err_src_loc.file_scope.getSource(zcu) catch |err| {
-        return unableToLoadZcuFile(zcu, eb, err_src_loc.file_scope, err);
-    };
-    const err_span = err_src_loc.span(zcu) catch |err| {
-        return unableToLoadZcuFile(zcu, eb, err_src_loc.file_scope, err);
-    };
-    const err_loc = std.zig.findLineColumn(err_source, err_span.main);
-
-    var ref_traces: std.ArrayList(ErrorBundle.ReferenceTrace) = .empty;
-    defer ref_traces.deinit(gpa);
-
-    if (module_err_msg.reference_trace_root.unwrap()) |root| {
-        const frame_limit: u32 = zcu.comp.reference_trace orelse refs: {
-            if (already_added_error) break :refs 0;
-            break :refs default_reference_trace_len;
-        };
-        try zcu.populateReferenceTrace(root, frame_limit, eb, &ref_traces);
-    }
-
-    const src_loc = try eb.addSourceLocation(.{
-        .src_path = try eb.printString("{f}", .{err_src_loc.file_scope.path.fmt(zcu.comp)}),
-        .span_start = err_span.start,
-        .span_main = err_span.main,
-        .span_end = err_span.end,
-        .line = @intCast(err_loc.line),
-        .column = @intCast(err_loc.column),
-        .source_line = try eb.addString(err_loc.source_line),
-        .reference_trace_len = @intCast(ref_traces.items.len),
-    });
-
-    for (ref_traces.items) |rt| {
-        try eb.addReferenceTrace(rt);
-    }
-
-    // De-duplicate error notes. The main use case in mind for this is
-    // too many "note: called from here" notes when eval branch quota is reached.
-    var notes: std.array_hash_map.Custom(ErrorBundle.ErrorMessage, void, ErrorNoteHashContext, true) = .empty;
-    defer notes.deinit(gpa);
-
-    var last_note_loc: ?std.zig.Loc = null;
-    for (module_err_msg.notes) |module_note| {
-        const note_src_loc = module_note.src_loc.upgrade(zcu);
-        const source = note_src_loc.file_scope.getSource(zcu) catch |err| {
-            return unableToLoadZcuFile(zcu, eb, note_src_loc.file_scope, err);
-        };
-        const span = note_src_loc.span(zcu) catch |err| {
-            return unableToLoadZcuFile(zcu, eb, note_src_loc.file_scope, err);
-        };
-        const loc = std.zig.findLineColumn(source, span.main);
-
-        const omit_source_line = loc.eql(err_loc) or (last_note_loc != null and loc.eql(last_note_loc.?));
-        last_note_loc = loc;
-
-        const gop = try notes.getOrPutContext(gpa, .{
-            .msg = try eb.addString(module_note.msg),
-            .src_loc = try eb.addSourceLocation(.{
-                .src_path = try eb.printString("{f}", .{note_src_loc.file_scope.path.fmt(zcu.comp)}),
-                .span_start = span.start,
-                .span_main = span.main,
-                .span_end = span.end,
-                .line = @intCast(loc.line),
-                .column = @intCast(loc.column),
-                .source_line = if (omit_source_line) 0 else try eb.addString(loc.source_line),
-            }),
-        }, .{ .eb = eb });
-        if (gop.found_existing) {
-            gop.key_ptr.count += 1;
-        }
-    }
-
-    const notes_len: u32 = @intCast(notes.entries.len);
-
-    try eb.addRootErrorMessage(.{
-        .msg = try eb.addString(module_err_msg.msg),
-        .src_loc = src_loc,
-        .notes_len = notes_len,
-    });
-
-    const notes_start = try eb.reserveNotes(notes_len);
-
-    for (notes_start.., notes.keys()) |i, note| {
-        eb.extra.items[i] = @backingInt(eb.addErrorMessageAssumeCapacity(note));
-    }
-}
-
 fn addWholeFileError(
     zcu: *Zcu,
     eb: *ErrorBundle.Wip,
@@ -4280,7 +4142,7 @@ fn addWholeFileError(
             const file = zcu.fileByIndex(import.importer);
             // `errorBundleTokenSrc` expects the tree to be loaded
             _ = file.getTree(zcu) catch |err| {
-                return unableToLoadZcuFile(zcu, eb, file, err);
+                return zcu.unableToLoadFile(eb, file, err);
             };
             break :note try eb.addErrorMessage(.{
                 .msg = try eb.addString("file imported here"),
@@ -4298,25 +4160,6 @@ fn addWholeFileError(
         const note_idx = try eb.reserveNotes(1);
         eb.extra.items[note_idx] = @backingInt(n);
     }
-}
-
-/// Adds an error to `eb` that the contents of `file` could not be loaded due to `err`. This is
-/// useful if `Zcu.File.getSource`/`Zcu.File.getTree` fails while lowering compile errors.
-pub fn unableToLoadZcuFile(
-    zcu: *const Zcu,
-    eb: *ErrorBundle.Wip,
-    file: *Zcu.File,
-    err: Zcu.File.GetSourceError,
-) Allocator.Error!void {
-    const msg = switch (err) {
-        error.OutOfMemory => |e| return e,
-        error.FileChanged => try eb.addString("file contents changed during update"),
-        else => |e| try eb.printString("unable to load: {t}", .{e}),
-    };
-    try eb.addRootErrorMessage(.{
-        .msg = msg,
-        .src_loc = try file.errorBundleWholeFileSrc(zcu, eb),
-    });
 }
 
 fn performAllTheWork(

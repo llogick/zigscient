@@ -1244,6 +1244,7 @@ fn appendModuleFlags(
     maker: *const Maker,
 ) !void {
     const gpa = maker.gpa;
+    const graph = maker.graph;
     const conf = &maker.scanned_config.configuration;
     const m = module_index.get(conf);
 
@@ -1259,8 +1260,18 @@ fn appendModuleFlags(
     try addFlag(gpa, zig_args, "no-builtin", m.flags2.no_builtin.toBool());
 
     try addArchFlag(gpa, zig_args, "red-zone", m.flags2.red_zone.toBool());
+
     {
-        try zig_args.ensureUnusedCapacity(gpa, 6);
+        try zig_args.ensureUnusedCapacity(gpa, 7);
+
+        // -fno-allow-deprecated is the CLI default, and not inherited, so only pass the flag if true.
+        const allow_deprecated = a: {
+            if (graph.allow_deprecated) |b| break :a b;
+            if (graph.system_package_mode) break :a true;
+            if (m.flags2.allow_deprecated.toBool()) |b| break :a b;
+            break :a m.owner != .root;
+        };
+        if (allow_deprecated) zig_args.appendAssumeCapacity("-fallow-deprecated");
 
         switch (m.flags.sanitize_c) {
             .off => zig_args.appendAssumeCapacity("-fno-sanitize-c"),

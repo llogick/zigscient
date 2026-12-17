@@ -21,6 +21,7 @@ const BigIntConst = std.math.big.int.Const;
 const BigIntMutable = std.math.big.int.Mutable;
 const Target = std.Target;
 const Ast = std.zig.Ast;
+const ErrorBundle = std.zig.ErrorBundle;
 
 const Compilation = @import("Compilation.zig");
 const Cache = std.Build.Cache;
@@ -244,6 +245,13 @@ skip_analysis_this_update: bool,
 analysis_in_progress: std.array_hash_map.Auto(AnalUnit, ?*const DependencyReason),
 /// The ErrorMsg memory is owned by the `AnalUnit`, using Module's general purpose allocator.
 failed_analysis: std.array_hash_map.Auto(AnalUnit, *ErrorMsg),
+/// Tracks all sites that `@deprecated` is encountered. Module configuration and reference
+/// information is used to determine what set of compilation errors are emitted.
+deprecated_uses: std.array_hash_map.Auto(AnalUnit, LazySrcLoc),
+/// Error messages due to `@deprecated` that have already been checked as occurring in a `Module`
+/// that has `-fno-allow-deprecated` set. Populated by `resolveReferencesInner`, cleared by
+/// `clearCachedResolvedReferences`.
+deprecated_messages: std.ArrayList(DeprecatedMessage),
 /// This `AnalUnit` failed semantic analysis because it required analysis of another `AnalUnit` which itself failed.
 transitive_failed_analysis: std.array_hash_map.Auto(
     AnalUnit,
@@ -353,6 +361,14 @@ generation: u32,
 anon_name_counter: u32,
 
 lsp_document_store: ?*LspDocumentStore = null,
+
+const DeprecatedMessage = struct {
+    /// The location of the `@deprecated` AST node.
+    src_loc: LazySrcLoc,
+    /// The reference to the analysis unit containing `src_loc` that we want to flag.
+    reference_src: LazySrcLoc,
+    referencer: AnalUnit,
+};
 
 pub const DependencyReason = struct {
     src: LazySrcLoc,
@@ -1222,8 +1238,8 @@ pub const File = struct {
     pub fn errorBundleWholeFileSrc(
         file: *File,
         zcu: *const Zcu,
-        eb: *std.zig.ErrorBundle.Wip,
-    ) Allocator.Error!std.zig.ErrorBundle.SourceLocationIndex {
+        eb: *ErrorBundle.Wip,
+    ) Allocator.Error!ErrorBundle.SourceLocationIndex {
         return eb.addSourceLocation(.{
             .src_path = try eb.printString("{f}", .{file.path.fmt(zcu.comp)}),
             .span_start = 0,
@@ -1239,8 +1255,8 @@ pub const File = struct {
         file: *File,
         tok: Ast.TokenIndex,
         zcu: *const Zcu,
-        eb: *std.zig.ErrorBundle.Wip,
-    ) Allocator.Error!std.zig.ErrorBundle.SourceLocationIndex {
+        eb: *ErrorBundle.Wip,
+    ) Allocator.Error!ErrorBundle.SourceLocationIndex {
         const tree = &file.tree.?;
         const start = tree.tokenStart(tok);
         const end = start + tree.tokenSlice(tok).len;
@@ -2487,6 +2503,12 @@ pub const LazySrcLoc = struct {
                 },
             };
         }
+
+        pub fn module(b: Baseline, zcu: *Zcu) *Module {
+            const ip = &zcu.intern_pool;
+            const resolved_file = b.inst.resolveFile(ip);
+            return zcu.fileByIndex(resolved_file).mod.?;
+        }
     };
 
     pub const Offset = union(enum) {
@@ -2894,6 +2916,10 @@ pub const LazySrcLoc = struct {
         };
     }
 
+    pub fn module(lazy: LazySrcLoc, zcu: *Zcu) *Module {
+        return lazy.baseline.module(zcu);
+    }
+
     pub fn order(lhs: LazySrcLoc, rhs: LazySrcLoc, zcu: *Zcu) std.math.Order {
         const lhs_resolved = lhs.upgradeOrLost(zcu) orelse {
             // LHS source location lost, so should never be referenced. Just sort it to the end.
@@ -2978,6 +3004,7 @@ pub fn reset(zcu: *Zcu, arena: Allocator) Allocator.Error!void {
     for (zcu.failed_analysis.values()) |msg| msg.destroy(gpa);
     zcu.failed_analysis.clearRetainingCapacity();
     zcu.transitive_failed_analysis.clearRetainingCapacity();
+    zcu.deprecated_uses.clearRetainingCapacity();
     zcu.dependency_loops.clearRetainingCapacity();
     zcu.dependency_loop_nodes.clearRetainingCapacity();
     for (zcu.failed_codegen.values()) |msg| msg.destroy(gpa);
@@ -3113,6 +3140,7 @@ pub fn deinit(zcu: *Zcu) void {
         for (zcu.failed_analysis.values()) |msg| msg.destroy(gpa);
         zcu.failed_analysis.deinit(gpa);
         zcu.transitive_failed_analysis.deinit(gpa);
+        zcu.deprecated_uses.deinit(gpa);
         zcu.dependency_loops.deinit(gpa);
         zcu.dependency_loop_nodes.deinit(gpa);
         for (zcu.failed_codegen.values()) |msg| msg.destroy(gpa);
@@ -4000,6 +4028,9 @@ pub fn resetUnit(zcu: *Zcu, unit: AnalUnit) void {
         _ = zcu.transitive_failed_analysis.swapRemove(unit);
     }
 
+    // Deprecated uses
+    _ = zcu.deprecated_uses.swapRemove(unit);
+
     // Compile logs
     if (zcu.compile_logs.fetchSwapRemove(unit)) |kv| {
         var opt_line_idx = kv.value.first_line.toOptional();
@@ -4130,7 +4161,12 @@ pub fn addUnitReference(
     gop.value_ptr.* = @intCast(ref_idx);
 }
 
-pub fn addTypeReference(zcu: *Zcu, src_unit: AnalUnit, referenced_type: InternPool.Index, ref_src: LazySrcLoc) Allocator.Error!void {
+pub fn addTypeReference(
+    zcu: *Zcu,
+    src_unit: AnalUnit,
+    referenced_type: InternPool.Index,
+    ref_src: LazySrcLoc,
+) Allocator.Error!void {
     const gpa = zcu.gpa;
 
     zcu.clearCachedResolvedReferences();
@@ -4158,6 +4194,7 @@ pub fn addTypeReference(zcu: *Zcu, src_unit: AnalUnit, referenced_type: InternPo
 fn clearCachedResolvedReferences(zcu: *Zcu) void {
     if (zcu.resolved_references) |*r| r.deinit(zcu.gpa);
     zcu.resolved_references = null;
+    zcu.deprecated_messages.clearRetainingCapacity();
 }
 
 pub fn errorSetBits(zcu: *const Zcu) u16 {
@@ -4456,6 +4493,7 @@ fn resolveReferencesInner(zcu: *Zcu) Allocator.Error!std.array_hash_map.Auto(Ana
     const comp = zcu.comp;
     const ip = &zcu.intern_pool;
 
+    assert(zcu.deprecated_messages.items.len == 0);
     var units: std.array_hash_map.Auto(AnalUnit, ?ResolvedReference) = .empty;
     var types: std.array_hash_map.Auto(InternPool.Index, ?ResolvedReference) = .empty;
     defer {
@@ -4482,7 +4520,7 @@ fn resolveReferencesInner(zcu: *Zcu) Allocator.Error!std.array_hash_map.Auto(Ana
             const referencer = types.values()[type_idx];
             type_idx += 1;
 
-            refs_log.debug("handle type '{f}'", .{Type.fromInterned(ty).containerTypeName(ip).fqn.fmt(ip)});
+            refs_log.debug("handle type {qf}", .{Type.fromInterned(ty).containerTypeName(ip).fqn.fmt(ip)});
 
             // Queue any decls within this type which would be automatically analyzed.
             // Keep in sync with analysis queueing logic in `Zcu.PerThread.ScanDeclIter.scanDecl`.
@@ -4490,9 +4528,10 @@ fn resolveReferencesInner(zcu: *Zcu) Allocator.Error!std.array_hash_map.Auto(Ana
             for (zcu.namespacePtr(ns).comptime_decls.items) |cu| {
                 // `comptime` decls are always analyzed.
                 const unit: AnalUnit = .wrap(.{ .@"comptime" = cu });
+                try checkDeprecated(zcu, unit, referencer);
                 const gop = try units.getOrPut(gpa, unit);
                 if (!gop.found_existing) {
-                    refs_log.debug("type '{f}': ref comptime %{}", .{
+                    refs_log.debug("type {qf}: ref comptime %{}", .{
                         Type.fromInterned(ty).containerTypeName(ip).fqn.fmt(ip),
                         @backingInt(ip.getComptimeUnit(cu).zir_index.resolve(ip) orelse continue),
                     });
@@ -4524,9 +4563,11 @@ fn resolveReferencesInner(zcu: *Zcu) Allocator.Error!std.array_hash_map.Auto(Ana
                 };
                 if (want_analysis) {
                     {
-                        const gop = try units.getOrPut(gpa, .wrap(.{ .nav_val = nav_id }));
+                        const unit: AnalUnit = .wrap(.{ .nav_val = nav_id });
+                        try checkDeprecated(zcu, unit, referencer);
+                        const gop = try units.getOrPut(gpa, unit);
                         if (!gop.found_existing) {
-                            refs_log.debug("type '{f}': ref test %{}", .{
+                            refs_log.debug("type {qf}: ref test %{}", .{
                                 Type.fromInterned(ty).containerTypeName(ip).fqn.fmt(ip),
                                 @backingInt(inst_info.inst),
                             });
@@ -4535,7 +4576,9 @@ fn resolveReferencesInner(zcu: *Zcu) Allocator.Error!std.array_hash_map.Auto(Ana
                     }
                     // Non-fatal AstGen errors could mean this test decl failed
                     if (nav.resolved != null and nav.resolved.?.value != .none) {
-                        const gop = try units.getOrPut(gpa, .wrap(.{ .func = nav.resolved.?.value }));
+                        const unit: AnalUnit = .wrap(.{ .func = nav.resolved.?.value });
+                        try checkDeprecated(zcu, unit, referencer);
+                        const gop = try units.getOrPut(gpa, unit);
                         if (!gop.found_existing) gop.value_ptr.* = referencer;
                     }
                 }
@@ -4547,9 +4590,10 @@ fn resolveReferencesInner(zcu: *Zcu) Allocator.Error!std.array_hash_map.Auto(Ana
                 const decl = file.zir.?.getDeclaration(inst_info.inst);
                 if (decl.linkage == .@"export") {
                     const unit: AnalUnit = .wrap(.{ .nav_val = nav });
+                    try checkDeprecated(zcu, unit, referencer);
                     const gop = try units.getOrPut(gpa, unit);
                     if (!gop.found_existing) {
-                        refs_log.debug("type '{f}': ref named %{}", .{
+                        refs_log.debug("type {qf}: ref named %{}", .{
                             Type.fromInterned(ty).containerTypeName(ip).fqn.fmt(ip),
                             @backingInt(inst_info.inst),
                         });
@@ -4564,9 +4608,10 @@ fn resolveReferencesInner(zcu: *Zcu) Allocator.Error!std.array_hash_map.Auto(Ana
                 const decl = file.zir.?.getDeclaration(inst_info.inst);
                 if (decl.linkage == .@"export") {
                     const unit: AnalUnit = .wrap(.{ .nav_val = nav });
+                    try checkDeprecated(zcu, unit, referencer);
                     const gop = try units.getOrPut(gpa, unit);
                     if (!gop.found_existing) {
-                        refs_log.debug("type '{f}': ref named %{}", .{
+                        refs_log.debug("type {qf}: ref named %{}", .{
                             Type.fromInterned(ty).containerTypeName(ip).fqn.fmt(ip),
                             @backingInt(inst_info.inst),
                         });
@@ -4594,29 +4639,32 @@ fn resolveReferencesInner(zcu: *Zcu) Allocator.Error!std.array_hash_map.Auto(Ana
                     },
                     .@"comptime", .func, .memoized_state => break :queue_paired,
                 });
+                const referencer = units.values()[unit_idx - 1];
                 const gop = try units.getOrPut(gpa, other);
                 if (gop.found_existing) break :queue_paired;
-                gop.value_ptr.* = units.values()[unit_idx - 1]; // same reference location
+                gop.value_ptr.* = referencer; // same reference location
             }
 
-            refs_log.debug("handle unit '{f}'", .{zcu.fmtAnalUnit(unit)});
+            refs_log.debug("handle unit {qf}", .{zcu.fmtAnalUnit(unit)});
 
             if (zcu.reference_table.get(unit)) |first_ref_idx| {
                 assert(first_ref_idx != std.math.maxInt(u32));
                 var ref_idx = first_ref_idx;
                 while (ref_idx != std.math.maxInt(u32)) {
                     const ref = zcu.all_references.items[ref_idx];
+                    const referencer: ResolvedReference = .{
+                        .referencer = unit,
+                        .src = ref.src,
+                        .inline_frame = ref.inline_frame,
+                    };
+                    try checkDeprecated(zcu, ref.referenced, referencer);
                     const gop = try units.getOrPut(gpa, ref.referenced);
                     if (!gop.found_existing) {
-                        refs_log.debug("unit '{f}': ref unit '{f}'", .{
+                        refs_log.debug("unit {qf}: ref unit {qf}", .{
                             zcu.fmtAnalUnit(unit),
                             zcu.fmtAnalUnit(ref.referenced),
                         });
-                        gop.value_ptr.* = .{
-                            .referencer = unit,
-                            .src = ref.src,
-                            .inline_frame = ref.inline_frame,
-                        };
+                        gop.value_ptr.* = referencer;
                     }
                     ref_idx = ref.next;
                 }
@@ -4628,7 +4676,7 @@ fn resolveReferencesInner(zcu: *Zcu) Allocator.Error!std.array_hash_map.Auto(Ana
                     const ref = zcu.all_type_references.items[ref_idx];
                     const gop = try types.getOrPut(gpa, ref.referenced);
                     if (!gop.found_existing) {
-                        refs_log.debug("unit '{f}': ref type '{f}'", .{
+                        refs_log.debug("unit {qf}: ref type {qf}", .{
                             zcu.fmtAnalUnit(unit),
                             Type.fromInterned(ref.referenced).containerTypeName(ip).fqn.fmt(ip),
                         });
@@ -4647,6 +4695,29 @@ fn resolveReferencesInner(zcu: *Zcu) Allocator.Error!std.array_hash_map.Auto(Ana
     }
 
     return units.move();
+}
+
+fn checkDeprecated(zcu: *Zcu, unit: AnalUnit, opt_rr: ?ResolvedReference) Allocator.Error!void {
+    const deprecated_src = zcu.deprecated_uses.get(unit) orelse return;
+    const gpa = zcu.gpa;
+    if (opt_rr) |rr| {
+        const mod = rr.src.module(zcu);
+        if (mod.allow_deprecated) return;
+        try zcu.deprecated_messages.append(gpa, .{
+            .src_loc = deprecated_src,
+            .reference_src = rr.src,
+            .referencer = rr.referencer,
+        });
+    } else {
+        // Analysis root, meaning the `@deprecated` site is in the module we need to check.
+        const mod = deprecated_src.module(zcu);
+        if (mod.allow_deprecated) return;
+        try zcu.deprecated_messages.append(gpa, .{
+            .src_loc = deprecated_src,
+            .reference_src = deprecated_src,
+            .referencer = unit,
+        });
+    }
 }
 
 pub fn analysisRoots(zcu: *Zcu) []*Module {
@@ -5057,7 +5128,7 @@ pub fn codegenFailTypeMsg(zcu: *Zcu, ty_index: InternPool.Index, msg: *ErrorMsg)
 /// Asserts that `zcu.multi_module_err != null`.
 pub fn addFileInMultipleModulesError(
     zcu: *Zcu,
-    eb: *std.zig.ErrorBundle.Wip,
+    eb: *ErrorBundle.Wip,
 ) Allocator.Error!void {
     const gpa = zcu.gpa;
 
@@ -5077,7 +5148,7 @@ pub fn addFileInMultipleModulesError(
         info.modules[1].fully_qualified_name,
     });
 
-    var notes: std.ArrayList(std.zig.ErrorBundle.MessageIndex) = .empty;
+    var notes: std.ArrayList(ErrorBundle.MessageIndex) = .empty;
     defer notes.deinit(gpa);
 
     try notes.append(gpa, try eb.addErrorMessage(.{
@@ -5094,14 +5165,14 @@ pub fn addFileInMultipleModulesError(
         .notes_len = @intCast(notes.items.len),
     });
     const notes_start = try eb.reserveNotes(@intCast(notes.items.len));
-    const notes_slice: []std.zig.ErrorBundle.MessageIndex = @ptrCast(eb.extra.items[notes_start..]);
+    const notes_slice: []ErrorBundle.MessageIndex = @ptrCast(eb.extra.items[notes_start..]);
     @memcpy(notes_slice, notes.items);
 }
 
 fn explainWhyFileIsInModule(
     zcu: *Zcu,
-    eb: *std.zig.ErrorBundle.Wip,
-    notes_out: *std.ArrayList(std.zig.ErrorBundle.MessageIndex),
+    eb: *ErrorBundle.Wip,
+    notes_out: *std.ArrayList(ErrorBundle.MessageIndex),
     file: File.Index,
     in_module: *Module,
     ref: File.Reference,
@@ -5143,7 +5214,7 @@ fn explainWhyFileIsInModule(
         const importer_file = zcu.fileByIndex(import.importer);
         // `errorBundleTokenSrc` expects the tree to be loaded
         _ = importer_file.getTree(zcu) catch |err| {
-            try Compilation.unableToLoadZcuFile(zcu, eb, importer_file, err);
+            try unableToLoadFile(zcu, eb, importer_file, err);
             return; // stop the explanation early
         };
         const import_src = try importer_file.errorBundleTokenSrc(import.tok, zcu, eb);
@@ -5171,8 +5242,240 @@ fn explainWhyFileIsInModule(
     }
 }
 
-pub fn addDependencyLoopErrors(zcu: *Zcu, eb: *std.zig.ErrorBundle.Wip) Allocator.Error!void {
-    const gpa = zcu.comp.gpa;
+/// Adds an error to `eb` that the contents of `file` could not be loaded due to `err`. This is
+/// useful if `File.getSource`/`File.getTree` fails while lowering compile errors.
+pub fn unableToLoadFile(
+    zcu: *const Zcu,
+    eb: *ErrorBundle.Wip,
+    file: *Zcu.File,
+    err: Zcu.File.GetSourceError,
+) Allocator.Error!void {
+    const msg = switch (err) {
+        error.OutOfMemory => |e| return e,
+        error.FileChanged => try eb.addString("file contents changed during update"),
+        else => |e| try eb.printString("unable to load: {t}", .{e}),
+    };
+    try eb.addRootErrorMessage(.{
+        .msg = msg,
+        .src_loc = try file.errorBundleWholeFileSrc(zcu, eb),
+    });
+}
+
+pub const ErrorNoteHashContext = struct {
+    eb: *const ErrorBundle.Wip,
+
+    pub fn hash(ctx: ErrorNoteHashContext, key: ErrorBundle.ErrorMessage) u32 {
+        var hasher = std.hash.Wyhash.init(0);
+        const eb = ctx.eb.tmpBundle();
+
+        hasher.update(eb.nullTerminatedString(key.msg));
+        if (key.src_loc != .none) {
+            const src = eb.getSourceLocation(key.src_loc);
+            hasher.update(eb.nullTerminatedString(src.src_path));
+            std.hash.autoHash(&hasher, src.line);
+            std.hash.autoHash(&hasher, src.column);
+            std.hash.autoHash(&hasher, src.span_main);
+        }
+
+        return @as(u32, @truncate(hasher.final()));
+    }
+
+    pub fn eql(
+        ctx: ErrorNoteHashContext,
+        a: ErrorBundle.ErrorMessage,
+        b: ErrorBundle.ErrorMessage,
+        b_index: usize,
+    ) bool {
+        _ = b_index;
+        const eb = ctx.eb.tmpBundle();
+        const msg_a = eb.nullTerminatedString(a.msg);
+        const msg_b = eb.nullTerminatedString(b.msg);
+        if (!mem.eql(u8, msg_a, msg_b)) return false;
+
+        if (a.src_loc == .none and b.src_loc == .none) return true;
+        if (a.src_loc == .none or b.src_loc == .none) return false;
+        const src_a = eb.getSourceLocation(a.src_loc);
+        const src_b = eb.getSourceLocation(b.src_loc);
+
+        const src_path_a = eb.nullTerminatedString(src_a.src_path);
+        const src_path_b = eb.nullTerminatedString(src_b.src_path);
+
+        return mem.eql(u8, src_path_a, src_path_b) and
+            src_a.line == src_b.line and
+            src_a.column == src_b.column and
+            src_a.span_main == src_b.span_main;
+    }
+};
+
+const default_reference_trace_len = 3;
+pub fn addErrorMsg(
+    zcu: *Zcu,
+    eb: *ErrorBundle.Wip,
+    err_msg: Zcu.ErrorMsg,
+    /// If `-freference-trace` is not specified, we only want to show the one reference trace.
+    /// So, this is whether we have already emitted an error with a reference trace.
+    already_added_error: bool,
+) Allocator.Error!void {
+    const gpa = eb.gpa;
+    const err_src_loc = err_msg.src_loc.upgrade(zcu);
+    const err_source = err_src_loc.file_scope.getSource(zcu) catch |err| {
+        return unableToLoadFile(zcu, eb, err_src_loc.file_scope, err);
+    };
+    const err_span = err_src_loc.span(zcu) catch |err| {
+        return unableToLoadFile(zcu, eb, err_src_loc.file_scope, err);
+    };
+    const err_loc = std.zig.findLineColumn(err_source, err_span.main);
+
+    var ref_traces: std.ArrayList(ErrorBundle.ReferenceTrace) = .empty;
+    defer ref_traces.deinit(gpa);
+
+    if (err_msg.reference_trace_root.unwrap()) |root| {
+        const frame_limit: u32 = zcu.comp.reference_trace orelse refs: {
+            if (already_added_error) break :refs 0;
+            break :refs default_reference_trace_len;
+        };
+        try zcu.populateReferenceTrace(root, frame_limit, eb, &ref_traces);
+    }
+
+    const src_loc = try eb.addSourceLocation(.{
+        .src_path = try eb.printString("{f}", .{err_src_loc.file_scope.path.fmt(zcu.comp)}),
+        .span_start = err_span.start,
+        .span_main = err_span.main,
+        .span_end = err_span.end,
+        .line = @intCast(err_loc.line),
+        .column = @intCast(err_loc.column),
+        .source_line = try eb.addString(err_loc.source_line),
+        .reference_trace_len = @intCast(ref_traces.items.len),
+    });
+
+    for (ref_traces.items) |rt| {
+        try eb.addReferenceTrace(rt);
+    }
+
+    // De-duplicate error notes. The main use case in mind for this is
+    // too many "note: called from here" notes when eval branch quota is reached.
+    var notes: std.array_hash_map.Custom(ErrorBundle.ErrorMessage, void, ErrorNoteHashContext, true) = .empty;
+    defer notes.deinit(gpa);
+
+    var last_note_loc: ?std.zig.Loc = null;
+    for (err_msg.notes) |module_note| {
+        const note_src_loc = module_note.src_loc.upgrade(zcu);
+        const source = note_src_loc.file_scope.getSource(zcu) catch |err| {
+            return unableToLoadFile(zcu, eb, note_src_loc.file_scope, err);
+        };
+        const span = note_src_loc.span(zcu) catch |err| {
+            return unableToLoadFile(zcu, eb, note_src_loc.file_scope, err);
+        };
+        const loc = std.zig.findLineColumn(source, span.main);
+
+        const omit_source_line = loc.eql(err_loc) or (last_note_loc != null and loc.eql(last_note_loc.?));
+        last_note_loc = loc;
+
+        const gop = try notes.getOrPutContext(gpa, .{
+            .msg = try eb.addString(module_note.msg),
+            .src_loc = try eb.addSourceLocation(.{
+                .src_path = try eb.printString("{f}", .{note_src_loc.file_scope.path.fmt(zcu.comp)}),
+                .span_start = span.start,
+                .span_main = span.main,
+                .span_end = span.end,
+                .line = @intCast(loc.line),
+                .column = @intCast(loc.column),
+                .source_line = if (omit_source_line) 0 else try eb.addString(loc.source_line),
+            }),
+        }, .{ .eb = eb });
+        if (gop.found_existing) {
+            gop.key_ptr.count += 1;
+        }
+    }
+
+    const notes_len: u32 = @intCast(notes.entries.len);
+
+    try eb.addRootErrorMessage(.{
+        .msg = try eb.addString(err_msg.msg),
+        .src_loc = src_loc,
+        .notes_len = notes_len,
+    });
+
+    const notes_start = try eb.reserveNotes(notes_len);
+
+    for (notes_start.., notes.keys()) |i, note| {
+        eb.extra.items[i] = @backingInt(eb.addErrorMessageAssumeCapacity(note));
+    }
+}
+
+pub fn addDeprecatedMessages(zcu: *Zcu, eb: *ErrorBundle.Wip) Allocator.Error!void {
+    if (zcu.deprecated_uses.count() == 0) return;
+
+    const gpa = zcu.gpa;
+    _ = try zcu.resolveReferences(); // Populates `deprecated_messages`.
+
+    for (zcu.deprecated_messages.items) |message| {
+        var ref_traces: std.ArrayList(ErrorBundle.ReferenceTrace) = .empty;
+        defer ref_traces.deinit(gpa);
+
+        const frame_limit: u32 = zcu.comp.reference_trace orelse default_reference_trace_len;
+        try zcu.populateReferenceTrace(message.referencer, frame_limit, eb, &ref_traces);
+
+        const err_src_loc = message.reference_src.upgrade(zcu);
+        const err_source = err_src_loc.file_scope.getSource(zcu) catch |err| {
+            return unableToLoadFile(zcu, eb, err_src_loc.file_scope, err);
+        };
+        const err_span = err_src_loc.span(zcu) catch |err| {
+            return unableToLoadFile(zcu, eb, err_src_loc.file_scope, err);
+        };
+        const err_loc = std.zig.findLineColumn(err_source, err_span.main);
+        const err_eb_src_loc = try eb.addSourceLocation(.{
+            .src_path = try eb.printString("{f}", .{err_src_loc.file_scope.path.fmt(zcu.comp)}),
+            .span_start = err_span.start,
+            .span_main = err_span.main,
+            .span_end = err_span.end,
+            .line = @intCast(err_loc.line),
+            .column = @intCast(err_loc.column),
+            .source_line = try eb.addString(err_loc.source_line),
+            .reference_trace_len = @intCast(ref_traces.items.len),
+        });
+        for (ref_traces.items) |rt| {
+            try eb.addReferenceTrace(rt);
+        }
+
+        const note_src_loc = message.src_loc.upgrade(zcu);
+        const note_source = note_src_loc.file_scope.getSource(zcu) catch |err| {
+            return unableToLoadFile(zcu, eb, note_src_loc.file_scope, err);
+        };
+        const note_span = note_src_loc.span(zcu) catch |err| {
+            return unableToLoadFile(zcu, eb, note_src_loc.file_scope, err);
+        };
+        const note_loc = std.zig.findLineColumn(note_source, note_span.main);
+        const note_eb_src_loc = try eb.addSourceLocation(.{
+            .src_path = try eb.printString("{f}", .{note_src_loc.file_scope.path.fmt(zcu.comp)}),
+            .span_start = note_span.start,
+            .span_main = note_span.main,
+            .span_end = note_span.end,
+            .line = @intCast(note_loc.line),
+            .column = @intCast(note_loc.column),
+            .source_line = try eb.addString(note_loc.source_line),
+            .reference_trace_len = 0,
+        });
+
+        const notes_len = 1;
+
+        try eb.addRootErrorMessage(.{
+            .msg = try eb.addString("use of deprecated functionality"),
+            .src_loc = err_eb_src_loc,
+            .notes_len = notes_len,
+        });
+
+        const notes_start = try eb.reserveNotes(notes_len);
+        eb.extra.items[notes_start] = @backingInt(eb.addErrorMessageAssumeCapacity(.{
+            .msg = try eb.addString("declared deprecated here"),
+            .src_loc = note_eb_src_loc,
+            .notes_len = 0,
+        }));
+    }
+}
+
+pub fn addDependencyLoopErrors(zcu: *Zcu, eb: *ErrorBundle.Wip) Allocator.Error!void {
+    const gpa = zcu.gpa;
 
     const all_references = try zcu.resolveReferences();
 
@@ -5216,7 +5519,7 @@ pub fn addDependencyLoopErrors(zcu: *Zcu, eb: *std.zig.ErrorBundle.Wip) Allocato
         }
 
         // Collect a reference trace for the start of the loop.
-        var ref_trace: std.ArrayList(std.zig.ErrorBundle.ReferenceTrace) = .empty;
+        var ref_trace: std.ArrayList(ErrorBundle.ReferenceTrace) = .empty;
         defer ref_trace.deinit(gpa);
         const frame_limit = zcu.comp.reference_trace orelse 0;
         try zcu.populateReferenceTrace(units.items[start_index], frame_limit, eb, &ref_trace);
@@ -5233,7 +5536,7 @@ pub fn addDependencyLoopErrors(zcu: *Zcu, eb: *std.zig.ErrorBundle.Wip) Allocato
         }
 
         // Collect all notes first so we don't leave an incomplete root error message on `error.AlreadyReported`.
-        const note_buf = try gpa.alloc(std.zig.ErrorBundle.MessageIndex, units.items.len + 1);
+        const note_buf = try gpa.alloc(ErrorBundle.MessageIndex, units.items.len + 1);
         defer gpa.free(note_buf);
         note_buf[0] = addDependencyLoopErrorLine(zcu, eb, units.items[start_index], ref_trace.items) catch |err| switch (err) {
             error.AlreadyReported => return, // give up on the dep loop error
@@ -5262,16 +5565,16 @@ pub fn addDependencyLoopErrors(zcu: *Zcu, eb: *std.zig.ErrorBundle.Wip) Allocato
             .notes_len = @intCast(units.items.len + 1),
         });
         const notes_start = try eb.reserveNotes(@intCast(units.items.len + 1));
-        const notes: []std.zig.ErrorBundle.MessageIndex = @ptrCast(eb.extra.items[notes_start..]);
+        const notes: []ErrorBundle.MessageIndex = @ptrCast(eb.extra.items[notes_start..]);
         @memcpy(notes, note_buf);
     }
 }
 fn addDependencyLoopErrorLine(
     zcu: *Zcu,
-    eb: *std.zig.ErrorBundle.Wip,
+    eb: *ErrorBundle.Wip,
     source_unit: AnalUnit,
-    ref_trace: []const std.zig.ErrorBundle.ReferenceTrace,
-) (Allocator.Error || error{AlreadyReported})!std.zig.ErrorBundle.MessageIndex {
+    ref_trace: []const ErrorBundle.ReferenceTrace,
+) (Allocator.Error || error{AlreadyReported})!ErrorBundle.MessageIndex {
     const ip = &zcu.intern_pool;
     const comp = zcu.comp;
 
@@ -5282,7 +5585,7 @@ fn addDependencyLoopErrorLine(
 
     const dep_node = zcu.dependency_loop_nodes.get(source_unit).?;
 
-    const msg: std.zig.ErrorBundle.String = if (dep_node.unit == source_unit) switch (source_unit.unwrap()) {
+    const msg: ErrorBundle.String = if (dep_node.unit == source_unit) switch (source_unit.unwrap()) {
         .@"comptime" => unreachable, // cannot be involved in a dependency loop
         .nav_ty, .nav_val => try eb.printString("{f} depends on itself here", .{fmt_source}),
         .memoized_state => unreachable, // memoized_state definitely does not *directly* depend on itself
@@ -5323,11 +5626,11 @@ fn addDependencyLoopErrorLine(
 
     const src_loc = dep_node.reason.src.upgrade(zcu);
     const source = src_loc.file_scope.getSource(zcu) catch |err| {
-        try Compilation.unableToLoadZcuFile(zcu, eb, src_loc.file_scope, err);
+        try unableToLoadFile(zcu, eb, src_loc.file_scope, err);
         return error.AlreadyReported;
     };
     const span = src_loc.span(zcu) catch |err| {
-        try Compilation.unableToLoadZcuFile(zcu, eb, src_loc.file_scope, err);
+        try unableToLoadFile(zcu, eb, src_loc.file_scope, err);
         return error.AlreadyReported;
     };
     const loc = std.zig.findLineColumn(source, span.main);
@@ -5374,8 +5677,8 @@ pub fn populateReferenceTrace(
     zcu: *Zcu,
     root: AnalUnit,
     frame_limit: u32,
-    eb: *std.zig.ErrorBundle.Wip,
-    ref_trace: *std.ArrayList(std.zig.ErrorBundle.ReferenceTrace),
+    eb: *ErrorBundle.Wip,
+    ref_trace: *std.ArrayList(ErrorBundle.ReferenceTrace),
 ) Allocator.Error!void {
     const ip = &zcu.intern_pool;
     const gpa = zcu.comp.gpa;
@@ -5438,8 +5741,8 @@ pub fn populateReferenceTrace(
 }
 fn addReferenceTraceFrame(
     zcu: *Zcu,
-    eb: *std.zig.ErrorBundle.Wip,
-    ref_trace: *std.ArrayList(std.zig.ErrorBundle.ReferenceTrace),
+    eb: *ErrorBundle.Wip,
+    ref_trace: *std.ArrayList(ErrorBundle.ReferenceTrace),
     name: []const u8,
     lazy_src: Zcu.LazySrcLoc,
     inlined: bool,
@@ -5447,11 +5750,11 @@ fn addReferenceTraceFrame(
     const gpa = zcu.gpa;
     const src = lazy_src.upgrade(zcu);
     const source = src.file_scope.getSource(zcu) catch |err| {
-        try Compilation.unableToLoadZcuFile(zcu, eb, src.file_scope, err);
+        try unableToLoadFile(zcu, eb, src.file_scope, err);
         return error.AlreadyReported;
     };
     const span = src.span(zcu) catch |err| {
-        try Compilation.unableToLoadZcuFile(zcu, eb, src.file_scope, err);
+        try unableToLoadFile(zcu, eb, src.file_scope, err);
         return error.AlreadyReported;
     };
     const loc = std.zig.findLineColumn(source, span.main);
@@ -5863,4 +6166,11 @@ pub fn activate(zcu: *Zcu, tid: PerThread.Id) Active {
 }
 pub fn acquire(zcu: *Zcu) Active {
     return zcu.activate(.acquire(zcu.comp.io));
+}
+
+pub fn populateDeprecatedUseFromSema(zcu: *Zcu, sema: *Sema) Allocator.Error!void {
+    if (sema.deprecated_use.offset != .unneeded) {
+        try zcu.deprecated_uses.put(zcu.gpa, sema.owner, sema.deprecated_use);
+    }
+    sema.deprecated_use = undefined; // Called only once before `Sema.deinit`.
 }

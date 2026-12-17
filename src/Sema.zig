@@ -142,6 +142,11 @@ quota_request: u32 = 0,
 /// This state is on `Sema` so that `cold` hints can be propagated up through blocks with less special handling.
 branch_hint: ?std.lang.BranchHint = null,
 
+/// Tracks the first location `@deprecated` is encountered. `LazySrcLoc.unneeded` indicates it was
+/// not encountered. When `Sema` is deconstructed, the data is intended to be transferred into
+/// `Zcu.deprecated_uses`.
+deprecated_use: LazySrcLoc = .unneeded,
+
 const RuntimeIndex = enum(u32) {
     zero = 0,
     comptime_field_ptr = std.math.maxInt(u32),
@@ -1475,6 +1480,11 @@ fn analyzeBodyInner(
                         i += 1;
                         continue;
                     },
+                    .deprecated => {
+                        try sema.zirDeprecated(block, extended);
+                        i += 1;
+                        continue;
+                    },
                 };
             },
 
@@ -2708,7 +2718,7 @@ pub fn failWithOwnedErrorMsg(sema: *Sema, block: ?*Block, err_msg: *Zcu.ErrorMsg
 
     if (build_options.enable_debug_extensions and comp.debug_compile_errors) {
         var wip_errors = std.zig.ErrorBundle.Wip.init(gpa) catch @panic("out of memory");
-        Compilation.addModuleErrorMsg(zcu, &wip_errors, err_msg.*, false) catch @panic("out of memory");
+        zcu.addErrorMsg(&wip_errors, err_msg.*, false) catch @panic("out of memory");
         std.debug.print("compile error during Sema:\n", .{});
         var error_bundle = wip_errors.toOwnedBundle("") catch @panic("out of memory");
         error_bundle.renderToStderr(io, .{}, .auto) catch @panic("failed to print to stderr");
@@ -4245,6 +4255,36 @@ fn zirTryOperandTy(sema: *Sema, block: *Block, inst: Zir.Inst.Index, is_ref: boo
         return Air.internedToRef(eu_ptr_ty.toIntern());
     } else {
         return Air.internedToRef(eu_ty.toIntern());
+    }
+}
+
+fn zirDeprecated(sema: *Sema, block: *Block, extended: Zir.Inst.Extended.InstData) CompileError!void {
+    // Whether it trips the check is determined by the module configuration of the source location
+    // of the next entry in the reference trace. This does not prevent further semantic analysis,
+    // nor does it stop machine code generation. The only thing it does is register that a
+    // particular declaration tripped the deprecated builtin at a particular source location. Later
+    // when attaching compilation errors to the report, they will be filtered based on module
+    // settings and the reference trace.
+
+    // ...unless we are in a comptime/inline call, in which case we can immediately check if the
+    // caller is allowed to use deprecated definitions.
+    const src_node: std.zig.Ast.Node.Offset = @fromBackingInt(@bitCast(extended.operand));
+    const src = block.nodeOffset(src_node);
+
+    if (block.inlining) |inlining| {
+        const zcu = sema.pt.zcu;
+        const call_mod = inlining.call_src.module(zcu);
+        if (!call_mod.allow_deprecated) {
+            const msg = msg: {
+                const msg = try sema.errMsg(inlining.call_src, "use of deprecated functionality", .{});
+                errdefer msg.destroy(sema.gpa);
+                try sema.errNote(src, msg, "declared deprecated here", .{});
+                break :msg msg;
+            };
+            return sema.failWithOwnedErrorMsg(inlining.call_block, msg);
+        }
+    } else {
+        if (sema.deprecated_use.offset == .unneeded) sema.deprecated_use = src;
     }
 }
 
@@ -30961,11 +31001,7 @@ pub fn addReferenceEntry(
     });
 }
 
-pub fn addTypeReferenceEntry(
-    sema: *Sema,
-    src: LazySrcLoc,
-    referenced_type: Type,
-) !void {
+pub fn addTypeReferenceEntry(sema: *Sema, src: LazySrcLoc, referenced_type: Type) !void {
     const zcu = sema.pt.zcu;
     const gop = try sema.type_references.getOrPut(sema.gpa, referenced_type.toIntern());
     if (gop.found_existing) return;

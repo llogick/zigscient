@@ -42,6 +42,7 @@ error_tracing: ?bool,
 link_libc: ?bool,
 link_libcpp: ?bool,
 no_builtin: ?bool,
+allow_deprecated: ?bool,
 patchable_function_entry: u16,
 
 /// Symbols to be exported when compiling to WebAssembly.
@@ -203,6 +204,7 @@ pub const CreateOptions = struct {
     omit_frame_pointer: ?bool = null,
     error_tracing: ?bool = null,
     no_builtin: ?bool = null,
+    allow_deprecated: ?bool = null,
     patchable_function_entry: u16 = 0,
 };
 
@@ -252,6 +254,7 @@ pub fn init(
                 .error_tracing = options.error_tracing,
                 .export_symbol_names = &.{},
                 .no_builtin = options.no_builtin,
+                .allow_deprecated = options.allow_deprecated,
                 .patchable_function_entry = options.patchable_function_entry,
             };
 

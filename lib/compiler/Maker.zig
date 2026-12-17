@@ -366,6 +366,7 @@ pub fn main(init: process.Init.Minimal) !void {
                 configure_argv.appendAssumeCapacity(arg);
             } else if (mem.eql(u8, arg, "--system")) {
                 system_pkg_dir_path = nextArgOrFatal(args, &arg_i);
+                graph.system_package_mode = true;
 
                 try cached_passthru_configure.append(arena, @intCast(configure_argv.items.len));
                 configure_argv.appendAssumeCapacity(arg); // Intentionally "--system" only; not the path.
@@ -586,6 +587,10 @@ pub fn main(init: process.Init.Minimal) !void {
                 graph.incremental = true;
             } else if (mem.eql(u8, arg, "-fno-incremental")) {
                 graph.incremental = false;
+            } else if (mem.eql(u8, arg, "-fallow-deprecated")) {
+                graph.allow_deprecated = true;
+            } else if (mem.eql(u8, arg, "-fno-allow-deprecated")) {
+                graph.allow_deprecated = false;
             } else if (mem.eql(u8, arg, "-fwine")) {
                 graph.enable_wine = true;
             } else if (mem.eql(u8, arg, "-fno-wine")) {
@@ -1611,7 +1616,7 @@ fn configure(graph: *Graph, options: ConfigureOptions) ConfigureError!ScannedCon
                 // Lower module dependencies to CLI argv.
                 build_configurer_argv.shrinkRetainingCapacity(argv_deps_index);
                 for (deps_mod.deps.values()) |dep| {
-                    try build_configurer_argv.ensureUnusedCapacity(gpa, 2 * dep.deps.count() + 1);
+                    try build_configurer_argv.ensureUnusedCapacity(gpa, 2 * dep.deps.count() + 2);
                     for (dep.deps.keys(), dep.deps.values()) |name, sub| {
                         build_configurer_argv.appendAssumeCapacity("--dep");
                         if (mem.eql(u8, name, sub.name)) {
@@ -1622,6 +1627,7 @@ fn configure(graph: *Graph, options: ConfigureOptions) ConfigureError!ScannedCon
                             }));
                         }
                     }
+                    build_configurer_argv.appendAssumeCapacity("-fallow-deprecated");
                     build_configurer_argv.appendAssumeCapacity(try arena.print("-M{s}={s}/{s}", .{
                         dep.name, dep.root_path, std.zig.build_zig_basename,
                     }));

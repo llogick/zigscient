@@ -153,9 +153,8 @@ pub fn main(init: process.Init.Minimal) !void {
             color = std.meta.stringToEnum(Color, rest) orelse
                 fatalWithHint("expected --color=[auto|on|off]; found: {s}", .{arg});
         } else if (mem.eql(u8, arg, "--system")) {
-            // The usage text shows another argument after this parameter
-            // but it is handled by the parent process. The build runner
-            // only sees this flag.
+            // The usage text shows another argument after this parameter but it is handled by the
+            // parent process. Configurer only sees this flag.
             graph.system_package_mode = true;
         } else if (mem.eql(u8, arg, "--verbose")) {
             graph.verbose = true;

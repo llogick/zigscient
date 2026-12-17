@@ -385,6 +385,8 @@ const general_usage =
     \\                               (implies "--webui")
     \\  -fincremental                Enable incremental compilation
     \\  -fno-incremental             Disable incremental compilation
+    \\  -fallow-deprecated           Ignore usage of deprecated code for the entire build graph
+    \\  -fno-allow-deprecated        Forbid usage of deprecated code for the entire build graph
     \\  --configure                  Exit after the configuration phase
     \\
     \\Package Management Options:

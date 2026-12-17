@@ -1,0 +1,115 @@
+#zig build-exe {
+--name test
+-fallow-deprecated
+--dep boat
+--dep whitebeard
+--dep blackbeard
+-Mroot=test.zig
+-Mboat=boat.zig
+--dep boat
+-Mwhitebeard=whitebeard.zig
+--dep boat
+-Mblackbeard=blackbeard.zig
+#}
+
+#write test.zig {
+fn assert(ok: bool) void {
+    if (!ok) unreachable;
+}
+pub fn main() void {
+    @deprecated({});
+}
+#}
+
+#write boat.zig {
+pub fn float() bool {
+    return true;
+}
+#}
+
+#write whitebeard.zig {
+const boat = @import("boat");
+pub fn sailTheSeas() bool {
+    return boat.float();
+}
+#}
+
+#write blackbeard.zig {
+const boat = @import("boat");
+pub fn buryTreasure() bool {
+    return boat.float();
+}
+#}
+
+#update "std module can't call a deprecated main"
+#check errors {
+lib/std/**.zig:?:?: error: use of deprecated functionality
+test.zig:5:5: note: declared deprecated here
+#}
+
+#write test.zig {
+fn assert(ok: bool) void {
+    if (!ok) unreachable;
+}
+const global = @deprecated(42);
+pub fn main() void {
+    // Tests when the builtin occurs in a global private const.
+    assert(global == 42);
+    foo();
+    assert(boat.float());
+    assert(whitebeard.sailTheSeas());
+    assert(buryTreasure());
+}
+fn foo() void {
+    // Tests result location forwarding.
+    const x: u32 = @deprecated(if (runtime(true)) 1 else 2);
+    assert(x == 1);
+}
+fn runtime(x: anytype) @TypeOf(x) {
+    return x;
+}
+const boat = @import("boat");
+const buryTreasure = @import("blackbeard").buryTreasure;
+const whitebeard = @import("whitebeard");
+#}
+#update "allowed deprecated"
+#check stdout
+
+#write boat.zig {
+pub fn float() bool {
+    return @deprecated(true); // floating is for luddites
+}
+#}
+#update "introduce a deprecation"
+#check errors {
+blackbeard.zig:3:22: error: use of deprecated functionality
+boat.zig:2:12: note: declared deprecated here
+whitebeard.zig:3:22: error: use of deprecated functionality
+boat.zig:2:12: note: declared deprecated here
+#}
+
+#write blackbeard.zig {
+const boat = @import("boat");
+pub fn buryTreasure() bool {
+    return comptime dingy();
+}
+fn dingy() bool {
+    return boat.float();
+}
+#}
+#update "blackbeard floats his boat at comptime"
+#check errors {
+blackbeard.zig:6:22: error: use of deprecated functionality
+boat.zig:2:12: note: declared deprecated here
+blackbeard.zig:3:26: note: called at comptime here
+whitebeard.zig:3:22: error: use of deprecated functionality
+boat.zig:2:12: note: declared deprecated here
+#}
+
+#write boat.zig {
+pub fn float() bool {
+    return true;
+}
+#}
+#update "the bubble pops, floating is cool again"
+#check stdout

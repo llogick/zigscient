@@ -1287,7 +1287,7 @@ nasm<span class="sgr-0_2"> nasm-3.0.1-B_NnpQpTAAA25UxvqONakXtmj-a78PGe3xfgyDFget
 <span class="sgr-32_1">info</span><span class="sgr-0_1">: </span>fork /home/andy/dev/zlib matched 1 zlib packages
 </samp></pre></figure>
   <p>This functionality is intended to streamline the workflow when encountering a bug, a missing
-  enhancement, or API breakage within one's dependency tree. The suggested workflow looks like this:</p>
+  enhancement, or {#link|Deprecation#} within one's dependency tree. The suggested workflow looks like this:</p>
   <ol>
   <li>Use <code>--fork</code> to test local modifications to the project. During this time, in the
   separate, forked directory, take advantage of the source control, test suite, {#link|Incremental Compilation#},
@@ -1301,156 +1301,185 @@ nasm<span class="sgr-0_2"> nasm-3.0.1-B_NnpQpTAAA25UxvqONakXtmj-a78PGe3xfgyDFget
   </ol>
   {#header_close#}
 
-  {#header_open|Version Conflicts#}
-  <p>When adding a new dependency, if it causes the dependency tree to contain multiple different
-  versions of a project (based on the {#link|fingerprint|Package Identity: Fingerprint#}), an
-  error occurs.</p>
-  <p>In this example, an indirect dependency on <code>zlib</code> causes a version conflict:</p>
-  {#code|namespacing/build.zig.zon#}
-  {#code|namespacing/print-tree.zig#}
-  <p>Here we see an example project that indirectly depends on <code>zlib</code> twice - once through
-  <code>nasm</code> and once through <code>binutils</code>. This causes an error to occur, because
-  the versions of <code>zlib</code> do not match exactly:</p>
-  {#code|namespacing/build-conflict.zig#}
-  <p>As hinted, there are two possible resolutions for this problem:</p>
-  <ul>
-    <li>{#link|Conflict Resolution via Selection#}</li>
-    <li>{#link|Conflict Resolution via Namespacing#}</li>
-  </ul>
-  {#header_close#}
+{#header_open|Version Conflicts#}
+<p>When adding a new dependency, if it causes the dependency tree to contain multiple different
+versions of a project (based on the {#link|fingerprint|Package Identity: Fingerprint#}), an
+error occurs.</p>
+<p>In this example, an indirect dependency on <code>zlib</code> causes a version conflict:</p>
+{#code|namespacing/build.zig.zon#}
+{#code|namespacing/print-tree.zig#}
+<p>Here we see an example project that indirectly depends on <code>zlib</code> twice - once through
+<code>nasm</code> and once through <code>binutils</code>. This causes an error to occur, because
+the versions of <code>zlib</code> do not match exactly:</p>
+{#code|namespacing/build-conflict.zig#}
+<p>As hinted, there are two possible resolutions for this problem:</p>
+<ul>
+  <li>{#link|Conflict Resolution via Selection#}</li>
+  <li>{#link|Conflict Resolution via Namespacing#}</li>
+</ul>
+{#header_close#}
 
-  {#header_open|Conflict Resolution via Selection#}
-  <p>A direct dependency on a package is considered to be a <strong>selection</strong>
-  of that package's version across the dependency subtree.</p>
-  <p>Taking the same example from the {#link|Version Conflicts#} section, if we add
-  <code>zlib</code> also to the root project, the error disappears:</p>
-  {#code|conflict-resolution-selection/build.zig.zon#}
-  {#code|conflict-resolution-selection/print-tree.zig#}
-  <p>Here we can see that, while <code>nasm</code> asked for <code>zlib</code> version
-  <code>1.3.1</code>, it received <code>1.3.2</code> instead.
-  The unused <code>1.3.1</code> package is not fetched.</p>
-  <p>However, if the selected version is less than the version needed by a package in the subtree,
-  an error occurs:</p>
-  {#code|selection-bad/build.zig.zon#}
-  {#code|selection-bad/build.zig#}
-  <p>This problem stands out prominently with <code>--print-tree</code>:</p>
-  {#code|selection-bad/print-tree.zig#}
-  <p>If this problem cannot be corrected by updating the selected package to a newer version that
-  supports all respective packages in the dependency tree, the other option is
-  {#link|Allowing Multiple Versions to Coexist#}.</p>
-  {#header_close#}
+{#header_open|Conflict Resolution via Selection#}
+<p>A direct dependency on a package is considered to be a <strong>selection</strong>
+of that package's version across the dependency subtree.</p>
+<p>Taking the same example from the {#link|Version Conflicts#} section, if we add
+<code>zlib</code> also to the root project, the error disappears:</p>
+{#code|conflict-resolution-selection/build.zig.zon#}
+{#code|conflict-resolution-selection/print-tree.zig#}
+<p>Here we can see that, while <code>nasm</code> asked for <code>zlib</code> version
+<code>1.3.1</code>, it received <code>1.3.2</code> instead.
+The unused <code>1.3.1</code> package is not fetched.</p>
+<p>However, if the selected version is less than the version needed by a package in the subtree,
+an error occurs:</p>
+{#code|selection-bad/build.zig.zon#}
+{#code|selection-bad/build.zig#}
+<p>This problem stands out prominently with <code>--print-tree</code>:</p>
+{#code|selection-bad/print-tree.zig#}
+<p>If this problem cannot be corrected by updating the selected package to a newer version that
+supports all respective packages in the dependency tree, the other option is
+{#link|Allowing Multiple Versions to Coexist#}.</p>
+{#header_close#}
 
-  {#header_open|Conflict Resolution via Namespacing#}
-  <p>{#syntax#}std.Build.createNamespace{#endsyntax#} creates an independent build
-  subtree with respect to {#link|Version Conflicts#}.</p>
-  <p>Taking the same example from the {#link|Version Conflicts#} section, 
-  we use {#syntax#}std.Build.createNamespace{#endsyntax#} so that each instantiation of
-  <code>zlib</code> is evaluated in an independent subtree, and thus there are no conflicts:</p>
-  {#code|namespacing/build.zig#}
-  <p>Examples of when this conflict resolution strategy is appropriate:</p>
-  <ul>
-    <li>{#link|Building for multiple targets to make a release#}</li>
-    <li>Testing against multiple different versions of a dependency.</li>
-  </ul>
-  {#header_close#}
+{#header_open|Conflict Resolution via Namespacing#}
+<p>{#syntax#}std.Build.createNamespace{#endsyntax#} creates an independent build
+subtree with respect to {#link|Version Conflicts#}.</p>
+<p>Taking the same example from the {#link|Version Conflicts#} section, 
+we use {#syntax#}std.Build.createNamespace{#endsyntax#} so that each instantiation of
+<code>zlib</code> is evaluated in an independent subtree, and thus there are no conflicts:</p>
+{#code|namespacing/build.zig#}
+<p>Examples of when this conflict resolution strategy is appropriate:</p>
+<ul>
+  <li>{#link|Building for multiple targets to make a release#}</li>
+  <li>Testing against multiple different versions of a dependency.</li>
+</ul>
+{#header_close#}
 
-  {#header_open|Package Configuration Options Conflicts#}
-  <p>When the same package is <em>instantiated</em> multiple times with different options, it
-  causes a configuration failure to occur:</p>
-  {#code|options-conflict/build.zig.zon#}
-  {#code|options-conflict/print-tree.zig#}
-  {#code|options-conflict/build.zig#}
-  <p>What happened in this example is the <code>nasm</code> dependency configured
-  <code>zlib</code> with <code>optimize</code> set to <code>fast</code>, but the <code>binutils</code> dependency
-  configured it set to <code>debug</code>.</p>
-  <p>It's possible to create multiple instances of a package, but it may not be desirable, so the
-  build system requires you to explicitly choose a resolution:</p>
-  <ul>
-  <li>To allow multiple instances, use {#link|Conflict Resolution via Namespacing#}.</li>
-  <li>To choose a winning configuration, use {#link|Canonical Package Configuration Options#}.</li>
-  </ul>
-  {#header_close#}
+{#header_open|Package Configuration Options Conflicts#}
+<p>When the same package is <em>instantiated</em> multiple times with different options, it
+causes a configuration failure to occur:</p>
+{#code|options-conflict/build.zig.zon#}
+{#code|options-conflict/print-tree.zig#}
+{#code|options-conflict/build.zig#}
+<p>What happened in this example is the <code>nasm</code> dependency configured
+<code>zlib</code> with <code>optimize</code> set to <code>fast</code>, but the <code>binutils</code> dependency
+configured it set to <code>debug</code>.</p>
+<p>It's possible to create multiple instances of a package, but it may not be desirable, so the
+build system requires you to explicitly choose a resolution:</p>
+<ul>
+<li>To allow multiple instances, use {#link|Conflict Resolution via Namespacing#}.</li>
+<li>To choose a winning configuration, use {#link|Canonical Package Configuration Options#}.</li>
+</ul>
+{#header_close#}
 
-  {#header_open|Canonical Package Configuration Options#}
-  <p>To choose a set of canonical package configuration options, first
-  {#link|select|Conflict Resolution via Selection#} the package by adding it as a direct
-  dependency of the root project:</p>
-  {#code|canonical-options/build.zig.zon#}
-  <p>Next, switch the dependency function call to be one of the "canonical" variants:</p>
-  {#code|canonical-options/build.zig#}
-  <p>Now, the build succeeds because even though <code>binutils</code> tries to configure its
-  <code>zlib</code> dependency with <code>optimize</code> set to <code>debug</code>, those
-  configuration options are overridden by the canonical option of <code>fast</code>. Thus,
-  there is now only one instance of <code>zlib</code> with one canonical set of options across the
-  whole dependency tree.</p>
-  <p>{#link|namespaces|Conflict Resolution via Namespacing#} and canonical configuration options
-  can be arbitrarily combined to achieve the exact set of desired instances with respective configuration.</p>
-  <p>The set of functions that choose canonical configuration options are:</p>
-  <ul>
-    <li>{#syntax#}std.Build.dependencyCanonical{#endsyntax#}</li>
-    <li>{#syntax#}std.Build.dependencyStepCanonical{#endsyntax#}</li>
-    <li>{#syntax#}std.Build.dependencyLazyCanonical{#endsyntax#}</li>
-  </ul>
-  {#header_close#}
+{#header_open|Canonical Package Configuration Options#}
+<p>To choose a set of canonical package configuration options, first
+{#link|select|Conflict Resolution via Selection#} the package by adding it as a direct
+dependency of the root project:</p>
+{#code|canonical-options/build.zig.zon#}
+<p>Next, switch the dependency function call to be one of the "canonical" variants:</p>
+{#code|canonical-options/build.zig#}
+<p>Now, the build succeeds because even though <code>binutils</code> tries to configure its
+<code>zlib</code> dependency with <code>optimize</code> set to <code>debug</code>, those
+configuration options are overridden by the canonical option of <code>fast</code>. Thus,
+there is now only one instance of <code>zlib</code> with one canonical set of options across the
+whole dependency tree.</p>
+<p>{#link|namespaces|Conflict Resolution via Namespacing#} and canonical configuration options
+can be arbitrarily combined to achieve the exact set of desired instances with respective configuration.</p>
+<p>The set of functions that choose canonical configuration options are:</p>
+<ul>
+  <li>{#syntax#}std.Build.dependencyCanonical{#endsyntax#}</li>
+  <li>{#syntax#}std.Build.dependencyStepCanonical{#endsyntax#}</li>
+  <li>{#syntax#}std.Build.dependencyLazyCanonical{#endsyntax#}</li>
+</ul>
+{#header_close#}
 
-  {#header_open|Allowing Multiple Versions to Coexist#}
-  <p>In the {#link|Manifest File#}, specifying a set of package paths in the {#link|unversioned#}
-  field makes those dependencies exempt from {#link|Version Conflicts#}.
-  Specified packages will always receive exactly the version they asked for, even if it causes
-  there to be multiple different versions of packages with the same
-  {#link|fingerprint|Package Identity: Fingerprint#}.</p>
-  {#header_close#}
-  {#header_close#}
+{#header_open|Allowing Multiple Versions to Coexist#}
+<p>In the {#link|Manifest File#}, specifying a set of package paths in the {#link|unversioned#}
+field makes those dependencies exempt from {#link|Version Conflicts#}.
+Specified packages will always receive exactly the version they asked for, even if it causes
+there to be multiple different versions of packages with the same
+{#link|fingerprint|Package Identity: Fingerprint#}.</p>
+{#header_close#}
+{#header_close#}
 
-  {#header_open|Creating and Maintaining Packages#}
-  {#header_open|Exposing Modules#}
-  <p>TODO talk about addModule vs createModule</p>
-  {#header_close#}
+{#header_open|Creating and Maintaining Packages#}
+{#header_open|Exposing Modules#}
+<p>TODO talk about addModule vs createModule</p>
+{#header_close#}
 
-  {#header_open|Exposing Configuration Logic#}
-  <p>TODO explain how you have to accept yourself as a *Dependency, can't do anything else on builder
-  after build() returns.</p>
-  {#header_close#}
+{#header_open|Exposing Configuration Logic#}
+<p>TODO explain how you have to accept yourself as a *Dependency, can't do anything else on builder
+after build() returns.</p>
+{#header_close#}
 
-  {#header_open|Declaring the Set of Included Paths#}
-  <p>TODO mention: paths keeps the hash resilient</p>
-  <p>TODO mention: paths reduces package size</p>
-  <p>TODO mention: paths makes packages resilient on operating systems / file systems that fail to
-  extract all the files (symlink, case insensitivity)</p>
-  {#header_close#}
+{#header_open|Declaring the Set of Included Paths#}
+<p>TODO mention: paths keeps the hash resilient</p>
+<p>TODO mention: paths reduces package size</p>
+<p>TODO mention: paths makes packages resilient on operating systems / file systems that fail to
+extract all the files (symlink, case insensitivity)</p>
+{#header_close#}
 
-  {#header_open|Minimum Zig Version#}
-  <p>By setting the {#link|Top Level Field: minimum_zig_version#}, you make it trivial for humans
-  and machines to understand which Zig compiler version they can use to expect a successful
-  build.</p>
-  <p>Along with third-party tools, the
-  <a href="https://marketplace.visualstudio.com/items?itemName=ziglang.vscode-zig">Official Zig
-  Language Visual Studio Code Extension</a> uses this field to manage Zig installations
-  automatically.</p>
-  {#header_close#}
+{#header_open|Minimum Zig Version#}
+<p>By setting the {#link|Top Level Field: minimum_zig_version#}, you make it trivial for humans
+and machines to understand which Zig compiler version they can use to expect a successful
+build.</p>
+<p>Along with third-party tools, the
+<a href="https://marketplace.visualstudio.com/items?itemName=ziglang.vscode-zig">Official Zig
+Language Visual Studio Code Extension</a> uses this field to manage Zig installations
+automatically.</p>
+{#header_close#}
 
-  {#header_open|Recommended Release Workflow#}
-  <p>Since the build system can fetch directly from source repositories, project maintainers are
-  encouraged to take steps to prevent accidental dependencies against an unreleased version, which could lead
-  to {#link|package identity confusion|Package Identity: Fingerprint#}. This workflow offers
-  convenience to maintainers while avoiding the potential problem:</p>
-  <ol>
-    <li>In the development branch of the project source repository, set the
-    <a href="https://semver.org/">SemVer</a> prerelease string to "dev". So for example if
-    the most recently released version is <code>2.0.8</code> then set the
-    {#link|Top Level Field: version#} to <code>2.1.0-dev</code> in the development branch.
-    This will stand out in the {#link|Dependency Tree Visualization#}.</li>
-    <li>When it's time to make a release, create a release branch. For example,
-    <code>release-2.1.x</code>.</li>
-    <li>To make a release, change the {#link|Top Level Field: version#} in the commit that
-    is meant to be the release commit. In this example, set it to <code>2.1.0</code>.</li>
-    <li>Optionally make a tag in source control. It makes no difference to the Zig build
-    system.</li>
-    <li>Before adding any more commits to the release branch, add the "dev" string back to the
-    {#link|Top Level Field: version#} in a new commit. In this example it would be <code>2.1.1-dev</code>.</li>
-  </ol>
-  {#header_close#}
-  {#header_close#}
+{#header_open|Deprecation#}
+<p>The purpose of using {#syntax#}@deprecated{#endsyntax#} is to provide a <strong>grace period</strong>:
+one or more software versions supporting both old and new APIs simultaneously, while
+providing tooling for programmers to discover what needs to be upgraded to migrate to the new API.
+Such a grace period has the key property that it allows a project's dependency tree to be upgraded
+<em>one package at a time</em>.</p>
+<p><code>zig build-exe</code> by default forbids any use of deprecated API, however,
+<code>zig build</code> chooses defaults based on which packages {#link|Modules#} originate from.</p>
+<ul>
+<li>Modules created by the root package default to <code>-fno-allow-deprecated</code>.</li>
+<li>Modules created by dependencies default to <code>-fallow-deprecated</code>.</li>
+</ul>
+<p>In other words, using deprecated API in your own code triggers compilation errors, but
+when your dependencies do it, it's not your problem.</p>
+<p><code>-fallow-deprecated</code> and <code>-fno-allow-deprecated</code> are also provided as
+command line options to <code>zig build</code>, which globally override the setting for entire
+dependency tree. When doing {#link|System Packaging#}, the recommended <code>--system</code> command line option
+defaults all packages to <code>-fallow-deprecated</code>. Setting priority is:</p>
+<ol>
+<li>Explicit <code>-fallow-deprecated</code> or <code>-fno-allow-deprecated</code> passed to
+<code>zig build</code> (all modules).</li>
+<li>If <code>--system</code> is passed to <code>zig build</code>, then deprecations are
+allowed (all modules).</li>
+<li>Per-module {#syntax#}allow_deprecated{#endsyntax#} setting from <code>build.zig</code> logic.</li>
+<li>Modules created by root package disallow deprecations; modules created by dependencies allow
+deprecations.</li>
+</ol>
+{#header_close#}
+
+{#header_open|Recommended Release Workflow#}
+<p>Since the build system can fetch directly from source repositories, project maintainers are
+encouraged to take steps to prevent accidental dependencies against an unreleased version, which could lead
+to {#link|package identity confusion|Package Identity: Fingerprint#}. This workflow offers
+convenience to maintainers while avoiding the potential problem:</p>
+<ol>
+<li>In the development branch of the project source repository, set the
+<a href="https://semver.org/">SemVer</a> prerelease string to "dev". So for example if
+the most recently released version is <code>2.0.8</code> then set the
+{#link|Top Level Field: version#} to <code>2.1.0-dev</code> in the development branch.
+This will stand out in the {#link|Dependency Tree Visualization#}.</li>
+<li>When it's time to make a release, create a release branch. For example,
+<code>release-2.1.x</code>.</li>
+<li>To make a release, change the {#link|Top Level Field: version#} in the commit that
+is meant to be the release commit. In this example, set it to <code>2.1.0</code>.</li>
+<li>Optionally make a tag in source control. It makes no difference to the Zig build
+system.</li>
+<li>Before adding any more commits to the release branch, add the "dev" string back to the
+{#link|Top Level Field: version#} in a new commit. In this example it would be <code>2.1.1-dev</code>.</li>
+</ol>
+{#header_close#}
+{#header_close#}
 
   {#header_open|Packaging Third Party Projects#}
   <p>When all of a project's dependencies can be provided by the Zig build system, it makes it
@@ -1580,30 +1609,60 @@ chances for the genetic algorithm to stumble upon interesting inputs.</p>
 <p>TODO explain the concept of smiths and show the smith API</p>
 <p>Fuzzing is currently <strong>experimental</strong>.</p>
 {#header_close#}
-
 {#header_close#}
 
-  {#header_open|Build Server Protocol#}
-  <p>Advanced users, such as text editors, can run <code>zig build</code> in a child process and
-  pass <code>--listen=-</code> to enable the build server protocol in order to monitor and manage
-  build system state via stdin and stdout.</p>
-  <p>The protocol is documented in {#syntax#}std.zig.Server{#endsyntax#}.</p>
-  <p><strong>The build server protocol is not yet complete</strong>. When it reaches completion, the various
-  {#link|Tooling#} will be <a href="https://codeberg.org/ziglang/zig/issues/36497">extracted into
-  a separate monitor process</a>, demonstrating the versatility of the build server
-  protocol by using the same API that is available to third party projects.</p>
-  <p>Additionally, {#link|Compile#} steps will
-  <a href="https://github.com/ziglang/zig/issues/615">serve information about the compilation</a>
-  which will be multiplexed through the build server protocol.</p>
-  {#header_close#}
+{#header_open|Build Server Protocol#}
+<p>Advanced users, such as text editors, can run <code>zig build</code> in a child process and
+pass <code>--listen=-</code> to enable the build server protocol in order to monitor and manage
+build system state via stdin and stdout.</p>
+<p>The protocol is documented in {#syntax#}std.zig.Server{#endsyntax#}.</p>
+<p><strong>The build server protocol is not yet complete</strong>. When it reaches completion, the various
+{#link|Tooling#} will be <a href="https://codeberg.org/ziglang/zig/issues/36497">extracted into
+a separate monitor process</a>, demonstrating the versatility of the build server
+protocol by using the same API that is available to third party projects.</p>
+<p>Additionally, {#link|Compile#} steps will
+<a href="https://github.com/ziglang/zig/issues/615">serve information about the compilation</a>
+which will be multiplexed through the build server protocol.</p>
+{#header_close#}
 
-  {#header_open|System Packaging#}
-  <p>This section is aimed not at authors of software written in Zig but at system package maintainers such as
-  <a href="https://www.debian.org/">Debian</a>, who are looking to create and distribute
-  applications which are implemented in Zig.</p>
-  <p>TODO: mention --system, fetching, system integration options, preferred optimization mode, --build-id</p>
-  <p>TODO: mention zig project is friendly</p>
-  {#header_close#}
+{#header_open|System Packaging#}
+<p>This section is aimed not at authors of software written in Zig but at system package maintainers such as
+<a href="https://www.debian.org/">Debian</a>, who are looking to create and distribute
+applications which are implemented in Zig.</p>
+<p>Fear not; the Zig Build System was designed with you in mind. If you find yourself creating
+workarounds or patches because of it, please chat with the Zig development team and we will enhance or adjust
+the build system to better meet your needs.</p>
+<p>The main option to be aware of is <code>--system</code>. It has these effects:</p>
+<ul>
+<li>Disables fetching. You provide the directory where all Zig packages, if any, are to be
+found. The build system will not attempt to access the network.</li>
+<li>Enables all {#link|System Integration#} options. You can still override the settings
+individually with <code>-fsys</code> command line options.</li>
+<li>Disables {#link|Deprecation#} compilation errors.</li>
+</ul>
+<p>Next, there is the {#link|Preferred Optimization Mode#}. An application may or may not choose
+whether it prefers <code>safe</code>, <code>fast</code>, or <code>small</code>. If it does choose
+one, it is recommended to respect its choice. If it does not choose one, then you as the system
+package maintainer will need to choose. You can do both of these at the same time with the
+<code>--release</code> command line option. For example:</p>
+<ul>
+<li><code>--release=safe</code> indicates intent for a release build of the application. Defers to
+application's choice of optimization mode, but if application has no preference, then chooses
+<code>safe</code>.</li>
+<li><code>--release=fast</code> indicates intent for a release build of the application. Defers to
+application's choice of optimization mode, but if application has no preference, then chooses
+<code>fast</code>.</li>
+<li><code>--release=small</code> indicates intent for a release build of the application. Defers to
+application's choice of optimization mode, but if application has no preference, then chooses
+<code>small</code>.</li>
+</ul>
+<p>Our recommendation is to <strong>hardcode one of these three options globally for
+all Zig packages in the distribution</strong>.</p>
+<p>More <code>zig build</code> options to be aware of:</p>
+<ul>
+  <li><code>--build-id</code>. If you need it you know you need it, otherwise don't worry about it.</li>
+</ul>
+{#header_close#}
 
   {#header_open|Recipes#}
   {#header_open|Building for multiple targets to make a release#}

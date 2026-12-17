@@ -966,7 +966,7 @@ fn initSymbolStabs(self: *Object, allocator: Allocator, nlists: anytype, macho_f
     // We need to cache nlists by name so that we can properly resolve local N_GSYM stabs.
     // What happens is `ld -r` will emit an N_GSYM stab for a symbol that may be either an
     // external or private external.
-    var addr_lookup: std.StringHashMap(u64) = .empty;
+    var addr_lookup: std.hash_map.String(u64) = .empty;
     defer addr_lookup.deinit(allocator);
     for (syms) |sym| {
         if (sym.n_type.bits.type == .sect and (sym.n_type.bits.ext or sym.n_type.bits.pext)) {
