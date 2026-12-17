@@ -1561,7 +1561,8 @@ fn createAndStoreDocument(
                 gop.value_ptr.*.deinit();
                 gop.value_ptr.*.* = new_handle;
             } else {
-                // TODO prevent concurrent `createAndStoreDocument` invocations from racing each other
+                // A client-open buffer won while this lazy load was reading;
+                // keep the open handle and discard the stale parse.
                 new_handle.deinit();
             }
         } else {
