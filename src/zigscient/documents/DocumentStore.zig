@@ -506,7 +506,7 @@ pub fn openLspSyncedDocument(self: *DocumentStore, uri: Uri, text: []const u8) e
 
     if (self.getHandle(uri)) |handle| {
         if (handle.isLspSynced()) {
-            log.warn("Document already open: {s}", .{uri});
+            log.warn("document already open: {s}", .{uri});
         }
     }
 
@@ -526,11 +526,11 @@ pub fn closeLspSyncedDocument(self: *DocumentStore, uri: Uri) void {
     defer tracy_zone.end();
 
     const kv = self.handles.fetchSwapRemove(uri) orelse {
-        log.warn("Document not found: {s}", .{uri});
+        log.warn("document not found: {s}", .{uri});
         return;
     };
     if (!kv.value.isLspSynced()) {
-        log.warn("Document already closed: {s}", .{uri});
+        log.warn("document already closed: {s}", .{uri});
     }
 
     self.allocator.free(kv.key);
@@ -549,10 +549,10 @@ pub fn refreshLspSyncedDocument(self: *DocumentStore, uri: Uri, new_text: [:0]co
 
     if (self.handles.get(uri)) |old_handle| {
         if (!old_handle.isLspSynced()) {
-            log.warn("Document modified without being opened: {s}", .{uri});
+            log.warn("document modified without being opened: {s}", .{uri});
         }
     } else {
-        log.warn("Document modified without being opened: {s}", .{uri});
+        log.warn("document modified without being opened: {s}", .{uri});
     }
 
     const closest_build_file_uri = self.findClosestBuildFileUri(uri);
@@ -878,7 +878,7 @@ fn invalidateBuildFileWorker(self: *DocumentStore, build_file: *BldDoc) std.Io.C
 
     blk: {
         const bf_handle = (self.getOrLoadHandle(build_file.flat_uri) catch break :blk) orelse {
-            log.err("Failed to getHandle for: '{s}'", .{build_file.flat_uri});
+            log.err("failed to get handle for '{s}'", .{build_file.flat_uri});
             break :blk;
         };
         bf_handle.handleRootIdComment(self, true) catch |err| switch (err) {
@@ -1111,7 +1111,7 @@ fn loadBuildConfiguration(
 
     const serialized = c: {
         var file = std.Io.Dir.openFile(.cwd(), io, path, .{}) catch |err| {
-            log.err("Failed to open configuration file {q} : {t}", .{ path, err });
+            log.err("Failed to open configuration file {q}: {t}", .{ path, err });
             return err;
         };
         defer file.close(self.io);
@@ -1736,7 +1736,7 @@ pub fn uriFromImportStr(self: *DocumentStore, allocator: std.mem.Allocator, hand
                 const roots_count = build_cfg.roots.map.count();
                 if (roots_count == 0) break :closest;
                 if (!(build_cfg.roots.index < roots_count)) {
-                    log.err("root_id > roots.len; using id 0", .{});
+                    log.err("root_id exceeds roots.len; defaulting to root_id 0", .{});
                     build_cfg.roots.index = 0;
                 }
 
@@ -1758,7 +1758,7 @@ pub fn uriFromImportStr(self: *DocumentStore, allocator: std.mem.Allocator, hand
                 const roots_count = build_cfg.roots.map.count();
                 if (roots_count == 0) break :search_wrkspc;
                 if (!(build_cfg.roots.index < roots_count)) {
-                    log.err("root_id > roots.len; using id 0", .{});
+                    log.err("root_id exceeds roots.len; defaulting to root_id 0", .{});
                     build_cfg.roots.index = 0;
                 }
 
@@ -1778,7 +1778,7 @@ pub fn uriFromImportStr(self: *DocumentStore, allocator: std.mem.Allocator, hand
 
             //     if (build_config.roots.len != 0) {
             //         if (!(build_file.roots_index < build_config.roots.len)) {
-            //             log.err("root_id > roots.len; using id 0", .{});
+            //             log.err("root_id exceeds roots.len; defaulting to root_id 0", .{});
             //             build_file.roots_index = 0;
             //         }
 

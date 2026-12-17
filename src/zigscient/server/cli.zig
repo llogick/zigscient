@@ -11,21 +11,21 @@ const usage =
     \\Zigscient - A Zig Language Server
     \\
     \\Commands:
-    \\  help, --help,             Print this help and exit
+    \\  help, -h, --help          Print this help and exit
     \\  version, --version        Print version and exit
-    \\  env
+    \\  env                       Print resolved environment info (paths, version) and exit
     \\
     \\General Options:
     \\  --config-path [path]      Set path to the 'zls.json' settings file
-    \\  --log-level [enum]        The Log Level to be used.
-    \\                              Supported Values:
+    \\  --log-level [enum]        The log level to use
+    \\                              Supported values:
     \\                                err
     \\                                warn
     \\                                info (default)
     \\                                debug
     \\
     \\Advanced Options:
-    \\  --enable-stderr-logs      Write log message to stderr
+    \\  --enable-stderr-logs      Write log messages to stderr
     \\  --disable-lsp-logs        Disable LSP 'window/logMessage' messages
     \\
 ;
@@ -85,11 +85,11 @@ pub const Options = struct {
                 options.settings_file_path = try allocator.dupe(u8, path);
             } else if (std.mem.eql(u8, arg, "--log-level")) {
                 const log_level_name = args_it.next() orelse {
-                    log.err("Expected argument after --log-level", .{});
+                    log.err("Expected an argument after --log-level.", .{});
                     std.process.exit(1);
                 };
                 options.log_level = std.meta.stringToEnum(std.log.Level, log_level_name) orelse {
-                    log.err("Invalid --log-level argument. Expected one of {{'debug', 'info', 'warn', 'err'}} but got '{s}'", .{log_level_name});
+                    log.err("Invalid --log-level argument. Expected one of 'debug', 'info', 'warn', 'err', but got '{s}'.", .{log_level_name});
                     std.process.exit(1);
                 };
             } else if (std.mem.eql(u8, arg, "--enable-stderr-logs")) {
@@ -97,7 +97,7 @@ pub const Options = struct {
             } else if (std.mem.eql(u8, arg, "--disable-lsp-logs")) {
                 options.disable_logging_to_jsonio = true;
             } else {
-                log.err("Unrecognized argument: '{s}'", .{arg});
+                log.err("Unrecognized argument: '{s}'.", .{arg});
                 std.process.exit(1);
             }
         }
@@ -107,7 +107,7 @@ pub const Options = struct {
                 \\
                 \\A Zig language server that provides IDE-like features to editors.
                 \\
-                \\Should be used via an editor plugin rather than invoked directly.
+                \\It should be used via an editor plugin rather than invoked directly.
                 \\
             , .{});
             options.disable_logging_to_jsonio = true;

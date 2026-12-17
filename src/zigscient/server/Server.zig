@@ -1090,14 +1090,14 @@ fn handleResponse(server: *Server, response: lsp.JsonRPCMessage.Response) Error!
     defer tracy_zone.end();
 
     if (response.id == null) {
-        log.warn("received response from client without id!", .{});
+        log.warn("received response from client without id", .{});
         return;
     }
 
     const id: []const u8 = switch (response.id.?) {
         .string => |id| id,
         .number => |id| {
-            log.warn("received response from client with numeric id '{d}' that has no handler!", .{id});
+            log.warn("received response from client with numeric id '{d}' that has no handler", .{id});
             return;
         },
     };
@@ -1105,7 +1105,7 @@ fn handleResponse(server: *Server, response: lsp.JsonRPCMessage.Response) Error!
     const result = switch (response.result_or_error) {
         .result => |result| result,
         .@"error" => |err| {
-            log.err("Error response for '{s}': {}, {s}", .{ id, err.code, err.message });
+            log.err("error response for '{s}': {}, {s}", .{ id, err.code, err.message });
             if (std.mem.eql(u8, id, request_ids.configuration)) {
                 log.debug("configuration: response #{d} failed", .{server.config_request_seq});
                 server.config_request_in_flight = false;
@@ -1142,7 +1142,7 @@ fn handleResponse(server: *Server, response: lsp.JsonRPCMessage.Response) Error!
     {
         // Responses we deliberately ignore; the request itself already did its job.
     } else {
-        log.warn("received response from client with string id '{s}' that has no handler!", .{id});
+        log.warn("received response from client with string id '{s}' that has no handler", .{id});
     }
 }
 

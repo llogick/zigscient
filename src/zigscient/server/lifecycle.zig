@@ -74,7 +74,7 @@ pub fn initializedHandler(server: *Server, arena: std.mem.Allocator, notificatio
     _ = notification;
 
     if (server.status != .initializing) {
-        log.warn("received a initialized notification but the server has not send a initialize request!", .{});
+        log.warn("received an initialized notification but the server has not sent an initialize request", .{});
     }
 
     server.status = .initialized;
@@ -231,7 +231,7 @@ pub fn handleConfiguration(server: *Server, json: std.json.Value) error{ Cancele
                 .object => arr.items[0],
                 .null => null,
                 else => {
-                    log.err("Response to 'workspace/configuration' expects an array of objects but got an array of {t}.", .{json});
+                    log.err("Response to 'workspace/configuration' expects an array of objects but got an array of {t}", .{json});
                     break :blk null;
                 },
             };
@@ -303,7 +303,7 @@ pub fn addWorkspace(
         uri,
     ));
 
-    log.info("Added Workspace: {q}", .{uri});
+    log.info("added workspace: {q}", .{uri});
 
     // if (BuildOnSaveSupport.isSupportedComptime() and
     //     // Don't initialize build on save until initialization finished.
@@ -323,11 +323,11 @@ pub fn removeWorkspace(server: *Server, uri: types.URI) void {
         if (std.mem.eql(u8, workspace.uri, uri)) {
             var removed_workspace = server.workspaces.swapRemove(i);
             removed_workspace.deinit(server.allocator);
-            log.info("Removed Workspace: {q}", .{uri});
+            log.info("removed workspace: {q}", .{uri});
             break;
         }
     } else {
-        log.warn("Failed to remove Workspace: {q}: Not Found", .{uri});
+        log.warn("failed to remove workspace: {q}: not found", .{uri});
     }
 }
 
@@ -348,7 +348,7 @@ pub fn didChangeWatchedFilesHandler(server: *Server, arena: std.mem.Allocator, n
             .Created, .Changed, .Deleted => |kind| {
                 if (try server.document_store.refreshDocumentFromFileSystem(change.uri, kind == .Deleted)) {
                     num_files_updated += 1;
-                    log.debug("FileWatch: {t} : '{s}' .", .{ kind, change.uri });
+                    log.debug("FileWatch: {t}: '{s}'", .{ kind, change.uri });
                 }
             },
             else => {},

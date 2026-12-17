@@ -7,7 +7,7 @@
 /// Enable snippet completions when the client also supports snippets. Snippets are used for things like keyword/boilerplate insertions and function-call argument placeholders.
 enable_snippets: bool = true,
 
-/// Enable argument placeholders in function-call snippet completions. When a function is inserted as a snippet, each argument becomes a named tab-stop placeholder (e.g. `foo(name: value)` style). Works together with snippet completions.
+/// Enable argument placeholders in function-call snippet completions. When a function is inserted as a snippet, each argument becomes a named tab-stop placeholder (e.g. `foo(name: value)` style). Requires snippet completions.
 enable_argument_placeholders: bool = true,
 
 /// Show the full function signature (parameter names and types) as the detail of completion items. Disable to show only a compact one-line detail (or none).
@@ -16,8 +16,6 @@ completion_label_details: bool = true,
 /// Enable build-on-save diagnostics.
 ///
 /// When unset (the default), build-on-save is enabled and the `check` step of `build.zig` is run if it is declared (otherwise the default `install` step is used). Set to `true` to always run build-on-save or `false` to disable it.
-///
-/// For more information, see the [Build-On-Save](https://zigtools.org/zls/guides/build-on-save/) guide.
 enable_build_on_save: ?bool = null,
 
 /// Extra arguments to pass to `zig` when running build-on-save. They are appended to the default build invocation.
@@ -51,7 +49,7 @@ inlay_hints_hide_redundant_param_names: bool = false,
 /// Hide inlay hints when the parameter name matches the last token of the argument expression (e.g. `foo: bar.foo`, `foo: &foo`).
 inlay_hints_hide_redundant_param_names_last_token: bool = false,
 
-/// Work around editors that do not support 'source.fixall' code actions on save. This may deliver a substandard user experience; see the installation guide to learn which editors natively support code actions on save.
+/// Work around editors that do not support `source.fixAll` code actions on save by having the server apply autofix edits itself when saving. Enable this only if your editor lacks that support; otherwise fixes may be applied twice.
 force_autofix: bool = false,
 
 /// Enable style diagnostics (currently: `./` is not needed in `@import` strings).
@@ -63,7 +61,7 @@ highlight_global_var_declarations: bool = false,
 /// Skip searching for references in the standard library. This speeds up reference lookups for code in your project; renaming and go-to-definition continue to work as before.
 skip_std_references: bool = false,
 
-/// Favor running `zig ast-check` as a child process over the built-in in-process check.
+/// Prefer running `zig ast-check` as a child process over the built-in in-process check.
 prefer_ast_check_as_child_process: bool = true,
 
 /// Override the path to the `builtin` module. Automatically resolved if unset.
@@ -78,10 +76,10 @@ zig_exe_path: ?[]const u8 = null,
 /// Directory used as Zig's cache. Defaults to `${KnownFolders.Cache}/zig`.
 global_cache_path: ?[]const u8 = null,
 
-/// Disable notification and work-done-progress messages sent to the client.
+/// Disable notifications and work-done-progress messages sent to the client.
 disable_notifications: bool = false,
 
-/// Disable the integrated incremental compilation functionality. NOTE: It's highly recommended that the server be restarted after changing this.
+/// Disable the integrated incremental compiler. The server should be restarted after changing this.
 disable_compilations: bool = false,
 
 /// Disable the AIR-based analyzer (AIRA) used to resolve types and fields in hover and completion.

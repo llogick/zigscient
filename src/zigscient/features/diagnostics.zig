@@ -293,7 +293,7 @@ fn collectWarnStyleDiagnostics(
                     .severity = .Hint,
                     .code = .{ .string = "dot_slash_import" },
                     .source = "zigscient",
-                    .message = .{ .string = "A ./ is not needed in imports" },
+                    .message = .{ .string = "Remove the leading `./`; it is not required in `@import` paths." },
                 });
             }
         }
@@ -322,17 +322,17 @@ fn collectWarnStyleDiagnostics(
                             try diagnostics.append(arena, .{
                                 .range = offsets.tokenToRange(tree, name_token, offset_encoding),
                                 .severity = .Hint,
-                                .code = .{ .string = "naming style" },
+                                .code = .{ .string = "naming_style" },
                                 .source = "zigscient",
-                                .message = .{ .string = "Functions should be camelCase" },
+                                .message = .{ .string = "Function names should be camelCase." },
                             });
                         } else if (is_type_function and !Asta.isPascalCase(func_name)) {
                             try diagnostics.append(arena, .{
                                 .range = offsets.tokenToRange(tree, name_token, offset_encoding),
                                 .severity = .Hint,
-                                .code = .{ .string = "naming style" },
+                                .code = .{ .string = "naming_style" },
                                 .source = "zigscient",
-                                .message = .{ .string = "Type functions should be PascalCase" },
+                                .message = .{ .string = "Type-function names should be PascalCase." },
                             });
                         }
                     }
@@ -370,7 +370,7 @@ fn collectGlobalVarDiagnostics(
                     .severity = .Hint,
                     .code = .{ .string = "highlight_global_var_declarations" },
                     .source = "zigscient",
-                    .message = .{ .string = "Global var declaration" },
+                    .message = .{ .string = "Prefer `const` for top-level declarations; use `var` only when the value must change." },
                 });
             },
             else => {},
@@ -426,7 +426,7 @@ fn getErrorBundleFromAstCheck(
     }) catch |err| switch (err) {
         error.Canceled => return error.Canceled,
         else => {
-            log.warn("Failed to spawn zig ast-check process, error: {}", .{err});
+            log.warn("failed to spawn zig ast-check process: {}", .{err});
             return .empty;
         },
     };
@@ -773,7 +773,7 @@ pub const BuildOnSave = struct {
         const stderr_msg_prefix = if (stderr.bufferedLen() > 0) "and stderr:\n" else "";
 
         switch (term) {
-            .exited => |code| if (code != 0) log.warn("zig build-on-save runner exited with with code: {d}{s}{s}", .{ code, stderr_msg_prefix, stderr.buffered() }),
+            .exited => |code| if (code != 0) log.warn("zig build-on-save runner exited with code: {d}{s}{s}", .{ code, stderr_msg_prefix, stderr.buffered() }),
             .signal => |sig| std.log.err("zig build-on-save runner failed with signal {t}{s}{s}", .{ sig, stderr_msg_prefix, stderr.buffered() }),
             .stopped => |sig| std.log.err("zig build-on-save runner stopped with signal {d}{s}{s}", .{ sig, stderr_msg_prefix, stderr.buffered() }),
             .unknown => |code| std.log.err("zig build-on-save runner failed for unknown reason with code {d}{s}{s}", .{ code, stderr_msg_prefix, stderr.buffered() }),
@@ -862,9 +862,9 @@ fn terminateChildProcessReportError(
         },
         else => {
             if (stderr.len != 0) {
-                log.warn("{s} exitied abnormally: {t}\nstderr:\n{s}", .{ name, term, stderr });
+                log.warn("{s} exited abnormally: {t}\nstderr:\n{s}", .{ name, term, stderr });
             } else {
-                log.warn("{s} exitied abnormally: {t}", .{ name, term });
+                log.warn("{s} exited abnormally: {t}", .{ name, term });
             }
         },
     }

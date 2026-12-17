@@ -874,7 +874,7 @@ fn scanAndApplyRootIdComment(
         if (tok.tag != .number_literal) return .done;
         var roots_index = std.fmt.parseInt(u32, source[tok.loc.start..tok.loc.end], 10) catch return .done;
         if (!(roots_index < config.roots.map.count())) {
-            log.err("{s}: roots_index > roots.len; using id 0", .{zig_doc.uri});
+            log.err("{s}: roots_index exceeds roots.len; defaulting to 0", .{zig_doc.uri});
             roots_index = 0;
         }
         if (config.roots.index == roots_index and config.roots.explicitly_selected) return .already_applied;
@@ -893,7 +893,7 @@ fn sendRootIdNotification(ds: *DocumentStore, config: *BldDoc.Configuration, zig
     const compile_step = config.roots.map.values()[config.roots.index];
     const message = std.fmt.allocPrint(
         ds.allocator,
-        "Using CompileStep \"{s}\" (`roots_index {}`) to resolve module imports for documents with build file {s} .",
+        "Using CompileStep \"{s}\" (`roots_index {}`) to resolve module imports for documents with build file {s}.",
         .{
             compile_step.name,
             config.roots.index,

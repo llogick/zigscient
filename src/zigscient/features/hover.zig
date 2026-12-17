@@ -102,14 +102,14 @@ fn hoverSymbolWithType(
                         aw.writer.writeAll("```\n") catch break :blk;
                         const roots_count = build_config.roots.map.count();
                         if (roots_count == 0) {
-                            aw.writer.print("No Configuration Information available.\n\n", .{}) catch break :blk;
+                            aw.writer.print("No configuration information available.\n\n", .{}) catch break :blk;
                         } else if (!(build_config.roots.index < roots_count)) {
-                            aw.writer.print("Error: root_id {} is not within range of 0..{}\n\n", .{ build_config.roots.index, roots_count }) catch break :blk;
+                            aw.writer.print("root_id {} is out of range (expected 0..{}).\n\n", .{ build_config.roots.index, roots_count }) catch break :blk;
                         } else {
                             const compile_step = build_config.roots.map.values()[build_config.roots.index];
                             const is_valid_cs_index = build_config.roots.index < roots_count;
                             if (!is_valid_cs_index) {
-                                aw.writer.print("Current root_id > roots.len => defaulting to root_id 0\n\nModules:\n\n", .{}) catch break :blk;
+                                aw.writer.print("Current root_id exceeds roots.len; defaulting to root_id 0.\n\nModules:\n\n", .{}) catch break :blk;
                                 build_config.roots.index = 0;
                             } else aw.writer.print("### root_id: ```{}, \"{s}\"```\n\n", .{ build_config.roots.index, compile_step.name }) catch break :blk;
                             if (is_valid_cs_index) for (compile_step.mods.items) |mod| {

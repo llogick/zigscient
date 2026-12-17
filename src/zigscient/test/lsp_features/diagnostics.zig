@@ -79,7 +79,7 @@ test "warn style" {
             .code = .{ .string = "dot_slash_import" },
             .severity = .Hint,
             .source = "zigscient",
-            .message = .{ .string = "A ./ is not needed in imports" },
+            .message = .{ .string = "Remove the leading `./`; it is not required in `@import` paths." },
         },
     }, .{ .warn_style = true });
     try testDiagnostics(
@@ -91,20 +91,20 @@ test "warn style" {
                 .start = .{ .line = 0, .character = 3 },
                 .end = .{ .line = 0, .character = 6 },
             },
-            .code = .{ .string = "naming style" },
+            .code = .{ .string = "naming_style" },
             .severity = .Hint,
             .source = "zigscient",
-            .message = .{ .string = "Functions should be camelCase" },
+            .message = .{ .string = "Function names should be camelCase." },
         },
         .{
             .range = .{
                 .start = .{ .line = 1, .character = 3 },
                 .end = .{ .line = 1, .character = 6 },
             },
-            .code = .{ .string = "naming style" },
+            .code = .{ .string = "naming_style" },
             .severity = .Hint,
             .source = "zigscient",
-            .message = .{ .string = "Type functions should be PascalCase" },
+            .message = .{ .string = "Type-function names should be PascalCase." },
         },
     }, .{ .warn_style = true });
 }
@@ -121,7 +121,7 @@ test "highlight global var decls" {
             .code = .{ .string = "highlight_global_var_declarations" },
             .severity = .Hint,
             .source = "zigscient",
-            .message = .{ .string = "Global var declaration" },
+            .message = .{ .string = "Prefer `const` for top-level declarations; use `var` only when the value must change." },
         },
     }, .{ .highlight_global_var_declarations = true });
 }
@@ -140,7 +140,7 @@ test "autofix comment" {
             },
             .severity = .Information,
             .source = "zigscient",
-            .message = .{ .string = "auto discard for unused variable" },
+            .message = .{ .string = "Unused variable; consider discarding it with `_`." },
             .relatedInformation = &.{
                 .{
                     .location = .{

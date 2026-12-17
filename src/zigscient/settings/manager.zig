@@ -122,7 +122,7 @@ pub const Manager = struct {
 
             switch (result) {
                 .success => |*ok| {
-                    log.info("$ Loaded {q}.", .{ok.path});
+                    log.info("$ Loaded {q}", .{ok.path});
                     settings = ok.values;
                     arena.state = ok.arena;
                     ok.arena = .{};
@@ -143,7 +143,7 @@ pub const Manager = struct {
             }
 
             const cache_dir_path = try known_folders.getPath(settman.io, settman.allocator, settman.environ_map, .cache) orelse {
-                jsonrpc.showMessage(server, .Error, "Failed to resolve global cache directory", .{});
+                jsonrpc.showMessage(server, .Error, "Failed to resolve global cache directory.", .{});
                 break :blk;
             };
             defer settman.allocator.free(cache_dir_path);
@@ -281,7 +281,7 @@ pub const Manager = struct {
             const zig_env = try zig_util.getZigEnv(io, manager.allocator, arena, exe_path) orelse break :unresolved_zig;
 
             const zig_version = std.SemanticVersion.parse(zig_env.version) catch |err| {
-                log.err("zig env returned a zig version that is an invalid semantic version: {}", .{err});
+                log.err("zig env returned an invalid semantic version: {}", .{err});
                 break :unresolved_zig;
             };
 
@@ -721,7 +721,7 @@ fn loadFromFile(io: std.Io, allocator: std.mem.Allocator, file_path: []const u8)
         error.FileNotFound => return .not_found,
         error.Canceled, error.OutOfMemory => |e| return e,
         else => {
-            log.warn("Error while reading settings file: {}", .{err});
+            log.warn("failed to read settings file: {}", .{err});
             return .{ .failure = .{ .error_bundle = null } };
         },
     };
@@ -903,9 +903,9 @@ pub fn resolveSettings(server: *Server) error{ Canceled, OutOfMemory }!void {
 
         // TODO there should a way to suppress this message
         if (server.settings_manager.zig_info == null) {
-            jsonrpc.showMessage(server, .Warning, "zig executable could not be found", .{});
+            jsonrpc.showMessage(server, .Warning, "The `zig` executable could not be found.", .{});
         } else if (server.settings_manager.zig_lib_dir == null) {
-            jsonrpc.showMessage(server, .Warning, "zig standard library directory could not be resolved", .{});
+            jsonrpc.showMessage(server, .Warning, "The Zig standard library directory could not be resolved.", .{});
         }
     }
 
@@ -918,7 +918,7 @@ pub fn resolveSettings(server: *Server) error{ Canceled, OutOfMemory }!void {
                 jsonrpc.showMessage(
                     server,
                     .Warning,
-                    "Zigscient: Build System: Could not determine path to self; Build System support unavailable.",
+                    "Zigscient: build system: could not determine the path to the server executable; build-system support is unavailable.",
                     .{},
                 );
             },
@@ -928,7 +928,7 @@ pub fn resolveSettings(server: *Server) error{ Canceled, OutOfMemory }!void {
                 jsonrpc.showMessage(
                     server,
                     .Warning,
-                    "Zigscient: Build System: Unsupported Zig version: `{f}` . Minimum supported Zig version {q} .",
+                    "Zigscient: build system: unsupported Zig version `{f}`. Minimum supported Zig version is {q}.",
                     .{ zig_version, build_options.minimum_runtime_zig_version_string },
                 );
             },
@@ -938,7 +938,7 @@ pub fn resolveSettings(server: *Server) error{ Canceled, OutOfMemory }!void {
     if (server.settings_manager.settings.enable_build_on_save orelse false) {
         if (!BuildOnSaveSupport.isSupportedComptime()) {
             // This message is not very helpful but it relatively uncommon to happen anyway.
-            log.info("'enable_build_on_save' is ignored because build-on-save is not supported by this build of the server.", .{});
+            log.info("'enable_build_on_save' is ignored because build-on-save is not supported by this build of the server", .{});
         } else if (server.status == .initialized and (server.settings_manager.settings.zig_exe_path == null or server.settings_manager.zig_lib_dir == null)) {
             log.warn("'enable_build_on_save' is ignored because Zig could not be found", .{});
         } else if (server.status == .initialized and !server.client_capabilities.supports_publish_diagnostics) {
@@ -948,10 +948,10 @@ pub fn resolveSettings(server: *Server) error{ Canceled, OutOfMemory }!void {
         } else if (server.status == .initialized and server.settings_manager.zig_info != null) {
             switch (BuildOnSaveSupport.isSupportedRuntime(server.settings_manager.zig_info.?.version)) {
                 .supported => {},
-                .invalid_linux_kernel_version => |*utsname_release| log.warn("Build-On-Save cannot run in watch mode because the Linux version '{s}' could not be parsed", .{std.mem.sliceTo(utsname_release, 0)}),
-                .unsupported_linux_kernel_version => |kernel_version| log.warn("Build-On-Save cannot run in watch mode because it is not supported by Linux '{f}' (requires at least {f})", .{ kernel_version, BuildOnSaveSupport.minimum_linux_version }),
-                .unsupported_zig_version => log.warn("Build-On-Save cannot run in watch mode because it is not supported on {t} by Zig {f} (requires at least {f})", .{ builtin.os.tag, server.settings_manager.zig_info.?.version, BuildOnSaveSupport.minimum_zig_version }),
-                .unsupported_os => log.warn("Build-On-Save cannot run in watch mode because it is not supported on {t}", .{builtin.os.tag}),
+                .invalid_linux_kernel_version => |*utsname_release| log.warn("build-on-save cannot run in watch mode because the Linux version '{s}' could not be parsed", .{std.mem.sliceTo(utsname_release, 0)}),
+                .unsupported_linux_kernel_version => |kernel_version| log.warn("build-on-save cannot run in watch mode because it is not supported by Linux '{f}' (requires at least {f})", .{ kernel_version, BuildOnSaveSupport.minimum_linux_version }),
+                .unsupported_zig_version => log.warn("build-on-save cannot run in watch mode because it is not supported on {t} with Zig {f} (requires ≥ {f})", .{ builtin.os.tag, server.settings_manager.zig_info.?.version, BuildOnSaveSupport.minimum_zig_version }),
+                .unsupported_os => log.warn("build-on-save cannot run in watch mode because it is not supported on {t}", .{builtin.os.tag}),
             }
         }
     }
@@ -963,7 +963,7 @@ pub fn resolveSettings(server: *Server) error{ Canceled, OutOfMemory }!void {
                 log.warn("`force_autofix` is ignored because it is not supported by {s}", .{server.client_capabilities.client_name orelse "your editor"});
             },
             .on_save, .will_save_wait_until => |workaround| {
-                log.info("Autofix workaround enabled: '{t}'", .{workaround});
+                log.info("autofix workaround enabled: '{t}'", .{workaround});
             },
         }
     }

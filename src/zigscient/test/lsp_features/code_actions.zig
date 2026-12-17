@@ -399,14 +399,14 @@ test "remove function parameter" {
         \\fn foo(alpha: u32) void {}
     ,
         \\fn foo() void {}
-    , .{ .filter_title = "remove function parameter" });
+    , .{ .filter_title = "Remove function parameter" });
     try testDiagnostic(
         \\fn foo(
         \\    @"struct": u32,
         \\) void {}
     ,
         \\fn foo() void {}
-    , .{ .filter_title = "remove function parameter" });
+    , .{ .filter_title = "Remove function parameter" });
 }
 
 test "variable never mutated" {
@@ -420,7 +420,7 @@ test "variable never mutated" {
         \\    const foo = 5;
         \\    _ = foo;
         \\}
-    , .{ .filter_title = "use 'const'" });
+    , .{ .filter_title = "Use `const`" });
     try testDiagnostic(
         \\test {
         \\    var @"struct" = 5;
@@ -431,7 +431,7 @@ test "variable never mutated" {
         \\    const @"struct" = 5;
         \\    _ = @"struct";
         \\}
-    , .{ .filter_title = "use 'const'" });
+    , .{ .filter_title = "Use `const`" });
 }
 
 test "discard capture name" {
@@ -445,7 +445,7 @@ test "discard capture name" {
         \\    const maybe: ?u32 = 5;
         \\    if (maybe) |_| {}
         \\}
-    , .{ .filter_title = "discard capture name" });
+    , .{ .filter_title = "Discard capture name" });
 }
 
 test "remove capture" {
@@ -460,7 +460,7 @@ test "remove capture" {
         \\    const maybe: ?u32 = 5;
         \\    if (maybe)  {}
         \\}
-    , .{ .filter_title = "remove capture" });
+    , .{ .filter_title = "Remove capture" });
 }
 
 test "organize imports" {

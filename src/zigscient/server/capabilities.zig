@@ -104,7 +104,7 @@ pub fn parse(
             } else fallback_encoding;
         }
     }
-    log.debug("Client init: Selected `PositionEncodingKind`:  '{t}'", .{parsed.offset_encoding});
+    log.debug("Client init: Selected `PositionEncodingKind`: '{t}'", .{parsed.offset_encoding});
 
     if (request.capabilities.textDocument) |textDocument| {
         parsed.client.supports_publish_diagnostics = textDocument.publishDiagnostics != null;

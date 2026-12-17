@@ -79,7 +79,7 @@ pub fn refreshBuildOnSave(workspace: *Workspace, args: struct {
 
     if (workspace.build_on_save) |*build_on_save| {
         if (enable and !args.restart) return;
-        log.debug("stopped Build-On-Save for '{s}'", .{workspace.uri});
+        log.debug("stopped build-on-save for '{s}'", .{workspace.uri});
         build_on_save.deinit();
         workspace.build_on_save = null;
     }
@@ -111,12 +111,12 @@ pub fn refreshBuildOnSave(workspace: *Workspace, args: struct {
     }) catch |err| switch (err) {
         error.Canceled => return error.Canceled,
         else => {
-            log.err("failed to initilize Build-On-Save for '{s}': {}", .{ workspace.uri, err });
+            log.err("failed to initialize build-on-save for '{s}': {}", .{ workspace.uri, err });
             return;
         },
     };
 
-    log.info("trying to start Build-On-Save for '{s}'", .{workspace.uri});
+    log.info("starting build-on-save for '{s}'", .{workspace.uri});
 }
 
 const Workspace = @This();

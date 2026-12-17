@@ -161,10 +161,10 @@ pub fn triggerMakerRun(self: *BldDoc, ds: *DocumentStore) std.Io.Cancelable!void
     self.runMaker(ds) catch |err| switch (err) {
         error.Canceled => |e| return e,
         error.RootId0TestStepNotExplicitlySelected => {
-            log.warn("Skipped extracting compile step info: {q} : compile step index 0 is a test and not explicitly selected with '// $ls root_id 0'", .{self.flat_uri});
+            log.warn("Skipped extracting compile step info for {q}: compile step index 0 is a test and not explicitly selected with '// $ls root_id 0'", .{self.flat_uri});
         },
         else => |e| {
-            log.err("Failed to extract full compile steps info for {q} : {t}", .{ self.flat_uri, e });
+            log.err("Failed to extract full compile steps info for {q}: {t}", .{ self.flat_uri, e });
         },
     };
 }
@@ -332,7 +332,7 @@ fn destroyCompilation(self: *BldDoc, ds: *DocumentStore, do_retain_capacity: boo
     defer self.build.mutex.unlock(ds.io);
     self.build.compilation_id = CompilationId.next();
     if (self.build.compilation) |comp| {
-        log.info("Destroying the Compilation for {q}", .{self.flat_uri});
+        log.info("Destroying the compilation for {q}", .{self.flat_uri});
         comp.destroy();
     }
     if (self.build.state) |state| {
@@ -358,7 +358,7 @@ fn initCompilation(self: *BldDoc, ds: *DocumentStore) error{ Canceled, OutOfMemo
     var cleanup: bool = false;
     defer if (cleanup) {
         self.destroyCompilation(ds, false);
-        log.err("Failed to create a compilation for: {s}", .{self.flat_uri});
+        log.err("failed to create a compilation for {s}", .{self.flat_uri});
     };
 
     const arena = self.build.arena_instance.allocator();
@@ -387,7 +387,7 @@ fn initCompilation(self: *BldDoc, ds: *DocumentStore) error{ Canceled, OutOfMemo
     });
     self.build.args = try args_dups.toOwnedSlice(arena);
 
-    log.info("Creating a Compilation for: {s}\n{s}", .{ self.flat_uri, try std.json.Stringify.valueAlloc(arena, self.build.args, .{}) });
+    log.info("Creating a compilation for {s}\n{s}", .{ self.flat_uri, try std.json.Stringify.valueAlloc(arena, self.build.args, .{}) });
 
     self.build.state = try arena.create(CompilationState);
     const cs_ptr = self.build.state.?;

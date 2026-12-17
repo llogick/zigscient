@@ -38,7 +38,7 @@ pub fn getZigEnv(
     switch (zig_env_result.term) {
         .exited => |code| {
             if (code != 0) {
-                log.err("zig env command exited with error code {d}.", .{code});
+                log.err("zig env command exited with error code {d}", .{code});
                 if (zig_env_result.stderr.len != 0) {
                     log.err("stderr: {s}", .{zig_env_result.stderr});
                 }
@@ -46,7 +46,7 @@ pub fn getZigEnv(
             }
         },
         .signal, .stopped, .unknown => {
-            log.err("zig env command terminated unexpectedly.", .{});
+            log.err("zig env command terminated unexpectedly", .{});
             if (zig_env_result.stderr.len != 0) {
                 log.err("stderr: {s}", .{zig_env_result.stderr});
             }
@@ -81,7 +81,7 @@ pub fn getZigEnv(
         }) catch |err| switch (err) {
             error.OutOfMemory => |e| return e,
             error.ParseZon => {
-                log.err("Failed to parse 'zig env' output as Zon: {}", .{err});
+                log.err("Failed to parse 'zig env' output as ZON: {}", .{err});
                 diagnostics.log("zig env");
                 return null;
             },

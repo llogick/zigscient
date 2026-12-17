@@ -78,7 +78,7 @@ pub const Builder = struct {
 
         if (builder.fixall_text_edits.items.len != 0) {
             try builder.actions.append(builder.arena, .{
-                .title = "apply fixall",
+                .title = "Apply all fixes",
                 .kind = .@"source.fixAll",
                 .edit = try builder.createWorkspaceEdit(builder.fixall_text_edits.items),
             });
@@ -174,7 +174,7 @@ pub fn generateStringLiteralCodeActions(
 
     const loc = offsets.tokenToLoc(tree, token);
     try builder.actions.append(builder.arena, .{
-        .title = "convert to a multiline string literal",
+        .title = "Convert to a multiline string literal",
         .kind = .refactor,
         .isPreferred = false,
         .edit = try builder.createWorkspaceEdit(&.{builder.createTextEditLoc(loc, result.items)}),
@@ -232,7 +232,7 @@ pub fn generateMultilineStringCodeActions(
     const remove_loc: offsets.Loc = .{ .start = first_token_start, .end = last_token_end };
 
     try builder.actions.append(builder.arena, .{
-        .title = "convert to a string literal",
+        .title = "Convert to a string literal",
         .kind = .refactor,
         .isPreferred = false,
         .edit = try builder.createWorkspaceEdit(&.{builder.createTextEditLoc(remove_loc, str_escaped.items)}),
@@ -304,7 +304,7 @@ pub fn collectAutoDiscardDiagnostics(
             .severity = .Information,
             .code = null,
             .source = "zigscient",
-            .message = .{ .string = "auto discard for unused variable" },
+            .message = .{ .string = "Unused variable; consider discarding it with `_`." },
             .relatedInformation = related_info,
         });
     }
@@ -323,7 +323,7 @@ fn handleNonCamelcaseFunction(builder: *Builder, loc: offsets.Loc) error{OutOfMe
     const new_text = try createCamelcaseText(builder.arena, identifier_name);
 
     try builder.actions.append(builder.arena, .{
-        .title = "make function name camelCase",
+        .title = "Make function name camelCase",
         .kind = .quickfix,
         .isPreferred = true,
         .edit = try builder.createWorkspaceEdit(&.{builder.createTextEditLoc(loc, new_text)}),
@@ -388,7 +388,7 @@ fn handleUnusedFunctionParameter(builder: *Builder, loc: offsets.Loc) error{OutO
         // TODO add no `// autofix` comment
         // TODO fix formatting
         try builder.actions.append(builder.arena, .{
-            .title = "remove function parameter",
+            .title = "Remove function parameter",
             .kind = .quickfix,
             .isPreferred = false,
             .edit = try builder.createWorkspaceEdit(&.{builder.createTextEditLoc(getParamRemovalRange(tree, fn_proto_param), "")}),
@@ -433,7 +433,7 @@ fn handleUnusedVariableOrConstant(builder: *Builder, loc: offsets.Loc) error{Out
     if (builder.wantKind(.quickfix)) {
         // TODO add no `// autofix` comment
         try builder.actions.append(builder.arena, .{
-            .title = "discard value",
+            .title = "Discard value",
             .kind = .quickfix,
             .isPreferred = true,
             .edit = try builder.createWorkspaceEdit(&.{builder.createTextEditPos(insert_index, new_text)}),
@@ -466,7 +466,7 @@ fn handleUnusedCapture(
         const remove_cap_loc = builder.createTextEditLoc(capture_loc, "");
 
         try builder.actions.append(builder.arena, .{
-            .title = "discard capture name",
+            .title = "Discard capture name",
             .kind = .quickfix,
             .isPreferred = false,
             .edit = try builder.createWorkspaceEdit(&.{builder.createTextEditLoc(loc, "_")}),
@@ -477,7 +477,7 @@ fn handleUnusedCapture(
         const gop = try remove_capture_actions.getOrPut(builder.arena, remove_cap_loc.range);
         if (!gop.found_existing) {
             try builder.actions.append(builder.arena, .{
-                .title = "remove capture",
+                .title = "Remove capture",
                 .kind = .quickfix,
                 .isPreferred = false,
                 .edit = try builder.createWorkspaceEdit(&.{remove_cap_loc}),
@@ -552,7 +552,7 @@ fn handlePointlessDiscard(builder: *Builder, loc: offsets.Loc) error{OutOfMemory
 
     if (builder.wantKind(.quickfix)) {
         try builder.actions.append(builder.arena, .{
-            .title = "remove pointless discard",
+            .title = "Remove pointless discard",
             .kind = .@"source.fixAll",
             .isPreferred = true,
             .edit = try builder.createWorkspaceEdit(&.{
@@ -575,7 +575,7 @@ fn handleVariableNeverMutated(builder: *Builder, loc: offsets.Loc) error{OutOfMe
     if (tree.tokenTag(var_token) != .keyword_var) return;
 
     try builder.actions.append(builder.arena, .{
-        .title = "use 'const'",
+        .title = "Use `const`",
         .kind = .quickfix,
         .isPreferred = true,
         .edit = try builder.createWorkspaceEdit(&.{
@@ -695,7 +695,7 @@ fn handleUnorganizedImport(builder: *Builder) error{OutOfMemory}!void {
     const workspace_edit = try builder.createWorkspaceEdit(edits.items);
 
     try builder.actions.append(builder.arena, .{
-        .title = "organize @import",
+        .title = "Organize `@import`",
         .kind = .@"source.organizeImports",
         .isPreferred = true,
         .edit = workspace_edit,

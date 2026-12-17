@@ -8,7 +8,7 @@
     },
     {
       "name": "enable_argument_placeholders",
-      "description": "Enable argument placeholders in function-call snippet completions. When a function is inserted as a snippet, each argument becomes a named tab-stop placeholder (e.g. `foo(name: value)` style). Works together with snippet completions.",
+      "description": "Enable argument placeholders in function-call snippet completions. When a function is inserted as a snippet, each argument becomes a named tab-stop placeholder (e.g. `foo(name: value)` style). Requires snippet completions.",
       "type": "bool",
       "default": true
     },
@@ -20,7 +20,7 @@
     },
     {
       "name": "enable_build_on_save",
-      "description": "Enable build-on-save diagnostics.\n\nWhen unset (the default), build-on-save is enabled and the `check` step of `build.zig` is run if it is declared (otherwise the default `install` step is used). Set to `true` to always run build-on-save or `false` to disable it.\n\nFor more information, see the [Build-On-Save](https://zigtools.org/zls/guides/build-on-save/) guide.",
+      "description": "Enable build-on-save diagnostics.\n\nWhen unset (the default), build-on-save is enabled and the `check` step of `build.zig` is run if it is declared (otherwise the default `install` step is used). Set to `true` to always run build-on-save or `false` to disable it.",
       "type": "?bool",
       "default": null
     },
@@ -81,7 +81,7 @@
     },
     {
       "name": "force_autofix",
-      "description": "Work around editors that do not support 'source.fixall' code actions on save. This may deliver a substandard user experience; see the installation guide to learn which editors natively support code actions on save.",
+      "description": "Work around editors that do not support `source.fixAll` code actions on save by having the server apply autofix edits itself when saving. Enable this only if your editor lacks that support; otherwise fixes may be applied twice.",
       "type": "bool",
       "default": false
     },
@@ -105,7 +105,7 @@
     },
     {
       "name": "prefer_ast_check_as_child_process",
-      "description": "Favor running `zig ast-check` as a child process over the built-in in-process check.",
+      "description": "Prefer running `zig ast-check` as a child process over the built-in in-process check.",
       "type": "bool",
       "default": true
     },
@@ -135,13 +135,13 @@
     },
     {
       "name": "disable_notifications",
-      "description": "Disable notification and work-done-progress messages sent to the client.",
+      "description": "Disable notifications and work-done-progress messages sent to the client.",
       "type": "bool",
       "default": false
     },
     {
       "name": "disable_compilations",
-      "description": "Disable the integrated incremental compilation functionality. NOTE: It's highly recommended that the server be restarted after changing this.",
+      "description": "Disable the integrated incremental compiler. The server should be restarted after changing this.",
       "type": "bool",
       "default": false
     },

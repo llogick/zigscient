@@ -577,7 +577,7 @@ fn convertErrorBundleToLSPDiangostics(
             try tags.append(arena, .Unnecessary);
         }
         if (std.mem.eql(u8, message, "found compile log statement")) {
-            message = try std.fmt.allocPrint(arena, "{s}\n\nCompile Log Output:\n{s}", .{ message, eb.getCompileLogOutput() });
+            message = try std.fmt.allocPrint(arena, "{s}\n\nCompile-log output:\n{s}", .{ message, eb.getCompileLogOutput() });
         }
 
         try diagnostics.append(arena, .{
@@ -773,7 +773,7 @@ test "DiagnosticsCollection - compile_log_text" {
     try std.testing.expectEqualStrings(
         \\found compile log statement
         \\
-        \\Compile Log Output:
+        \\Compile-log output:
         \\@as(comptime_int, 7)
         \\@as(comptime_int, 13)
     , diagnostics.items[0].message.string);

@@ -246,7 +246,7 @@ fn generateVSCodeConfigFile(
     configuration.map.putAssumeCapacityNoClobber("zig.zls.debugLog", .{
         .scope = "resource",
         .type = "boolean",
-        .description = "Enable debug logging in release builds of ZLS.",
+        .description = "Enable debug logging in release builds of Zigscient.",
     });
     configuration.map.putAssumeCapacityNoClobber("zig.zls.trace.server", .{
         .scope = "window",
@@ -258,7 +258,7 @@ fn generateVSCodeConfigFile(
     configuration.map.putAssumeCapacityNoClobber("zig.zls.path", .{
         .scope = "machine-overridable",
         .type = "string",
-        .description = "Path to `zls` executable. Example: `C:/zls/zig-cache/bin/zls.exe`. The string \"zls\" means lookup ZLS in PATH.",
+        .description = "Path to the `zigscient` executable. Example: `C:/zigscient/zig-out/bin/zigscient.exe`. A bare name such as `zigscient` is looked up in PATH.",
         .format = "path",
     });
 
