@@ -6,6 +6,49 @@ const ls_kit = @import("ls-kit");
 
 const context = @import("harness/context.zig");
 
+const DocumentStore = ls_kit.DocumentStore;
+const Handle = DocumentStore.Handle;
+
+/// A temp directory plus its absolute path, for tests that load real files
+/// through `DocumentStore` (which requires absolute fs paths).
+const TempDir = struct {
+    tmp: std.testing.TmpDir,
+    abs_path: []u8,
+
+    fn init(allocator: std.mem.Allocator) !TempDir {
+        const io = std.testing.io;
+        var tmp = std.testing.tmpDir(.{});
+        errdefer tmp.cleanup();
+        const cwd = try std.process.currentPathAlloc(io, allocator);
+        defer allocator.free(cwd);
+        const abs_path = try std.fs.path.join(allocator, &.{ cwd, ".zig-cache", "tmp", &tmp.sub_path });
+        errdefer allocator.free(abs_path);
+        return .{ .tmp = tmp, .abs_path = abs_path };
+    }
+
+    fn deinit(self: *TempDir, allocator: std.mem.Allocator) void {
+        allocator.free(self.abs_path);
+        self.tmp.cleanup();
+    }
+
+    fn uriFor(self: *TempDir, allocator: std.mem.Allocator, name: []const u8) ![]u8 {
+        const path = try std.fs.path.join(allocator, &.{ self.abs_path, name });
+        defer allocator.free(path);
+        return try ls_kit.uri_util.fromPath(allocator, path);
+    }
+
+    fn writeFile(self: *TempDir, name: []const u8, data: []const u8) !void {
+        try self.tmp.dir.writeFile(std.testing.io, .{ .sub_path = name, .data = data });
+    }
+
+    fn setMtime(self: *TempDir, name: []const u8, timestamp: std.Io.Timestamp) !void {
+        try self.tmp.dir.setTimestamps(std.testing.io, name, .{
+            .access_timestamp = .{ .new = timestamp },
+            .modify_timestamp = .{ .new = timestamp },
+        });
+    }
+};
+
 test "DocumentStore - refresh serializes on the store mutex" {
     const server = try context.createServer(null);
     defer server.destroy();
@@ -136,4 +179,309 @@ test "DocumentStore - lazy load does not load build config; didOpen does" {
     for (0..4) |_| try store.wait_group.await(io);
 
     try std.testing.expect(store.getBuildFile(build_zig_uri) != null);
+}
+
+test "DocumentStore - refresh replaces non-synced source, AST, and mtime in place" {
+    const server = try context.createServer(null);
+    defer server.destroy();
+    const store = &server.document_store;
+    const allocator = std.testing.allocator;
+
+    var dir: TempDir = try .init(allocator);
+    defer dir.deinit(allocator);
+    const uri = try dir.uriFor(allocator, "refresh.zig");
+    defer allocator.free(uri);
+
+    // Whole-second timestamps survive any filesystem truncation.
+    const old_mtime: std.Io.Timestamp = .fromNanoseconds(1_600_000_000 * std.time.ns_per_s);
+    const new_mtime: std.Io.Timestamp = .fromNanoseconds((1_600_000_000 + 30) * std.time.ns_per_s);
+    const old_source = "pub const x: i32 = 1;\nconst lib = @import(\"lib.zig\");\n";
+    const new_source =
+        \\pub const x: i32 = 1;
+        \\pub const y: i32 = 2;
+        \\pub fn f() void {}
+        \\
+    ;
+
+    try dir.writeFile("refresh.zig", old_source);
+    try dir.setMtime("refresh.zig", old_mtime);
+
+    const handle = (try store.getOrLoadHandle(uri)) orelse return error.MissingHandle;
+    try std.testing.expectEqual(old_mtime.nanoseconds, handle.mtime.nanoseconds);
+    try std.testing.expectEqualStrings(old_source, handle.tree.source);
+    const old_node_count = handle.tree.nodes.len;
+
+    // Populate the AST-derived caches so the refresh must clear and destroy
+    // them along with the old tree (leak-checked by testing.allocator).
+    _ = try handle.getDocumentScope();
+    _ = try handle.getZir();
+    try std.testing.expectEqual(@as(usize, 1), (try handle.getImportUris()).len);
+
+    try dir.writeFile("refresh.zig", new_source);
+    try dir.setMtime("refresh.zig", new_mtime);
+
+    try std.testing.expect(try store.refreshDocumentFromFileSystem(uri, false));
+
+    // Same handle and map entry; source, AST, and mtime are all new.
+    try std.testing.expect(store.getHandle(uri).? == handle);
+    try std.testing.expectEqualStrings(new_source, handle.tree.source);
+    try std.testing.expect(handle.tree.nodes.len != old_node_count);
+    try std.testing.expectEqual(new_mtime.nanoseconds, handle.mtime.nanoseconds);
+    // Caches were reset; recomputing from the new tree works and the old
+    // import list is gone.
+    _ = try handle.getDocumentScope();
+    try std.testing.expectEqual(@as(usize, 0), (try handle.getImportUris()).len);
+}
+
+test "DocumentStore - refresh leaves an LSP-synced buffer untouched" {
+    const server = try context.createServer(null);
+    defer server.destroy();
+    const store = &server.document_store;
+    const allocator = std.testing.allocator;
+
+    var dir: TempDir = try .init(allocator);
+    defer dir.deinit(allocator);
+    const uri = try dir.uriFor(allocator, "synced.zig");
+    defer allocator.free(uri);
+
+    try dir.writeFile("synced.zig", "pub const disk: u8 = 1;\n");
+    const buffer = "pub const client: u8 = 9;\n";
+    try store.openLspSyncedDocument(uri, buffer);
+
+    const handle = store.getHandle(uri) orelse return error.MissingHandle;
+    try std.testing.expect(handle.isLspSynced());
+    try std.testing.expectEqualStrings(buffer, handle.tree.source);
+    const mtime_before = handle.mtime.nanoseconds;
+
+    try dir.writeFile("synced.zig", "pub const disk: u8 = 2;\npub const other: u8 = 3;\n");
+
+    try std.testing.expect(!try store.refreshDocumentFromFileSystem(uri, false));
+    const after = store.getHandle(uri) orelse return error.MissingHandle;
+    try std.testing.expect(after == handle);
+    try std.testing.expect(after.isLspSynced());
+    try std.testing.expectEqualStrings(buffer, after.tree.source);
+    try std.testing.expectEqual(mtime_before, after.mtime.nanoseconds);
+
+    // A watched deletion must not remove an open buffer either.
+    try std.testing.expect(!try store.refreshDocumentFromFileSystem(uri, true));
+    try std.testing.expect(store.getHandle(uri).? == handle);
+}
+
+test "DocumentStore - refresh never creates a handle for an absent or removed file" {
+    const server = try context.createServer(null);
+    defer server.destroy();
+    const store = &server.document_store;
+    const allocator = std.testing.allocator;
+
+    var dir: TempDir = try .init(allocator);
+    defer dir.deinit(allocator);
+    const uri = try dir.uriFor(allocator, "removed.zig");
+    defer allocator.free(uri);
+    const unloaded_uri = try dir.uriFor(allocator, "unloaded.zig");
+    defer allocator.free(unloaded_uri);
+
+    try dir.writeFile("removed.zig", "pub const x: u8 = 1;\n");
+    try dir.writeFile("unloaded.zig", "pub const y: u8 = 2;\n");
+
+    _ = (try store.getOrLoadHandle(uri)) orelse return error.MissingHandle;
+    try std.testing.expect(try store.refreshDocumentFromFileSystem(uri, true));
+    try std.testing.expect(store.getHandle(uri) == null);
+
+    // The file still exists on disk, but watcher refresh must not recreate it.
+    try std.testing.expect(!try store.refreshDocumentFromFileSystem(uri, false));
+    try std.testing.expect(store.getHandle(uri) == null);
+
+    // A file that was never loaded is also left alone.
+    try std.testing.expect(!try store.refreshDocumentFromFileSystem(unloaded_uri, false));
+    try std.testing.expect(store.getHandle(unloaded_uri) == null);
+    try std.testing.expectEqual(@as(usize, 0), store.loads.count());
+}
+
+fn loadHandleTask(store: *DocumentStore, uri: []const u8) error{ Canceled, OutOfMemory }!?*Handle {
+    return store.getOrLoadHandle(uri);
+}
+
+test "DocumentStore - concurrent lazy loads converge on one handle and one parse" {
+    const server = try context.createServer(null);
+    defer server.destroy();
+    const store = &server.document_store;
+    const io = std.testing.io;
+    const allocator = std.testing.allocator;
+
+    var dir: TempDir = try .init(allocator);
+    defer dir.deinit(allocator);
+    const uri = try dir.uriFor(allocator, "concurrent.zig");
+    defer allocator.free(uri);
+    try dir.writeFile("concurrent.zig", "pub const x: u8 = 1;\n");
+
+    var load_started: std.Io.Event = .unset;
+    var load_gate: std.Io.Event = .unset;
+    var waiter_joined: std.Io.Event = .unset;
+    store.test_hooks.load_started = &load_started;
+    store.test_hooks.load_gate = &load_gate;
+    store.test_hooks.waiter_joined = &waiter_joined;
+
+    var owner_future = io.concurrent(loadHandleTask, .{ store, uri }) catch |err| switch (err) {
+        error.ConcurrencyUnavailable => return error.SkipZigTest,
+    };
+    defer if (owner_future.cancel(io)) |_| {} else |_| {};
+    try load_started.wait(io);
+
+    var waiter_future = io.concurrent(loadHandleTask, .{ store, uri }) catch |err| switch (err) {
+        error.ConcurrencyUnavailable => return error.SkipZigTest,
+    };
+    defer if (waiter_future.cancel(io)) |_| {} else |_| {};
+    try waiter_joined.wait(io);
+
+    // The waiter joined instead of starting a second read/parse.
+    try std.testing.expectEqual(@as(usize, 0), store.test_hooks.parse_count.load(.acquire));
+
+    load_gate.set(io);
+
+    const owner_handle = (try owner_future.await(io)) orelse return error.MissingHandle;
+    const waiter_handle = (try waiter_future.await(io)) orelse return error.MissingHandle;
+
+    try std.testing.expect(owner_handle == waiter_handle);
+    try std.testing.expect(store.getHandle(uri).? == owner_handle);
+    try std.testing.expectEqual(@as(usize, 1), store.test_hooks.parse_count.load(.acquire));
+    try std.testing.expectEqual(@as(usize, 0), store.loads.count());
+}
+
+test "DocumentStore - cancelled load wakes its waiter and lets it retry" {
+    const server = try context.createServer(null);
+    defer server.destroy();
+    const store = &server.document_store;
+    const io = std.testing.io;
+    const allocator = std.testing.allocator;
+
+    var dir: TempDir = try .init(allocator);
+    defer dir.deinit(allocator);
+    const uri = try dir.uriFor(allocator, "cancel_owner.zig");
+    defer allocator.free(uri);
+    try dir.writeFile("cancel_owner.zig", "pub const x: u8 = 7;\n");
+
+    var load_started: std.Io.Event = .unset;
+    var load_gate: std.Io.Event = .unset;
+    var waiter_joined: std.Io.Event = .unset;
+    store.test_hooks.load_started = &load_started;
+    store.test_hooks.load_gate = &load_gate;
+    store.test_hooks.waiter_joined = &waiter_joined;
+
+    var owner_future = io.concurrent(loadHandleTask, .{ store, uri }) catch |err| switch (err) {
+        error.ConcurrencyUnavailable => return error.SkipZigTest,
+    };
+    defer if (owner_future.cancel(io)) |_| {} else |_| {};
+    try load_started.wait(io);
+
+    var waiter_future = io.concurrent(loadHandleTask, .{ store, uri }) catch |err| switch (err) {
+        error.ConcurrencyUnavailable => return error.SkipZigTest,
+    };
+    defer if (waiter_future.cancel(io)) |_| {} else |_| {};
+    try waiter_joined.wait(io);
+
+    // Cancel the owner while it is still blocked before reading. Its cleanup
+    // defer must remove the in-flight entry and wake the waiter, which then
+    // retries as the new owner and completes the load.
+    const owner_result = owner_future.cancel(io);
+    try std.testing.expectError(error.Canceled, owner_result);
+
+    const waiter_handle = (try waiter_future.await(io)) orelse return error.MissingHandle;
+    try std.testing.expect(store.getHandle(uri).? == waiter_handle);
+    try std.testing.expectEqual(@as(usize, 1), store.test_hooks.parse_count.load(.acquire));
+    try std.testing.expectEqual(@as(usize, 0), store.loads.count());
+}
+
+test "DocumentStore - failed load wakes its waiter instead of stranding it" {
+    const server = try context.createServer(null);
+    defer server.destroy();
+    const store = &server.document_store;
+    const io = std.testing.io;
+
+    // No filesystem path, so the read fails and returns null without logging a
+    // read error (which the test runner counts as a failure).
+    const uri = "untitled:missing.zig";
+
+    var load_started: std.Io.Event = .unset;
+    var load_gate: std.Io.Event = .unset;
+    var waiter_joined: std.Io.Event = .unset;
+    store.test_hooks.load_started = &load_started;
+    store.test_hooks.load_gate = &load_gate;
+    store.test_hooks.waiter_joined = &waiter_joined;
+
+    var owner_future = io.concurrent(loadHandleTask, .{ store, uri }) catch |err| switch (err) {
+        error.ConcurrencyUnavailable => return error.SkipZigTest,
+    };
+    defer if (owner_future.cancel(io)) |_| {} else |_| {};
+    try load_started.wait(io);
+
+    var waiter_future = io.concurrent(loadHandleTask, .{ store, uri }) catch |err| switch (err) {
+        error.ConcurrencyUnavailable => return error.SkipZigTest,
+    };
+    defer if (waiter_future.cancel(io)) |_| {} else |_| {};
+    try waiter_joined.wait(io);
+
+    load_gate.set(io);
+
+    try std.testing.expect((try owner_future.await(io)) == null);
+    // The waiter observes the failed load's completion, retries once, and
+    // returns null rather than waiting forever on a dead cell.
+    try std.testing.expect((try waiter_future.await(io)) == null);
+    try std.testing.expect(store.getHandle(uri) == null);
+    try std.testing.expectEqual(@as(usize, 0), store.loads.count());
+    try std.testing.expectEqual(@as(usize, 0), store.test_hooks.parse_count.load(.acquire));
+}
+
+test "DocumentStore - didOpen during a lazy load wins for owner and waiters" {
+    const server = try context.createServer(null);
+    defer server.destroy();
+    const store = &server.document_store;
+    const io = std.testing.io;
+    const allocator = std.testing.allocator;
+
+    var dir: TempDir = try .init(allocator);
+    defer dir.deinit(allocator);
+    const uri = try dir.uriFor(allocator, "did_open_race.zig");
+    defer allocator.free(uri);
+    try dir.writeFile("did_open_race.zig", "pub const disk: u8 = 1;\n");
+
+    var load_started: std.Io.Event = .unset;
+    var load_gate: std.Io.Event = .unset;
+    var waiter_joined: std.Io.Event = .unset;
+    store.test_hooks.load_started = &load_started;
+    store.test_hooks.load_gate = &load_gate;
+    store.test_hooks.waiter_joined = &waiter_joined;
+
+    var owner_future = io.concurrent(loadHandleTask, .{ store, uri }) catch |err| switch (err) {
+        error.ConcurrencyUnavailable => return error.SkipZigTest,
+    };
+    defer if (owner_future.cancel(io)) |_| {} else |_| {};
+    try load_started.wait(io);
+
+    var waiter_future = io.concurrent(loadHandleTask, .{ store, uri }) catch |err| switch (err) {
+        error.ConcurrencyUnavailable => return error.SkipZigTest,
+    };
+    defer if (waiter_future.cancel(io)) |_| {} else |_| {};
+    try waiter_joined.wait(io);
+
+    // The client opens the document while the lazy load is paused before
+    // reading. The client buffer is the handle from then on.
+    const buffer = "pub const client: u8 = 2;\n";
+    try store.openLspSyncedDocument(uri, buffer);
+    const opened_handle = store.getHandle(uri) orelse return error.MissingHandle;
+    try std.testing.expect(opened_handle.isLspSynced());
+    try std.testing.expectEqualStrings(buffer, opened_handle.tree.source);
+
+    load_gate.set(io);
+
+    const owner_handle = (try owner_future.await(io)) orelse return error.MissingHandle;
+    const waiter_handle = (try waiter_future.await(io)) orelse return error.MissingHandle;
+    // The lazy load lost to didOpen: it must not replace or duplicate the
+    // synced handle, and both callers receive it.
+    try std.testing.expect(owner_handle == opened_handle);
+    try std.testing.expect(waiter_handle == opened_handle);
+    try std.testing.expect(store.getHandle(uri).? == opened_handle);
+    try std.testing.expectEqual(@as(usize, 1), store.handles.count());
+    try std.testing.expect(opened_handle.isLspSynced());
+    try std.testing.expectEqualStrings(buffer, opened_handle.tree.source);
+    try std.testing.expectEqual(@as(usize, 0), store.loads.count());
 }

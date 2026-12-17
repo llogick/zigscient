@@ -142,6 +142,18 @@ pub const ComputedData = struct {
         if (!entry.compilation_id.eql(build.compilation_id)) return null;
         return entry;
     }
+
+    /// Drops every cached type and AIR. Caller holds the exclusive lock (or
+    /// owns the handle at teardown). `build` is cleared as a fallback hint.
+    pub fn clear(self: *ComputedData, allocator: std.mem.Allocator) void {
+        self.build = null;
+        self.type_decls.deinit(allocator);
+        self.type_decls = .empty;
+        var val_it = self.air.valueIterator();
+        while (val_it.next()) |val| val.air.deinit(allocator);
+        self.air.deinit(allocator);
+        self.air = .empty;
+    }
 };
 
 /// @bitCast from/to `Status`
@@ -266,12 +278,68 @@ pub fn deinit(self: *ZigDoc) void {
 
     if (self.closest_build_file_uri) |cbfuri| allocator.free(cbfuri);
 
-    self.computed_data.type_decls.deinit(allocator);
-    var val_it = self.computed_data.air.valueIterator();
-    while (val_it.next()) |val| val.air.deinit(allocator);
-    self.computed_data.air.deinit(allocator);
+    self.computed_data.clear(allocator);
 
     self.* = undefined;
+}
+
+/// The content detached from a handle by `replaceParsedContent`, kept alive
+/// until the caller has published the new content and released the locks.
+pub const ReplacedContent = struct {
+    ast: extd_zccs.Ast,
+    tree_mode: Ast.Mode,
+    import_uris: ?[]Uri,
+    document_scope: ?DocumentScope,
+    zzoiir: ?ZirOrZoir,
+
+    pub fn deinit(self: *ReplacedContent, allocator: std.mem.Allocator) void {
+        if (self.zzoiir) |*zzoiir| switch (self.tree_mode) {
+            .zig => zzoiir.zig.deinit(allocator),
+            .zon => zzoiir.zon.deinit(allocator),
+        };
+        if (self.document_scope) |*scope| scope.deinit(allocator);
+        if (self.import_uris) |import_uris| {
+            for (import_uris) |import_uri| allocator.free(import_uri);
+            allocator.free(import_uris);
+        }
+        self.ast.destroy();
+        self.* = undefined;
+    }
+};
+
+/// Installs freshly parsed source/AST/mtime, preserving the handle's URI,
+/// closest-build association, and associated-build resolution. The AST-derived
+/// caches (`document_scope`, `zzoiir`, `import_uris`) and the lazily computed
+/// status bits are reset; the old state is returned so the caller can destroy
+/// it only after the swap.
+///
+/// The caller must provide exclusive access: the store mutex for the map entry,
+/// `impl.lock` for readers of the tree and lazy state, and
+/// `computed_data.lock` for compiler-written caches. `computed_data` is not
+/// touched here; the caller clears it under the same exclusive window.
+pub fn replaceParsedContent(
+    self: *ZigDoc,
+    ast: extd_zccs.Ast,
+    tree: Ast,
+    mtime: std.Io.Timestamp,
+) ReplacedContent {
+    const status = self.getStatus();
+    const replaced: ReplacedContent = .{
+        .ast = self.ast,
+        .tree_mode = self.tree.mode,
+        .import_uris = self.impl.import_uris,
+        .document_scope = if (status.has_document_scope) self.impl.document_scope else null,
+        .zzoiir = if (status.has_zzoiir) self.impl.zzoiir else null,
+    };
+
+    self.ast = ast;
+    self.tree = tree;
+    self.mtime = mtime;
+    self.impl.import_uris = null;
+    // No lazy computation can be in flight: the caller holds `impl.lock`.
+    self.impl.status = .init(@bitCast(Status{}));
+
+    return replaced;
 }
 
 /// Get the uri of the imports of this document.

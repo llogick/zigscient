@@ -47,6 +47,13 @@ handles: std.array_hash_map.String(*Handle) = .empty,
 /// Handles removed from `handles` that may still be referenced by an in-flight
 /// `wait_group` task. They are freed in `deinit`; see `refreshDocumentFromFileSystem`.
 retired_handles: std.ArrayList(*Handle) = .empty,
+/// In-flight lazy loads, keyed by uri. `getOrLoadHandle` claims a load or joins
+/// an existing one; the loader publishes the handle and removes this entry
+/// under the store mutex. Keys and cells are owned by the store.
+loads: std.StringHashMapUnmanaged(*InFlightLoad) = .empty,
+/// Test-only observation hooks; production code checks `builtin.is_test`
+/// before reading any of these.
+test_hooks: TestHooks = .{},
 build_files: if (supports_build_system) std.array_hash_map.String(*BldDoc) else void = if (supports_build_system) .empty else {},
 diagnostics_collection: *DiagnosticsCollection,
 transport: ?*lsp.Transport = null,
@@ -84,6 +91,31 @@ const ProgressNotificationIndex = enum {
 pub const Uri = []const u8;
 
 pub const supports_build_system = std.process.can_spawn;
+
+/// A lazy load that one thread owns and other callers may wait on.
+const InFlightLoad = struct {
+    event: std.Io.Event = .unset,
+    /// Number of threads waiting on `event`. Guarded by the store mutex.
+    waiters: usize = 0,
+    /// Set by the loader when the entry leaves `loads`, under the store mutex.
+    /// The loader or the last waiter frees the cell.
+    done: bool = false,
+};
+
+/// Comptime-gated test observation hooks for lazy loads.
+pub const TestHooks = if (builtin.is_test) struct {
+    /// Successful non-synced parses performed by `createAndStoreDocument`.
+    parse_count: std.atomic.Value(usize) = .init(0),
+    /// Set when a load owner has claimed its in-flight entry and is about to
+    /// wait on `load_gate`.
+    load_started: ?*std.Io.Event = null,
+    /// When set, the load owner waits on this event before reading the file
+    /// and then clears the hook, so a later retry/load is not gated. A test
+    /// holds it to keep a load in flight while another caller joins.
+    load_gate: ?*std.Io.Event = null,
+    /// Set when another caller joins an existing in-flight load.
+    waiter_joined: ?*std.Io.Event = null,
+} else struct {};
 
 // TODO this shouldn't be a thing -- just take a pointer to the Server's settings
 pub const ResolvedSettings = struct {
@@ -130,6 +162,19 @@ pub fn deinit(self: *DocumentStore) void {
     }
     self.retired_handles.deinit(self.allocator);
 
+    // Loads are normally gone once the groups above are cancelled; a raw
+    // thread outside the groups may still have left one behind. Teardown runs
+    // only when no lane can reach the store, so nobody is waiting any more.
+    var loads_it = self.loads.iterator();
+    while (loads_it.next()) |entry| {
+        const key = entry.key_ptr.*;
+        const load = entry.value_ptr.*;
+        load.event.set(self.io);
+        self.allocator.free(key);
+        self.allocator.destroy(load);
+    }
+    self.loads.deinit(self.allocator);
+
     if (supports_build_system) {
         for (self.build_files.values()) |build_file| {
             build_file.deinit(self.allocator);
@@ -171,14 +216,22 @@ pub fn snapshotHandles(self: *DocumentStore, allocator: std.mem.Allocator) error
     return result;
 }
 
-/// Reads a document's file from disk through the store's `io`, limited to
+/// A document read from disk together with its modification time, obtained
+/// from the same open file.
+pub const ReadFileWithStat = struct {
+    text: [:0]u8,
+    mtime: std.Io.Timestamp,
+};
+
+/// Reads a document's file and stats it through one open, limited to
 /// `std.zig.max_src_size`. Returns `null` (after logging) when the uri does not
-/// convert to an absolute fs path or the read fails; `error.Canceled` and
-/// `error.OutOfMemory` propagate. Touches no store maps, so it takes no lock;
-/// `settings` must not be concurrently modified (see the field comment). Under
-/// wasm without libc the path is matched against the process preopens instead
-/// of the cwd. Single caller outside this file: `features/completions.zig`.
-pub fn readFile(self: *DocumentStore, uri: Uri) error{ Canceled, OutOfMemory }!?[:0]u8 {
+/// convert to an absolute fs path or the open/read fails; a failed stat is
+/// logged and falls back to the current time. `error.Canceled` and
+/// `error.OutOfMemory` propagate. Touches no store maps, so it takes no
+/// lock; `settings` must not be concurrently modified (see the field comment).
+/// Under wasm without libc the path is matched against the process preopens
+/// instead of the cwd.
+pub fn readFileWithStat(self: *DocumentStore, uri: Uri) error{ Canceled, OutOfMemory }!?ReadFileWithStat {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
@@ -208,36 +261,174 @@ pub fn readFile(self: *DocumentStore, uri: Uri) error{ Canceled, OutOfMemory }!?
         break :blk .{ std.Io.Dir.cwd(), file_path };
     };
 
-    return dir.readFileAllocOptions(
-        self.io,
-        sub_path,
-        self.allocator,
-        .limited(std.zig.max_src_size),
-        .of(u8),
-        0,
-    ) catch |err| switch (err) {
-        error.Canceled, error.OutOfMemory => |e| return e,
+    const file = dir.openFile(self.io, sub_path, .{}) catch |err| switch (err) {
+        error.Canceled => return error.Canceled,
         else => {
             log.err("failed to read document '{s}': {}", .{ file_path, err });
             return null;
         },
     };
+    defer file.close(self.io);
+
+    const mtime: std.Io.Timestamp = blk: {
+        const stat = file.stat(self.io) catch |err| switch (err) {
+            error.Canceled => return error.Canceled,
+            else => {
+                log.warn("failed to stat document '{s}': {}", .{ file_path, err });
+                break :blk .now(self.io, .real);
+            },
+        };
+        break :blk stat.mtime;
+    };
+
+    var file_reader = file.reader(self.io, &.{});
+    const text = file_reader.interface.allocRemainingAlignedSentinel(
+        self.allocator,
+        .limited(std.zig.max_src_size),
+        .of(u8),
+        0,
+    ) catch |err| switch (err) {
+        error.ReadFailed => {
+            const read_err = file_reader.err.?;
+            if (read_err == error.Canceled) return error.Canceled;
+            log.err("failed to read document '{s}': {}", .{ file_path, read_err });
+            return null;
+        },
+        error.OutOfMemory => return error.OutOfMemory,
+        error.StreamTooLong => {
+            log.err("failed to read document '{s}': {}", .{ file_path, err });
+            return null;
+        },
+    };
+
+    return .{ .text = text, .mtime = mtime };
 }
 
-/// Returns a handle to the given document
-/// Will load the document from disk if it hasn't been already
-/// **Thread safe** the store mutex is taken by the lookup (`getHandle`) and,
-/// on a miss, exclusively by `createAndStoreDocument`, which serializes the
-/// insertion — two concurrent loads of the same uri both read from disk, but
-/// only one handle wins.
+/// Reads a document's file from disk through the store's `io`, limited to
+/// `std.zig.max_src_size`. Returns `null` (after logging) when the uri does not
+/// convert to an absolute fs path or the read fails; `error.Canceled` and
+/// `error.OutOfMemory` propagate. Touches no store maps, so it takes no lock;
+/// `settings` must not be concurrently modified (see the field comment). Under
+/// wasm without libc the path is matched against the process preopens instead
+/// of the cwd. Single caller outside this file: `features/completions.zig`.
+pub fn readFile(self: *DocumentStore, uri: Uri) error{ Canceled, OutOfMemory }!?[:0]u8 {
+    const loaded = try self.readFileWithStat(uri) orelse return null;
+    return loaded.text;
+}
+
+/// Returns a handle to the given document, loading it from disk if it has not
+/// been materialized yet.
+/// **Thread safe** `getHandle` is a lock-only lookup; on a miss the caller
+/// claims the URI's in-flight load or joins one already running, so concurrent
+/// loads of one URI converge on a single parse and handle. Waiters wait on the
+/// load's event and re-check the map.
 /// This function does not protect against data races from modifying the Handle
 pub fn getOrLoadHandle(self: *DocumentStore, uri: Uri) error{ Canceled, OutOfMemory }!?*Handle {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
-    if (self.getHandle(uri)) |handle| return handle;
-    const file_contents = try self.readFile(uri) orelse return null;
-    return try self.createAndStoreDocument(uri, file_contents, false);
+    while (true) {
+        const claim = try self.claimLoad(uri);
+        switch (claim) {
+            .materialized => |handle| return handle,
+            .joined => |load| {
+                load.event.wait(self.io) catch |err| switch (err) {
+                    error.Canceled => {
+                        _ = self.releaseWaiter(uri, load, false);
+                        return error.Canceled;
+                    },
+                };
+                if (self.releaseWaiter(uri, load, true)) |handle| return handle;
+                // The owner failed or was cancelled without publishing a
+                // handle; try again (which may claim a fresh load).
+            },
+            .owner => |load| return self.loadOwned(uri, load),
+        }
+    }
+}
+
+const LoadClaim = union(enum) {
+    materialized: *Handle,
+    joined: *InFlightLoad,
+    owner: *InFlightLoad,
+};
+
+/// Under the store mutex: returns an existing handle, joins an in-flight load,
+/// or claims ownership of a new load for `uri`. Joining increments the load's
+/// waiter count while still holding the mutex, so the owner cannot free the
+/// cell before the waiter is registered.
+fn claimLoad(self: *DocumentStore, uri: Uri) error{ Canceled, OutOfMemory }!LoadClaim {
+    try self.mutex.lock(self.io);
+    defer self.mutex.unlock(self.io);
+
+    if (self.handles.get(uri)) |handle| return .{ .materialized = handle };
+    if (self.loads.get(uri)) |load| {
+        load.waiters += 1;
+        if (builtin.is_test) {
+            if (self.test_hooks.waiter_joined) |event| event.set(self.io);
+        }
+        return .{ .joined = load };
+    }
+
+    const load = try self.allocator.create(InFlightLoad);
+    errdefer self.allocator.destroy(load);
+    load.* = .{};
+
+    const key = try self.allocator.dupe(u8, uri);
+    errdefer self.allocator.free(key);
+
+    try self.loads.put(self.allocator, key, load);
+    return .{ .owner = load };
+}
+
+/// Finishes a wait on `load`: decrements the waiter count and frees the cell if
+/// the owner is done and this was the last waiter. When `read_map` is true, the
+/// handle lookup happens under the same mutex acquisition, so the waiter sees
+/// whatever the owner published before signaling.
+fn releaseWaiter(self: *DocumentStore, uri: Uri, load: *InFlightLoad, comptime read_map: bool) ?*Handle {
+    self.mutex.lockUncancelable(self.io);
+    defer self.mutex.unlock(self.io);
+
+    load.waiters -= 1;
+    const destroy_load = load.done and load.waiters == 0;
+    const handle = if (read_map) self.handles.get(uri) else null;
+    if (destroy_load) self.allocator.destroy(load);
+    return handle;
+}
+
+/// Runs a claimed load. The loader is the only thread that reads and parses
+/// `uri`; the cleanup below always removes the in-flight entry and wakes
+/// waiters, including on cancellation, OOM, and read failure.
+fn loadOwned(self: *DocumentStore, uri: Uri, load: *InFlightLoad) error{ Canceled, OutOfMemory }!?*Handle {
+    const tracy_zone = tracy.trace(@src());
+    defer tracy_zone.end();
+
+    // Registered before the first fallible/cancelable step so cancellation,
+    // read failure, or OOM still removes the entry and wakes every waiter.
+    defer {
+        // Publish + cleanup happen under the store mutex: waiters wake and
+        // re-check `handles` under the same lock, so they either see the
+        // published handle or retry.
+        self.mutex.lockUncancelable(self.io);
+        const removed = self.loads.fetchRemove(uri);
+        std.debug.assert(removed != null and removed.?.value == load);
+        if (removed) |kv| self.allocator.free(kv.key);
+        load.done = true;
+        load.event.set(self.io);
+        if (load.waiters == 0) self.allocator.destroy(load);
+        self.mutex.unlock(self.io);
+    }
+
+    if (builtin.is_test) {
+        if (self.test_hooks.load_started) |event| event.set(self.io);
+        if (self.test_hooks.load_gate) |gate| {
+            self.test_hooks.load_gate = null;
+            try gate.wait(self.io);
+        }
+    }
+
+    const loaded = try self.readFileWithStat(uri) orelse return null;
+    return try self.createAndStoreDocument(uri, loaded.text, false, loaded.mtime);
 }
 
 /// **Thread safe** takes a shared lock
@@ -318,7 +509,7 @@ pub fn openLspSyncedDocument(self: *DocumentStore, uri: Uri, text: []const u8) e
     }
 
     const duped_text = try self.allocator.dupeSentinel(u8, text, 0);
-    _ = try self.createAndStoreDocument(uri, duped_text, true);
+    _ = try self.createAndStoreDocument(uri, duped_text, true, null);
 }
 
 /// Closes a document that has been synced over the LSP protocol (`textDocument/didClose`).
@@ -359,11 +550,20 @@ pub fn refreshLspSyncedDocument(self: *DocumentStore, uri: Uri, new_text: [:0]co
         log.warn("Document modified without being opened: {s}", .{uri});
     }
 
-    _ = try self.createAndStoreDocument(uri, new_text, true);
+    _ = try self.createAndStoreDocument(uri, new_text, true, null);
 }
 
-/// Refreshes a document from the file system, unless said document is synced over the LSP protocol.
-/// **Thread safe** takes the store mutex; `handles` is only accessed under the mutex.
+/// Refreshes a document from the file system, unless said document is synced
+/// over the LSP protocol. Never creates a handle for a file that is not already
+/// present: new files are `didOpen`/preopen's job, not the watcher's.
+///
+/// For an existing non-synced handle, the file is read, statted, and parsed
+/// into temporary state outside the locks. Under the store mutex the handle is
+/// re-checked (retired/replaced/became synced aborts the refresh) and its
+/// source/AST/mtime are swapped in place, preserving URI identity, map entry,
+/// and build association. AST-derived caches and computed data are cleared, and
+/// the old state is destroyed only after the swap.
+/// **Thread safe**
 pub fn refreshDocumentFromFileSystem(self: *DocumentStore, uri: Uri, should_delete: bool) error{ Canceled, OutOfMemory }!bool {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
@@ -389,14 +589,48 @@ pub fn refreshDocumentFromFileSystem(self: *DocumentStore, uri: Uri, should_dele
         return true;
     }
 
-    // Advisory check: the handle may appear or disappear while the file is
-    // read below. `createAndStoreDocument` re-checks under the mutex.
-    if (self.getHandle(uri)) |handle| {
-        if (handle.isLspSynced()) return false;
-    } else return false;
-    const file_contents = try self.readFile(uri) orelse return false;
-    _ = try self.createAndStoreDocument(uri, file_contents, false);
+    // Advisory check: the handle may be removed or become synced while the
+    // file is read and parsed below; the swap re-checks under the mutex.
+    const existing = self.getHandle(uri) orelse return false;
+    if (existing.isLspSynced()) return false;
 
+    const loaded = try self.readFileWithStat(uri) orelse return false;
+
+    var new_handle = Handle.init(self, uri, loaded.text, false) catch |err| {
+        self.allocator.free(loaded.text);
+        return err;
+    };
+    var new_handle_owned = true;
+    defer if (new_handle_owned) new_handle.deinit();
+
+    // Lock order is computed_data -> impl -> store: compiler cache writers take
+    // computed_data alone, and handle readers take impl before asking the store
+    // for another handle or build file.
+    var replaced: Handle.ReplacedContent = undefined;
+    {
+        existing.computed_data.lock.lockUncancelable(self.io);
+        defer existing.computed_data.lock.unlock(self.io);
+
+        existing.impl.lock.lockUncancelable(self.io);
+        defer existing.impl.lock.unlock(self.io);
+
+        try self.mutex.lock(self.io);
+        defer self.mutex.unlock(self.io);
+
+        // The handle may have been retired or replaced while the file was
+        // read. If the client opened it, its buffer wins and is not touched.
+        const handle = self.handles.get(uri) orelse return false;
+        if (handle != existing) return false;
+        if (handle.isLspSynced()) return false;
+
+        new_handle_owned = false;
+        replaced = handle.replaceParsedContent(new_handle.ast, new_handle.tree, loaded.mtime);
+        handle.computed_data.clear(self.allocator);
+    }
+
+    // Deinit the old tree and its caches only after the new state is published
+    // and the locks are released.
+    replaced.deinit(self.allocator);
     return true;
 }
 
@@ -1233,17 +1467,20 @@ fn uriInImports(
 /// Parses and initializes the handle outside the lock (with cancellation
 /// blocked), then inserts or replaces it in `handles` under the exclusive
 /// lock; for lsp-synced replaces the old handle's associated build file and
-/// computed data move to the new one. Also records the file's mtime (falling
-/// back to now) and, for lsp-synced documents only, queues a build-config load
-/// on the `wait_group`: the closest build file for regular documents, the build
-/// file itself for `build.zig` documents. A non-synced (lazily loaded) document
-/// records `closest_build_file_uri` but never triggers a config load.
+/// computed data move to the new one. `mtime` is the file's stat time from
+/// `readFileWithStat` when the caller already read the file; when null it is
+/// probed from the file (falling back to now). For lsp-synced documents only,
+/// queues a build-config load on the `wait_group`: the closest build file for
+/// regular documents, the build file itself for `build.zig` documents. A
+/// non-synced (lazily loaded) document records `closest_build_file_uri` but
+/// never triggers a config load.
 /// **Thread safe** takes an exclusive lock
 fn createAndStoreDocument(
     self: *DocumentStore,
     uri: Uri,
     text: [:0]const u8,
     lsp_synced: bool,
+    mtime: ?std.Io.Timestamp,
 ) error{ Canceled, OutOfMemory }!*Handle {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
@@ -1257,7 +1494,11 @@ fn createAndStoreDocument(
     };
     errdefer new_handle.deinit();
 
-    new_handle.mtime = stat: {
+    if (builtin.is_test and !lsp_synced) {
+        _ = self.test_hooks.parse_count.fetchAdd(1, .monotonic);
+    }
+
+    new_handle.mtime = mtime orelse stat: {
         const now: std.Io.Timestamp = .now(self.io, .real);
         const file_path = URI.toFsPath(self.allocator, uri) catch break :stat now;
         defer self.allocator.free(file_path);
