@@ -22,6 +22,9 @@ pub fn configure(
         test_options.addOptionPath("zig_exe_path", .zig_exe);
         test_options.addOptionPathDirectory("zig_lib_path", .zig_lib);
         test_options.addOptionPathDirectory("global_cache_path", .{ .relative = .{ .base = .global_cache } });
+        // Source tree handed to the log-scope convention test so it can scan every
+        // `std.log.scoped` declaration; tracking contents re-runs the check on edits.
+        test_options.addOptionPathDirectory("zigscient_src_dir", b.path("src/zigscient"));
 
         break :blk test_options.createModule();
     };

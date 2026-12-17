@@ -2,7 +2,7 @@
 
 const std = @import("std");
 const Ast = std.zig.Ast;
-const log = std.log.scoped(.completions);
+const log = std.log.scoped(.ls_completions);
 
 const FeatureContext = @import("FeatureContext.zig");
 const Error = FeatureContext.Error;

@@ -5,7 +5,7 @@ const Error = FeatureContext.Error;
 
 const std = @import("std");
 const Ast = std.zig.Ast;
-const log = std.log.scoped(.inlay_hint);
+const log = std.log.scoped(.ls_inlay_hints);
 
 const DocumentStore = @import("../documents/DocumentStore.zig");
 const Asta = @import("../analysis/Asta.zig");

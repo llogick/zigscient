@@ -3,7 +3,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const Ast = std.zig.Ast;
-const log = std.log.scoped(.diag);
+const log = std.log.scoped(.ls_diagnostics);
 
 const FeatureContext = @import("FeatureContext.zig");
 const DocumentStore = @import("../documents/DocumentStore.zig");
