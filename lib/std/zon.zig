@@ -85,4 +85,5 @@ pub fn Formatter(comptime T: type) type {
 test {
     _ = parse;
     _ = stringify;
+    _ = Serializer;
 }

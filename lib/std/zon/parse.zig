@@ -3156,6 +3156,20 @@ test "std.zon parse int" {
         .diagnostics = &diagnostics,
     }));
 
+    // Test parsing inexact whole number floats
+    try std.testing.expectEqual(340282346638528859811704183484516925440.0, try fromSliceNoAlloc(f32, .{
+        .gpa = gpa,
+        .arena = arena,
+        .source = "340282346638528859811704183484516925440",
+        .diagnostics = &diagnostics,
+    }));
+    try std.testing.expectEqual(-340282346638528859811704183484516925440.0, try fromSliceNoAlloc(f32, .{
+        .gpa = gpa,
+        .arena = arena,
+        .source = "-340282346638528859811704183484516925440",
+        .diagnostics = &diagnostics,
+    }));
+
     // Number with invalid character in the middle
     {
         try std.testing.expectError(error.ParseZon, fromSliceNoAlloc(u8, .{
