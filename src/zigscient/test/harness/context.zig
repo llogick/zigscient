@@ -18,10 +18,7 @@ const default_settings: ls_kit.settings.UnresolvedSettings = .{
 var cached_settings_arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
 var cached_settings_manager: ?ls_kit.settings.Manager = null;
 
-/// Creates a server wired to the shared, process-wide test settings, without
-/// driving any lifecycle messages. The caller owns the returned server and must
-/// call `destroy`; the settings manager is cached for the whole test binary.
-pub fn createServer(transport: ?*ls_kit.lsp.Transport) !*ls_kit.Server {
+fn ensureSettingsManager() !*ls_kit.settings.Manager {
     if (cached_settings_manager == null) {
         var settings = default_settings;
         defer if (builtin.target.os.tag != .wasi) {
@@ -44,12 +41,18 @@ pub fn createServer(transport: ?*ls_kit.lsp.Transport) !*ls_kit.Server {
         _ = try settings_manager.resolveSettings(cached_settings_arena.allocator());
         cached_settings_manager = settings_manager;
     }
+    return &cached_settings_manager.?;
+}
 
+/// Creates a server wired to the shared test settings but using `server_io`
+/// for server and document-store operations. Tests use this to exercise
+/// concurrency limits without changing the process-wide `std.testing.io`.
+pub fn createServerWithIo(server_io: std.Io, transport: ?*ls_kit.lsp.Transport) !*ls_kit.Server {
     const server: *ls_kit.Server = try .create(.{
-        .io = io,
+        .io = server_io,
         .allocator = allocator,
         .transport = transport,
-        .settings_manager = &cached_settings_manager.?,
+        .settings_manager = try ensureSettingsManager(),
     });
     errdefer server.destroy();
 
@@ -60,6 +63,13 @@ pub fn createServer(transport: ?*ls_kit.lsp.Transport) !*ls_kit.Server {
     std.debug.assert(server.document_store.settings.global_cache_dir != null);
 
     return server;
+}
+
+/// Creates a server wired to the shared, process-wide test settings, without
+/// driving any lifecycle messages. The caller owns the returned server and must
+/// call `destroy`; the settings manager is cached for the whole test binary.
+pub fn createServer(transport: ?*ls_kit.lsp.Transport) !*ls_kit.Server {
+    return createServerWithIo(io, transport);
 }
 
 pub const Context = struct {

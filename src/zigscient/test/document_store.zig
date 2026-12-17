@@ -181,6 +181,66 @@ test "DocumentStore - lazy load does not load build config; didOpen does" {
     try std.testing.expect(store.getBuildFile(build_zig_uri) != null);
 }
 
+test "DocumentStore - synced build.zig trigger does not deadlock with a concurrency-limited group" {
+    if (!ls_kit.DocumentStore.supports_build_system) return error.SkipZigTest;
+
+    var threaded: std.Io.Threaded = .init(std.testing.allocator, .{
+        .async_limit = .nothing,
+        .concurrent_limit = .nothing,
+    });
+    defer threaded.deinit();
+    const io = threaded.io();
+
+    const server = try context.createServerWithIo(io, null);
+    defer server.destroy();
+    const store = &server.document_store;
+    const allocator = std.testing.allocator;
+
+    var dir: TempDir = try .init(allocator);
+    defer dir.deinit(allocator);
+    const build_uri = try dir.uriFor(allocator, "build.zig");
+    defer allocator.free(build_uri);
+
+    const source = "pub fn build(b: *std.Build) void {}\n";
+    try dir.writeFile("build.zig", source);
+
+    // With concurrency and async limits at zero, `.concurrent` fails with
+    // `ConcurrencyUnavailable` while `.async` runs the trigger inline. The old
+    // fallback re-locked the store mutex still held by the creator and
+    // deadlocked; triggering after unlocking lets the inline task take it.
+    try store.openLspSyncedDocument(build_uri, source);
+    try std.testing.expect(store.getBuildFile(build_uri) != null);
+}
+
+test "DocumentStore - nearest build trigger does not depend on group concurrency" {
+    if (!ls_kit.DocumentStore.supports_build_system) return error.SkipZigTest;
+
+    var threaded: std.Io.Threaded = .init(std.testing.allocator, .{
+        .async_limit = .nothing,
+        .concurrent_limit = .nothing,
+    });
+    defer threaded.deinit();
+    const io = threaded.io();
+
+    const server = try context.createServerWithIo(io, null);
+    defer server.destroy();
+    const store = &server.document_store;
+    const allocator = std.testing.allocator;
+
+    var dir: TempDir = try .init(allocator);
+    defer dir.deinit(allocator);
+    const doc_uri = try dir.uriFor(allocator, "app.zig");
+    defer allocator.free(doc_uri);
+
+    try dir.writeFile("build.zig", "pub fn build(b: *std.Build) void {}\n");
+    try dir.writeFile("app.zig", "pub const x: u8 = 1;\n");
+
+    try store.openLspSyncedDocument(doc_uri, "pub const x: u8 = 1;\n");
+    const handle = store.getHandle(doc_uri) orelse return error.MissingHandle;
+    const build_uri = handle.closest_build_file_uri orelse return error.NoBuildZig;
+    try std.testing.expect(store.getBuildFile(build_uri) != null);
+}
+
 test "DocumentStore - refresh replaces non-synced source, AST, and mtime in place" {
     const server = try context.createServer(null);
     defer server.destroy();

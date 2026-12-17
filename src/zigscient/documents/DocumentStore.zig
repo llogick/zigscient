@@ -428,7 +428,9 @@ fn loadOwned(self: *DocumentStore, uri: Uri, load: *InFlightLoad) error{ Cancele
     }
 
     const loaded = try self.readFileWithStat(uri) orelse return null;
-    return try self.createAndStoreDocument(uri, loaded.text, false, loaded.mtime);
+    const closest_build_file_uri = self.findClosestBuildFileUri(uri);
+    defer if (closest_build_file_uri) |cbfuri| self.allocator.free(cbfuri);
+    return try self.createAndStoreDocument(uri, loaded.text, false, loaded.mtime, closest_build_file_uri);
 }
 
 /// **Thread safe** takes a shared lock
@@ -508,8 +510,11 @@ pub fn openLspSyncedDocument(self: *DocumentStore, uri: Uri, text: []const u8) e
         }
     }
 
+    const closest_build_file_uri = self.findClosestBuildFileUri(uri);
+    defer if (closest_build_file_uri) |cbfuri| self.allocator.free(cbfuri);
+
     const duped_text = try self.allocator.dupeSentinel(u8, text, 0);
-    _ = try self.createAndStoreDocument(uri, duped_text, true, null);
+    _ = try self.createAndStoreDocument(uri, duped_text, true, null, closest_build_file_uri);
 }
 
 /// Closes a document that has been synced over the LSP protocol (`textDocument/didClose`).
@@ -550,7 +555,10 @@ pub fn refreshLspSyncedDocument(self: *DocumentStore, uri: Uri, new_text: [:0]co
         log.warn("Document modified without being opened: {s}", .{uri});
     }
 
-    _ = try self.createAndStoreDocument(uri, new_text, true, null);
+    const closest_build_file_uri = self.findClosestBuildFileUri(uri);
+    defer if (closest_build_file_uri) |cbfuri| self.allocator.free(cbfuri);
+
+    _ = try self.createAndStoreDocument(uri, new_text, true, null, closest_build_file_uri);
 }
 
 /// Refreshes a document from the file system, unless said document is synced
@@ -1283,6 +1291,16 @@ fn triggerGetOrLoadBuildFile(self: *DocumentStore, uri: Uri) std.Io.Cancelable!v
     };
 }
 
+/// Nearest `build.zig` uri for a document handle, or `null` for build files,
+/// builtins, and std files. Caller owns the returned memory. Runs outside the
+/// store lock so the filesystem walk does not hold up map access.
+fn findClosestBuildFileUri(self: *DocumentStore, uri: Uri) ?Uri {
+    if (isBuildFile(uri) or isBuiltinFile(uri) or isInStd(uri)) return null;
+    const old_cancel_protect = self.io.swapCancelProtection(.blocked);
+    defer _ = self.io.swapCancelProtection(old_cancel_protect);
+    return findBuildZig(self.io, self.allocator, uri) catch null;
+}
+
 /// Walks from the uri's directory up to the filesystem root and returns the
 /// uri of the first `build.zig` found, or `null` when there is none. Used to
 /// record `Handle.closest_build_file_uri` when a document is created.
@@ -1467,13 +1485,14 @@ fn uriInImports(
 /// Parses and initializes the handle outside the lock (with cancellation
 /// blocked), then inserts or replaces it in `handles` under the exclusive
 /// lock; for lsp-synced replaces the old handle's associated build file and
-/// computed data move to the new one. `mtime` is the file's stat time from
-/// `readFileWithStat` when the caller already read the file; when null it is
-/// probed from the file (falling back to now). For lsp-synced documents only,
-/// queues a build-config load on the `wait_group`: the closest build file for
-/// regular documents, the build file itself for `build.zig` documents. A
-/// non-synced (lazily loaded) document records `closest_build_file_uri` but
-/// never triggers a config load.
+/// computed data move to the new one. `closest_build_file_uri` is borrowed for
+/// the call; the stored handle owns a copy. `mtime` is the file's stat time
+/// from `readFileWithStat` when the caller already read the file; when null it
+/// is probed from the file (falling back to now). Build-config loads are
+/// queued on the `wait_group` after releasing the lock, for lsp-synced
+/// documents only: the closest build file for regular documents, the build
+/// file itself for `build.zig` documents. A non-synced (lazily loaded)
+/// document records `closest_build_file_uri` but never triggers a config load.
 /// **Thread safe** takes an exclusive lock
 fn createAndStoreDocument(
     self: *DocumentStore,
@@ -1481,6 +1500,7 @@ fn createAndStoreDocument(
     text: [:0]const u8,
     lsp_synced: bool,
     mtime: ?std.Io.Timestamp,
+    closest_build_file_uri: ?Uri,
 ) error{ Canceled, OutOfMemory }!*Handle {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
@@ -1493,6 +1513,10 @@ fn createAndStoreDocument(
         return err;
     };
     errdefer new_handle.deinit();
+
+    if (closest_build_file_uri) |cbfuri| {
+        new_handle.closest_build_file_uri = try self.allocator.dupe(u8, cbfuri);
+    }
 
     if (builtin.is_test and !lsp_synced) {
         _ = self.test_hooks.parse_count.fetchAdd(1, .monotonic);
@@ -1515,63 +1539,64 @@ fn createAndStoreDocument(
         break :stat stat.mtime;
     };
 
-    try self.mutex.lock(self.io);
-    defer self.mutex.unlock(self.io);
+    const triggers_build_file_itself = isBuildFile(uri) and !isInStd(uri);
 
-    const gop = try self.handles.getOrPut(self.allocator, uri);
-    errdefer if (!gop.found_existing) std.debug.assert(self.handles.swapRemove(uri));
+    var stored_handle: *Handle = undefined;
+    var trigger_closest_build_file_uri: ?Uri = null;
+    var trigger_build_file_uri: ?Uri = null;
+    {
+        try self.mutex.lock(self.io);
+        defer self.mutex.unlock(self.io);
 
-    // Record the nearest build.zig for every handle (cheap stat walk, consumed
-    // passively by import resolution / diagnostics / completions via getBuildFile,
-    // which never triggers a load). The config-load triggers below are gated on
-    // lsp_synced, so a non-synced handle never drags a build config in.
-    if (!isBuildFile(uri) and !isBuiltinFile(uri) and !isInStd(uri)) {
-        new_handle.closest_build_file_uri = findBuildZig(self.io, self.allocator, uri) catch null;
-    }
+        const gop = try self.handles.getOrPut(self.allocator, uri);
+        errdefer if (!gop.found_existing) std.debug.assert(self.handles.swapRemove(uri));
 
-    if (gop.found_existing) {
-        if (lsp_synced) {
-            new_handle.impl.associated_build_file = gop.value_ptr.*.impl.associated_build_file;
-            gop.value_ptr.*.impl.associated_build_file = .init;
-            new_handle.computed_data = gop.value_ptr.*.computed_data;
-            gop.value_ptr.*.computed_data = .{};
-            new_handle.uri = gop.key_ptr.*;
-            gop.value_ptr.*.deinit();
-            gop.value_ptr.*.* = new_handle;
+        if (gop.found_existing) {
+            if (lsp_synced) {
+                new_handle.impl.associated_build_file = gop.value_ptr.*.impl.associated_build_file;
+                gop.value_ptr.*.impl.associated_build_file = .init;
+                new_handle.computed_data = gop.value_ptr.*.computed_data;
+                gop.value_ptr.*.computed_data = .{};
+                new_handle.uri = gop.key_ptr.*;
+                gop.value_ptr.*.deinit();
+                gop.value_ptr.*.* = new_handle;
+            } else {
+                // TODO prevent concurrent `createAndStoreDocument` invocations from racing each other
+                new_handle.deinit();
+            }
         } else {
-            // TODO prevent concurrent `createAndStoreDocument` invocations from racing each other
-            new_handle.deinit();
+            gop.key_ptr.* = try self.allocator.dupe(u8, uri);
+            errdefer self.allocator.free(gop.key_ptr.*);
+
+            gop.value_ptr.* = try self.allocator.create(Handle);
+            errdefer self.allocator.destroy(gop.value_ptr.*);
+
+            new_handle.uri = gop.key_ptr.*;
+            gop.value_ptr.*.* = new_handle;
         }
-    } else {
-        gop.key_ptr.* = try self.allocator.dupe(u8, uri);
-        errdefer self.allocator.free(gop.key_ptr.*);
 
-        gop.value_ptr.* = try self.allocator.create(Handle);
-        errdefer self.allocator.destroy(gop.value_ptr.*);
-
-        new_handle.uri = gop.key_ptr.*;
-        gop.value_ptr.*.* = new_handle;
+        stored_handle = gop.value_ptr.*;
+        if (lsp_synced and supports_build_system) {
+            trigger_closest_build_file_uri = stored_handle.closest_build_file_uri;
+            if (triggers_build_file_itself) trigger_build_file_uri = stored_handle.uri;
+        }
     }
 
     // Config loads are attributable to client-open (LspSync'd) documents only.
     // Fire on both the new-handle and the didOpen-over-existing path, so a doc
-    // lazily loaded first and opened later still loads its build file. The
-    // nearest-build trigger loads the build *file* directly: loading the build.zig
-    // handle alone no longer cascades into a config load now that these triggers
-    // are gated on lsp_synced (the build.zig handle is loaded on demand by the
-    // config worker instead).
+    // lazily loaded first and opened later still loads its build file. Queue
+    // after unlocking: `wait_group.async` may run the trigger inline when
+    // concurrency is unavailable, and the trigger takes the store lock itself.
     if (lsp_synced and supports_build_system) {
-        if (new_handle.closest_build_file_uri) |bzfuri| {
-            self.wait_group.concurrent(self.io, triggerGetOrLoadBuildFile, .{ self, bzfuri }) catch {};
+        if (trigger_closest_build_file_uri) |bzfuri| {
+            self.wait_group.async(self.io, triggerGetOrLoadBuildFile, .{ self, bzfuri });
         }
-        if (isBuildFile(uri) and !isInStd(uri)) {
-            self.wait_group.concurrent(self.io, triggerGetOrLoadBuildFile, .{ self, gop.key_ptr.* }) catch {
-                _ = try self.getOrLoadBuildFile(gop.key_ptr.*);
-            };
+        if (trigger_build_file_uri) |bfuri| {
+            self.wait_group.async(self.io, triggerGetOrLoadBuildFile, .{ self, bfuri });
         }
     }
 
-    return gop.value_ptr.*;
+    return stored_handle;
 }
 
 /// collects every file uri the given handle depends on
