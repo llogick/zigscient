@@ -419,7 +419,7 @@ pub fn weightedIndex(r: Random, comptime T: type, proportions: []const T) usize 
             .unsigned => r.uintLessThan(T, sum),
         },
         // take care that imprecision doesn't lead to a value slightly greater than sum
-        .float => @min(r.float(T) * sum, sum - std.math.floatEps(T)),
+        .float => @min(r.float(T) * sum, math.nextAfter(T, sum, 0)),
         else => @compileError("weightedIndex does not support proportions of type " ++
             @typeName(T)),
     };

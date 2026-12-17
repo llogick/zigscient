@@ -472,4 +472,20 @@ test "Random weightedIndex" {
         try std.testing.expect(approxEqRel(f64, counts[1], counts[2], tolerance));
         try std.testing.expect(approxEqRel(f64, counts[2] * 2, counts[3], tolerance));
     }
+
+    inline for (.{ f32, f64 }) |T| {
+        var prng = DefaultPrng.init(0);
+        const random = prng.random();
+        const tiny: T = math.floatEps(T) / 1000.0;
+        for (0..100) |_| {
+            try expectEqual(@as(usize, 1), random.weightedIndex(T, &.{ 0.0, tiny }));
+            try expectEqual(@as(usize, 1), random.weightedIndex(T, &.{ 0.0, math.floatTrueMin(T) }));
+        }
+
+        var max_rng = try Dilbert.init(&[_]u8{0xff});
+        const max_random = max_rng.random();
+        try expectEqual(@as(usize, 1), max_random.weightedIndex(T, &.{ 0.0, tiny }));
+        try expectEqual(@as(usize, 1), max_random.weightedIndex(T, &.{ 0.0, math.floatTrueMin(T) }));
+        try expectEqual(@as(usize, 1), max_random.weightedIndex(T, &.{ 0.0, 1e20 }));
+    }
 }
