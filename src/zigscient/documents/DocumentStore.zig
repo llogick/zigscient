@@ -102,7 +102,7 @@ const InFlightLoad = struct {
     done: bool = false,
 };
 
-/// Comptime-gated test observation hooks for lazy loads.
+/// Comptime-gated test observation hooks for document and build-file loads.
 pub const TestHooks = if (builtin.is_test) struct {
     /// Successful non-synced parses performed by `createAndStoreDocument`.
     parse_count: std.atomic.Value(usize) = .init(0),
@@ -115,6 +115,18 @@ pub const TestHooks = if (builtin.is_test) struct {
     load_gate: ?*std.Io.Event = null,
     /// Set when another caller joins an existing in-flight load.
     waiter_joined: ?*std.Io.Event = null,
+    /// Set after `getOrLoadBuildFile` constructed a new `BldDoc` outside the
+    /// store lock and before inserting it.
+    build_constructed: ?*std.Io.Event = null,
+    /// When set, a constructing loader clears this hook, signals
+    /// `build_constructed`, and waits on the event before inserting, so a test
+    /// can let a second loader insert first.
+    build_construct_gate: ?*std.Io.Event = null,
+    /// Count of `invalidateBuildFileWorker` entries.
+    config_worker_starts: std.atomic.Value(usize) = .init(0),
+    /// When true, `invalidateBuildFileWorker` records its start and returns
+    /// before loading a configuration.
+    config_worker_stop: bool = false,
 } else struct {};
 
 // TODO this shouldn't be a thing -- just take a pointer to the Server's settings
@@ -462,9 +474,13 @@ pub fn snapshotBuildFileUris(self: *DocumentStore, allocator: std.mem.Allocator)
     return result;
 }
 
-/// Returns the loaded build file for `uri`, creating it on first use (and
-/// queueing an invalidation so its configuration gets loaded); concurrent
-/// first-loads coalesce on the map entry under the lock.
+/// Returns the loaded build file for `uri`, creating it on first use.
+/// Construction, including loading the sibling `zls.build.json` and resolving
+/// its paths, happens outside the store lock; the lock only guards the map
+/// lookup and insertion. If another loader inserted an entry first, the loser
+/// is deinitialized and the existing build file returned. The map key is the
+/// inserted build's `flat_uri`; a loser frees its own copy. A newly inserted
+/// build file queues a configuration load after unlocking.
 /// invalidates any pointers into `DocumentStore.build_files`
 /// **Thread safe** takes an exclusive lock
 /// This function does not protect against data races from modifying the BldDoc
@@ -473,21 +489,39 @@ pub fn getOrLoadBuildFile(self: *DocumentStore, uri: Uri) error{ Canceled, OutOf
 
     if (self.getBuildFile(uri)) |build_file| return build_file;
 
-    const new_build_file: *BldDoc = blk: {
+    const new_build_file: *BldDoc = try self.allocator.create(BldDoc);
+    errdefer self.allocator.destroy(new_build_file);
+    new_build_file.* = try self.createBuildFile(uri);
+    errdefer new_build_file.deinit(self.allocator);
+
+    // A test can hold one loader after construction and before insertion so a
+    // second loader inserts first and exercises the loser path.
+    if (builtin.is_test) {
+        const gate = self.test_hooks.build_construct_gate;
+        self.test_hooks.build_construct_gate = null;
+        if (self.test_hooks.build_constructed) |event| event.set(self.io);
+        if (gate) |g| try g.wait(self.io);
+    }
+
+    var existing: ?*BldDoc = null;
+    const inserted = blk: {
         try self.mutex.lock(self.io);
         defer self.mutex.unlock(self.io);
 
-        const gop = try self.build_files.getOrPut(self.allocator, uri);
-        if (gop.found_existing) return gop.value_ptr.*;
-        errdefer self.build_files.swapRemoveAt(gop.index);
-
-        gop.value_ptr.* = try self.allocator.create(BldDoc);
-        errdefer self.allocator.destroy(gop.value_ptr.*);
-
-        gop.value_ptr.*.* = try self.createBuildFile(uri);
-        gop.key_ptr.* = gop.value_ptr.*.flat_uri;
-        break :blk gop.value_ptr.*;
+        const gop = try self.build_files.getOrPut(self.allocator, new_build_file.flat_uri);
+        if (gop.found_existing) {
+            existing = gop.value_ptr.*;
+            break :blk false;
+        }
+        gop.value_ptr.* = new_build_file;
+        break :blk true;
     };
+
+    if (!inserted) {
+        new_build_file.deinit(self.allocator);
+        self.allocator.destroy(new_build_file);
+        return existing.?;
+    }
 
     // this code path is only reached when the build file is new
 
@@ -804,6 +838,10 @@ pub fn notifyProgressEnd(
 /// blocked, re-runs the build file's root-comment handle and asks the client
 /// to refresh semantic tokens and inlay hints.
 fn invalidateBuildFileWorker(self: *DocumentStore, build_file: *BldDoc) std.Io.Cancelable!void {
+    if (builtin.is_test) {
+        _ = self.test_hooks.config_worker_starts.fetchAdd(1, .monotonic);
+        if (self.test_hooks.config_worker_stop) return;
+    }
     {
         try build_file.configuration.mutex.lock(self.io);
         defer build_file.configuration.mutex.unlock(self.io);
@@ -1375,9 +1413,8 @@ pub fn collectPotentialBuildFiles(self: *DocumentStore, uri: Uri) error{ Cancele
 /// `flat_uri`, initializes the build arena, and opportunistically loads the
 /// sibling `zls.build.json` — a missing file is fine, other load errors are
 /// logged and ignored — picking up `roots_index` and resolving
-/// `relative_builtin_path` against the build file's directory. Called under
-/// `getOrLoadBuildFile`'s exclusive store lock; the caller owns the returned
-/// value.
+/// `relative_builtin_path` against the build file's directory. Runs outside
+/// the store lock; the caller owns the returned value.
 fn createBuildFile(self: *DocumentStore, uri: Uri) error{ Canceled, OutOfMemory }!BldDoc {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();

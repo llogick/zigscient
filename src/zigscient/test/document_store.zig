@@ -545,3 +545,86 @@ test "DocumentStore - didOpen during a lazy load wins for owner and waiters" {
     try std.testing.expectEqualStrings(buffer, opened_handle.tree.source);
     try std.testing.expectEqual(@as(usize, 0), store.loads.count());
 }
+
+fn loadBuildFileTask(store: *DocumentStore, uri: []const u8) error{ Canceled, OutOfMemory }!*ls_kit.BldDoc {
+    return store.getOrLoadBuildFile(uri);
+}
+
+test "DocumentStore - concurrent first build-file loads return one BldDoc and one map entry" {
+    if (!ls_kit.DocumentStore.supports_build_system) return error.SkipZigTest;
+
+    const server = try context.createServer(null);
+    defer server.destroy();
+    const store = &server.document_store;
+    const io = std.testing.io;
+    const allocator = std.testing.allocator;
+
+    var dir: TempDir = try .init(allocator);
+    defer dir.deinit(allocator);
+    const build_uri = try dir.uriFor(allocator, "build.zig");
+    defer allocator.free(build_uri);
+    try dir.writeFile("build.zig", "pub fn build(b: *std.Build) void {}\n");
+
+    var constructed: std.Io.Event = .unset;
+    var gate: std.Io.Event = .unset;
+    store.test_hooks.build_constructed = &constructed;
+    store.test_hooks.build_construct_gate = &gate;
+
+    var first_future = io.concurrent(loadBuildFileTask, .{ store, build_uri }) catch |err| switch (err) {
+        error.ConcurrencyUnavailable => return error.SkipZigTest,
+    };
+    defer if (first_future.cancel(io)) |_| {} else |_| {};
+    try constructed.wait(io);
+    store.test_hooks.build_constructed = null;
+
+    // The first loader built its BldDoc and is paused before inserting it;
+    // the store mutex is not held across construction or options parsing.
+    try std.testing.expect(store.mutex.tryLock());
+    store.mutex.unlock(io);
+
+    var second_future = io.concurrent(loadBuildFileTask, .{ store, build_uri }) catch |err| switch (err) {
+        error.ConcurrencyUnavailable => return error.SkipZigTest,
+    };
+    defer if (second_future.cancel(io)) |_| {} else |_| {};
+    const second = try second_future.await(io);
+
+    // Releasing the first loader makes it find the inserted entry, discard
+    // its own build file, and return the winner.
+    gate.set(io);
+    const first = try first_future.await(io);
+
+    try std.testing.expect(first == second);
+    try std.testing.expect(store.getBuildFile(build_uri).? == second);
+    try std.testing.expectEqual(@as(usize, 1), store.build_files.count());
+}
+
+test "DocumentStore - failed build options still load a usable BldDoc and queue the config load" {
+    if (!ls_kit.DocumentStore.supports_build_system) return error.SkipZigTest;
+
+    const server = try context.createServer(null);
+    defer server.destroy();
+    const store = &server.document_store;
+    const io = std.testing.io;
+    const allocator = std.testing.allocator;
+
+    var dir: TempDir = try .init(allocator);
+    defer dir.deinit(allocator);
+    const build_uri = try dir.uriFor(allocator, "build.zig");
+    defer allocator.free(build_uri);
+    try dir.writeFile("build.zig", "pub fn build(b: *std.Build) void {}\n");
+    // Malformed options must not prevent the BldDoc or its config load.
+    try dir.writeFile("zls.build.json", "{");
+
+    store.settings.bss_check = .success;
+    store.test_hooks.config_worker_stop = true;
+
+    const build_file = try store.getOrLoadBuildFile(build_uri);
+    try std.testing.expectEqualStrings(build_uri, build_file.flat_uri);
+    try std.testing.expect(build_file.options == null);
+    try std.testing.expect(store.getBuildFile(build_uri).? == build_file);
+
+    // The failed options load still queued exactly one configuration load:
+    // drain the worker group and observe the worker entry.
+    try store.wait_group.await(io);
+    try std.testing.expectEqual(@as(usize, 1), store.test_hooks.config_worker_starts.load(.acquire));
+}
