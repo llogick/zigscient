@@ -625,7 +625,8 @@ fn atanBinary32Vec(comptime vec_len: comptime_int, x: @Vector(vec_len, f32)) @Ty
     const p0_3 = @mulAdd(@Vector(vec_len, f32), z4, p2_3, p0_1);
     const p4_7 = @mulAdd(@Vector(vec_len, f32), z4, p6_7, p4_5);
     const p0_7 = @mulAdd(@Vector(vec_len, f32), z8, p4_7, p0_3);
-    return @mulAdd(@Vector(vec_len, f32), z3, p0_7, shift + z);
+    const result = @mulAdd(@Vector(vec_len, f32), z3, p0_7, shift + z);
+    return @select(f32, (ix & ~sign_mask) == zero, x, result);
 }
 
 fn atanBinary64Vec(comptime vec_len: comptime_int, x: @Vector(vec_len, f64)) @TypeOf(x) {
@@ -683,7 +684,8 @@ fn atanBinary64Vec(comptime vec_len: comptime_int, x: @Vector(vec_len, f64)) @Ty
     const p8_15 = @mulAdd(@Vector(vec_len, f64), z8, p12_15, p8_11);
     const p8_19 = @mulAdd(@Vector(vec_len, f64), z16, p16_19, p8_15);
     const p0_19 = @mulAdd(@Vector(vec_len, f64), p8_19, z16, p0_7);
-    return @mulAdd(@Vector(vec_len, f64), z3, p0_19, shift + z);
+    const result = @mulAdd(@Vector(vec_len, f64), z3, p0_19, shift + z);
+    return @select(f64, (ix & ~sign_mask) == zero, x, result);
 }
 
 test "atanBinary32Vec.special" {
@@ -697,8 +699,8 @@ test "atanBinary32Vec.special" {
         math.nan(f32),
     };
     const output = atanBinary32Vec(7, input);
-    try testing.expectEqual(0x0p+0, output[0]);
-    try testing.expectEqual(-0x0p+0, output[1]);
+    try testing.expectEqual(0x0000_0000, @as(u32, @bitCast(output[0])));
+    try testing.expectEqual(0x8000_0000, @as(u32, @bitCast(output[1])));
     try testing.expectApproxEqAbs(0x1.921fb6p-1, output[2], math.floatEpsAt(f32, 0x1.921fb6p-1));
     try testing.expectApproxEqAbs(-0x1.921fb6p-1, output[3], math.floatEpsAt(f32, -0x1.921fb6p-1));
     try testing.expectApproxEqAbs(0x1.921fb6p+0, output[4], math.floatEpsAt(f32, 0x1.921fb6p+0));
@@ -743,8 +745,8 @@ test "atanBinary64Vec.special" {
         math.nan(f64),
     };
     const output = atanBinary64Vec(7, input);
-    try testing.expectEqual(0x0p+0, output[0]);
-    try testing.expectEqual(-0x0p+0, output[1]);
+    try testing.expectEqual(0x0000_0000_0000_0000, @as(u64, @bitCast(output[0])));
+    try testing.expectEqual(0x8000_0000_0000_0000, @as(u64, @bitCast(output[1])));
     try testing.expectApproxEqAbs(0x1.921fb54442d18p-1, output[2], math.floatEpsAt(f64, 0x1.921fb54442d18p-1));
     try testing.expectApproxEqAbs(-0x1.921fb54442d18p-1, output[3], math.floatEpsAt(f64, -0x1.921fb54442d18p-1));
     try testing.expectApproxEqAbs(0x1.921fb54442d18p+0, output[4], math.floatEpsAt(f64, 0x1.921fb54442d18p+0));
