@@ -211,10 +211,15 @@
 #include <MacTypes.h>
 #include <os/lock.h>
 #include <os/os_sync_wait_on_address.h>
-#include <simd/simd.h>
-#include <xpc/xpc.h>
 #include <CommonCrypto/CommonCrypto.h>
 #include <CommonCrypto/CommonRandom.h> // Not included by CommonCrypto.h
+
+// **Not eligible for redistribution by Zig** due to being licensed under
+// Apple's software license agreement rather than Apple Public Source License.
+
+//#include <simd/simd.h>
+//#include <xpc/xpc.h>
+
 
 #include <objc/message.h>
 #include <objc/NSObject.h>
