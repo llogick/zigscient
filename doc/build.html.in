@@ -372,9 +372,7 @@ th pre code {
     <li>You want to provide a standardized way for tools such as IDEs to semantically understand how to build the project.</li>
   </ul>
   <p>If any of these apply, the project will benefit from using the Zig Build System.</p>
-  {#header_close#}
 
-  {#header_open|Basics#}
   {#header_open|Installing Build Artifacts#}
   <p>This <strong>build script</strong> creates an executable from a Zig file that contains a public
   {#syntax#}main{#endsyntax#} function definition by using a {#link|Compile#} step followed by a
@@ -586,39 +584,37 @@ test<span class="sgr-32_0"> success</span>
    └─ compile test hello debug riscv64-linux<span class="sgr-32_0"> cached</span><span class="sgr-0_2"> 6ms MaxRSS:71M</span>
 </samp></pre></figure>
 {#header_close#}
-  {#header_close#}
+{#header_close#}
+{#header_close#}
 
+{#header_open|How it Works#}
+<p>Learning a little bit about how the build system is structured will make it easier to
+understand why APIs are the way they are, as well as to give you a sense of the capabilities and
+limitations of the build system.</p>
 
-  {#header_close#}
+{#header_open|Configuration Phase vs Make Phase#}
+<p>The first time you run <code>zig build</code>, Zig compiles the build system from source
+on-the-fly and then executes it. Normally, this must be done only once per Zig version, but if
+you are editing the build system source code, then it may save time to set the
+<code>ZIG_DEBUG_CMD=1</code> environment variable, trading runtime speed for compilation speed
+of the build system itself.</p>
 
-  {#header_open|Intermediate Concepts#}
-  <p>Learning a little bit about how the build system is structured will make it easier to
-  understand why APIs are the way they are, as well as to give you a sense of the capabilities and
-  limitations of the build system.</p>
+<p>The first thing the build system does is compile another program from source, based on
+your <code>build.zig</code> file and all the <code>build.zig</code> files of your dependency
+tree. This program is called the <strong>configurer</strong> and therefore execution of your
+<code>build.zig</code> logic occurs during the <strong>configuration phase</strong>.</p>
 
-  {#header_open|Configuration Phase vs Make Phase#}
-  <p>The first time you run <code>zig build</code>, Zig compiles the build system from source
-  on-the-fly and then executes it. Normally, this must be done only once per Zig version, but if
-  you are editing the build system source code, then it may save time to set the
-  <code>ZIG_DEBUG_CMD=1</code> environment variable, trading runtime speed for compilation speed
-  of the build system itself.</p>
+<p>Although you can technically do anything in <code>build.zig</code> since it runs on the host
+computer without any sandboxing, the purpose of this program is only to produce a serialized
+<strong>configuration</strong> file that will be consumed by the build system.</p>
 
-  <p>The first thing the build system does is compile another program from source, based on
-  your <code>build.zig</code> file and all the <code>build.zig</code> files of your dependency
-  tree. This program is called the <strong>configurer</strong> and therefore execution of your
-  <code>build.zig</code> logic occurs during the <strong>configuration phase</strong>.</p>
+<p>The program that consumes the configuration file is called the <strong>maker</strong>, and thus this
+part of the build system is called the <strong>make phase</strong>. This program implements
+{#link|Package Management#}, {#link|File System Watching#}, and {#link|Fuzzing#}, as well as
+parallel execution of the build pipeline and {#link|caching|The Cache System#}.</p>
 
-  <p>Although you can technically do anything in <code>build.zig</code> since it runs on the host
-  computer without any sandboxing, the purpose of this program is only to produce a serialized
-  <strong>configuration</strong> file that will be consumed by the build system.</p>
-
-  <p>The program that consumes the configuration file is called the <strong>maker</strong>, and thus this
-  part of the build system is called the <strong>make phase</strong>. This program implements
-  {#link|Package Management#}, {#link|File System Watching#}, and {#link|Fuzzing#}, as well as
-  parallel execution of the build pipeline and {#link|caching|The Cache System#}.</p>
-
-  <p>The process tree looks like this:</p>
-  <pre>zig build           (the zig compiler)
+<p>The process tree looks like this:</p>
+<pre>zig build           (the zig compiler)
 └─ maker            (build system + package manager)
   └─ configurer    (the user's build.zig logic)</pre>
   {#header_close#}
@@ -791,16 +787,20 @@ their home folder.</p>
 
   {#header_open|Generating Files#}
 
-  {#header_open|Running System Tools#}
-  <p>This version of hello world expects to find a <code>word.txt</code> file in the same path,
-  and we want to use a system tool to generate it starting from a JSON file.</p>
-  <p>Be aware that system dependencies will make your project harder to build for your
-  users. This build script depends on <code>jq</code>, for example, which is not present by
-  default in most Linux distributions and which might be an unfamiliar tool for
-  Windows users.</p>
-  <p>The next section will replace <code>jq</code> with a Zig tool included in the source tree,
-  which is the preferred approach.</p>
-  <p><strong><code>words.json</code></strong></p>
+{#header_open|Running System Tools#}
+<p>This version of hello world expects to find a <code>word.txt</code> file in
+the same path, and we want to use a system tool to generate it starting from a
+JSON file.</p>
+<p>Be aware that system dependencies make your project harder to build from
+source. The following build script depends on <code>jq</code>, for example, which is not
+present by default in most Linux distributions and which might be an unfamiliar
+tool for Windows users. In fact, due to exactly this situation, this very code
+snippet cannot be automatically tested along with the other examples because we
+need to be able to generate this document on computers that don't have
+<code>jq</code> installed! The preferred approach is
+{#link|Compiling a Tool from Source and Running It#} or
+{#link|Running a Tool from a Dependency#}.</p>
+<p><strong><code>words.json</code></strong></p>
 <pre><code>{
 "en": "world",
 "it": "mondo",
@@ -808,11 +808,15 @@ their home folder.</p>
 }</code></pre>
   {#code|system-tool/src/main.zig#}
   {#code|system-tool/build.zig#}
-  <p>Output:</p>
-<pre><code>zig-out
-├── hello
-└── word.txt
-</code></pre>
+<figure><figcaption class="shell-cap">Shell</figcaption><pre><samp>$ <kbd>zig build -Dlanguage=ja --summary all</kbd>
+<span class="sgr-35_1">debug</span><span class="sgr-0_1">: </span>configuration cache incomplete_manifest
+<span class="sgr-36_1">Build Summary: </span>5/5 steps succeeded
+install<span class="sgr-32_0"> success</span>
+├─ install generated to word.txt<span class="sgr-32_0"> success</span>
+|  └─ run jq<span class="sgr-32_0"> success</span><span class="sgr-0_2"> 3ms</span>
+└─ install hello<span class="sgr-32_0"> success</span>
+   └─ compile exe hello debug native<span class="sgr-32_0"> success</span><span class="sgr-0_2"> 440ms MaxRSS:195M</span>
+</samp></pre></figure>
   {#shell_samp#}
 $ tree zig-out
 ├── hello
@@ -1889,6 +1893,7 @@ $ tree zig-out
   <code>hash</code>, otherwise you are communicating that you expect to find the old hash at
   the new URL. If the contents of a URL change this will result in a hash mismatch
   which will prevent zig from using it.</p>
+  <p>TODO document path-based URLs</p>
   <p>Open issues related to this:</p>
   <ul>
     <li><a href="https://codeberg.org/ziglang/zig/issues/37886">url-less dependencies #37886</a></li>

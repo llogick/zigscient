@@ -363,7 +363,7 @@ th pre code {
     <a href="https://ziglang.org/documentation/0.14.1/">0.14.1</a> |
     <a href="https://ziglang.org/documentation/0.15.2/">0.15.2</a> |
     <a href="https://ziglang.org/documentation/0.16.0/">0.16.0</a> |
-    <a href="https://ziglang.org/documentation/0.17.0/">0.17.0</a> |
+    <a href="https://ziglang.org/documentation/0.17.1/">0.17.1</a> |
     master
   </nav>
   <nav>
@@ -555,7 +555,7 @@ may be used.
   <tr>
       <th scope="row">{#syntax#}usize{#endsyntax#}</th>
     <td><code class="c">uintptr_t</code>, <code class="c">size_t</code></td>
-    <td>unsigned pointer sized integer. Also see <a href="https://github.com/ziglang/zig/issues/5185">#5185</a></td>
+    <td>unsigned pointer sized integer.</td>
   </tr>
 
   <tr>
@@ -678,7 +678,7 @@ an identifier of <code>i</code> or <code>u</code> followed by digits. For exampl
 {#syntax#}i7{#endsyntax#} refers to a signed 7-bit integer. The maximum allowed bit-width of an
 integer type is {#syntax#}65535{#endsyntax#}.
 </p>
-{#see_also|Integers|Floats|void|Errors|@Int#}
+{#see_also|Integers|Floats|void|Errors|@Int|5185#}
 {#header_close#}
 {#header_open|Primitive Values#}
 <div class="table-wrapper">
@@ -2649,19 +2649,18 @@ and or{#endsyntax#}</pre>
 
     {#header_close#}
 
-    {#header_open|opaque#}
-    <p>
-    {#syntax#}opaque {}{#endsyntax#} declares a new type with an unknown (but non-zero) size and alignment.
-    It can contain declarations the same as {#link|structs|struct#}, {#link|unions|union#},
-    and {#link|enums|enum#}.
-    </p>
-    <p>
-    This is typically used for type safety when interacting with C code that does not expose struct details.
-    Example:
-    </p>
-    {#code|test_opaque.zig#}
-
-    {#header_close#}
+{#header_open|opaque#}
+<p>{#syntax#}opaque {}{#endsyntax#} declares a new type with an unknown, but non-zero, size and
+alignment. It is a {#link|Namespace#}, meaning it can contain declarations just like
+{#link|structs|struct#}, {#link|unions|union#}, and {#link|enums|enum#}.</p>
+<p>This is typically used for type safety when {#link|Interacting with C#} code that does not expose
+struct details. Example:</p>
+{#code|test_opaque.zig#}
+<p>This example uses {#syntax#}opaque{#endsyntax#} to model {#syntax#}extern{#endsyntax#} types
+rather than {#syntax#}anyopaque{#endsyntax#}, which is a type-erased version of
+{#syntax#}opaque{#endsyntax#}. Because of this, the compiler reported when the wrong type was passed to
+a function.</p>
+{#header_close#}
 
     {#header_open|Blocks#}
     <p>
@@ -3422,17 +3421,13 @@ fn __zig_return_error(stack_trace: *StackTrace) void {
   stack_trace.index = (stack_trace.index + 1) % N;
 }
     {#end_syntax_block#}
-    <p>
-    The cost is 2 math operations plus some memory reads and writes. The memory accessed is constrained and should remain cached for the duration of the error return bubbling.
-    </p>
-    <p>
-    As for code size cost, 1 function call before a return statement is no big deal. Even so,
-    I have <a href="https://github.com/ziglang/zig/issues/690">a plan</a> to make the call to
-    {#syntax#}__zig_return_error{#endsyntax#} a tail call, which brings the code size cost down to actually zero. What is a return statement in code without error return tracing can become a jump instruction in code with error return tracing.
-    </p>
-    {#header_close#}
-    {#header_close#}
-    {#header_close#}
+<p>The cost is 2 math operations plus some memory reads and writes. The memory accessed is
+constrained and should remain cached for the duration of the error return bubbling.</p>
+{#see_also|690#}
+{#header_close#}
+{#header_close#}
+{#header_close#}
+
     {#header_open|Optionals#}
     <p>
     One area that Zig provides safety without compromising efficiency or
@@ -4232,12 +4227,6 @@ fn performFn(start_value: i32) i32 {
     something else.
     </p>
     <p>
-    However, there is a <a href="https://github.com/ziglang/zig/issues/13724">design
-    flaw in the compiler</a> causing it to stack overflow instead of having the proper
-    behavior here. I'm terribly sorry about that. I hope to get this resolved
-    before the next release.
-    </p>
-    <p>
     What if we fix the base case, but put the wrong value in the
     {#syntax#}expect{#endsyntax#} line?
     </p>
@@ -4260,7 +4249,9 @@ fn performFn(start_value: i32) i32 {
     we could call the {#syntax#}sum{#endsyntax#} function as is with a slice of numbers whose length and values were
     only known at run-time.
     </p>
+    {#see_also|13724#}
     {#header_close#}
+
     {#header_close#}
     {#header_open|Generic Data Structures#}
     <p>
@@ -4357,60 +4348,37 @@ pub fn print(self: *Writer, arg0: []const u8, arg1: i32) !void {
     {#header_close#}
     {#see_also|inline while|inline for#}
     {#header_close#}
-    {#header_open|Assembly#}
-    <p>
-    For some use cases, it may be necessary to directly control the machine code generated
-    by Zig programs, rather than relying on Zig's code generation. For these cases, one
-    can use inline assembly. Here is an example of implementing Hello, World on x86_64 Linux
-    using inline assembly:
-    </p>
-    {#code|inline_assembly.zig#}
 
-    <p>
-    Dissecting the syntax:
-    </p>
-    {#code|Assembly Syntax Explained.zig#}
+{#header_open|Assembly#}
+<p>For some use cases, it may be necessary to directly control the machine code generated by Zig
+programs, rather than relying on Zig's code generation. For these cases, one can use inline
+assembly. Here is an example of implementing Hello, World on x86_64 Linux using inline assembly:</p>
+{#code|inline_assembly.zig#}
+<p>Dissecting the syntax:</p>
+{#code|Assembly Syntax Explained.zig#}
+<p>For x86 and x86_64 targets, the syntax is AT&amp;T syntax, rather than the more popular Intel
+syntax. This is due to technical constraints; assembly parsing is provided by LLVM and its support
+for Intel syntax is buggy and not well tested.</p>
+<p>Some day Zig may have its own assembler. This would allow it to integrate more seamlessly into
+the language, as well as be compatible with the popular NASM syntax. This documentation section will
+be updated before 1.0.0 is released, with a conclusive statement about the status of AT&amp;T vs
+Intel/NASM syntax.</p>
 
-    <p>
-    For x86 and x86_64 targets, the syntax is AT&amp;T syntax, rather than the more
-    popular Intel syntax. This is due to technical constraints; assembly parsing is
-    provided by LLVM and its support for Intel syntax is buggy and not well tested.
-    </p>
-    <p>
-    Some day Zig may have its own assembler. This would allow it to integrate more seamlessly
-    into the language, as well as be compatible with the popular NASM syntax. This documentation
-    section will be updated before 1.0.0 is released, with a conclusive statement about the status
-    of AT&amp;T vs Intel/NASM syntax.
-    </p>
-    {#header_open|Output Constraints#}
-    <p>
-    Output constraints are still considered to be unstable in Zig, and
-    so
-    <a href="http://releases.llvm.org/10.0.0/docs/LangRef.html#inline-asm-constraint-string">LLVM documentation</a>
-    and
-    <a href="https://gcc.gnu.org/onlinedocs/gcc/Extended-Asm.html">GCC documentation</a>
-    must be used to understand the semantics.
-    </p>
-    <p>
-    Note that some breaking changes to output constraints are planned with
-    <a href="https://github.com/ziglang/zig/issues/215">issue #215</a>.
-    </p>
-    {#header_close#}
+{#header_open|Output Constraints#}
+<p>Output constraints are still considered to be unstable in Zig, and so <a
+href="http://releases.llvm.org/10.0.0/docs/LangRef.html#inline-asm-constraint-string">LLVM
+documentation</a> and <a href="https://gcc.gnu.org/onlinedocs/gcc/Extended-Asm.html">GCC
+documentation</a> must be used to understand the semantics.</p>
+{#see_also|10761#}
+{#header_close#}
 
-    {#header_open|Input Constraints#}
-    <p>
-    Input constraints are still considered to be unstable in Zig, and
-    so
-    <a href="http://releases.llvm.org/10.0.0/docs/LangRef.html#inline-asm-constraint-string">LLVM documentation</a>
-    and
-    <a href="https://gcc.gnu.org/onlinedocs/gcc/Extended-Asm.html">GCC documentation</a>
-    must be used to understand the semantics.
-    </p>
-    <p>
-    Note that some breaking changes to input constraints are planned with
-    <a href="https://github.com/ziglang/zig/issues/215">issue #215</a>.
-    </p>
-    {#header_close#}
+{#header_open|Input Constraints#}
+<p>Input constraints are still considered to be unstable in Zig, and so <a
+href="http://releases.llvm.org/10.0.0/docs/LangRef.html#inline-asm-constraint-string">LLVM
+documentation</a> and <a href="https://gcc.gnu.org/onlinedocs/gcc/Extended-Asm.html">GCC
+documentation</a> must be used to understand the semantics.</p>
+{#see_also|10761#}
+{#header_close#}
 
     {#header_open|Clobbers#}
     <p>
@@ -4451,11 +4419,11 @@ pub fn print(self: *Writer, arg0: []const u8, arg1: i32) !void {
 
     {#header_close#}
 
-    {#header_open|Async Functions#}
-    <p>Async functions regressed with the release of 0.11.0. The current plan is to
-    reintroduce them as a lower level primitive that powers I/O implementations.</p>
-    <p>Tracking issue: <a href="https://github.com/ziglang/zig/issues/23446">Proposal: stackless coroutines as low-level primitives</a></p>
-    {#header_close#}
+{#header_open|Async Functions#}
+<p>Async functions were removed from the language with the release of 0.11.0. The current plan is to
+reintroduce them as a lower level primitive that powers I/O implementations.</p>
+{#see_also|23446#}
+{#header_close#}
 
     {#header_open|Builtin Functions|2col#}
     <p>
@@ -5590,17 +5558,12 @@ only rounds once, and is thus more accurate.</p>
     {#see_also|Floating Point Operations#}
     {#header_close#}
 
-    {#header_open|@setRuntimeSafety#}
-    <pre>{#syntax#}@setRuntimeSafety(comptime safety_on: bool) void{#endsyntax#}</pre>
-    <p>
-    Sets whether runtime safety checks are enabled for the scope that contains the function call.
-    </p>
-    {#code|test_setRuntimeSafety_builtin.zig#}
-
-    <p>Note: it is <a href="https://github.com/ziglang/zig/issues/978">planned</a> to replace
-    {#syntax#}@setRuntimeSafety{#endsyntax#} with <code>@optimizeFor</code></p>
-
-    {#header_close#}
+{#header_open|@setRuntimeSafety#}
+<pre>{#syntax#}@setRuntimeSafety(comptime safety_on: bool) void{#endsyntax#}</pre>
+<p>Sets whether runtime safety checks are enabled for the scope that contains the function call.</p>
+{#code|test_setRuntimeSafety_builtin.zig#}
+{#see_also|978#}
+{#header_close#}
 
     {#header_open|@shlExact#}
     <pre>{#syntax#}@shlExact(value: T, shift_amt: Log2T) T{#endsyntax#}</pre>
@@ -6920,189 +6883,89 @@ which are enabled by default, can be easily achieved with {#syntax#}std.debug.Fu
 {#header_close#}
 {#header_close#}
 
-    {#header_open|C#}
-    <p>
-    Although Zig is independent of C, and, unlike most other languages, does not depend on libc,
-    Zig acknowledges the importance of interacting with existing C code.
-    </p>
-    <p>
-    There are a few ways that Zig facilitates C interop.
-    </p>
-    {#header_open|C Type Primitives#}
-    <p>
-    These have guaranteed C ABI compatibility and can be used like any other type.
-    </p>
-    <ul>
-        <li>{#syntax#}c_char{#endsyntax#}</li>
-        <li>{#syntax#}c_short{#endsyntax#}</li>
-        <li>{#syntax#}c_ushort{#endsyntax#}</li>
-        <li>{#syntax#}c_int{#endsyntax#}</li>
-        <li>{#syntax#}c_uint{#endsyntax#}</li>
-        <li>{#syntax#}c_long{#endsyntax#}</li>
-        <li>{#syntax#}c_ulong{#endsyntax#}</li>
-        <li>{#syntax#}c_longlong{#endsyntax#}</li>
-        <li>{#syntax#}c_ulonglong{#endsyntax#}</li>
-        <li>{#syntax#}c_longdouble{#endsyntax#}</li>
-    </ul>
-    <p>
-    To interop with the C {#syntax#}void{#endsyntax#} type, use {#syntax#}anyopaque{#endsyntax#}.
-    </p>
-    {#see_also|Primitive Types#}
-    {#header_close#}
+{#header_open|Interacting with C#}
+<p>Zig is independent from C. Unless required by the user or the operating system, Zig generates
+programs without any dependency on libc.</p>
+<p>However, Zig provides mechanisms to interact with C code and other languages that speak the C
+ABI.</p>
 
-    {#header_open|C Translation CLI#}
-    <p>
-    Zig's C translation capability is available as a CLI tool via <kbd>zig translate-c</kbd>.
-    It requires a single filename as an argument. It may also take a set of optional flags that are
-    forwarded to clang. It writes the translated file to stdout.
-    </p>
-    {#header_open|Command line flags#}
-    <ul>
-      <li>
-        <kbd>-I</kbd>:
-        Specify a search directory for include files. May be used multiple times. Equivalent to
-        <a href="https://releases.llvm.org/12.0.0/tools/clang/docs/ClangCommandLineReference.html#cmdoption-clang-i-dir">
-        clang's <kbd>-I</kbd> flag</a>. The current directory is <em>not</em> included by default;
-        use <kbd>-I.</kbd> to include it.
-      </li>
-      <li>
-        <kbd>-D</kbd>: Define a preprocessor macro. Equivalent to
-        <a href="https://releases.llvm.org/12.0.0/tools/clang/docs/ClangCommandLineReference.html#cmdoption-clang-d-macro">
-        clang's <kbd>-D</kbd> flag</a>.
-      </li>
-      <li>
-        <kbd>-cflags [flags] --</kbd>: Pass arbitrary additional
-        <a href="https://releases.llvm.org/12.0.0/tools/clang/docs/ClangCommandLineReference.html">command line
-        flags</a> to clang. Note: the list of flags must end with <kbd>--</kbd>
-      </li>
-      <li>
-        <kbd>-target</kbd>: The {#link|target triple|Targets#} for the translated Zig code.
-        If no target is specified, the current host target will be used.
-      </li>
-    </ul>
-    {#header_close#}
-    {#header_open|Using -target and -cflags#}
-    <p>
-      <strong>Important!</strong> When translating C code with <kbd>zig translate-c</kbd>,
-      you <strong>must</strong> use the same <kbd>-target</kbd> triple that you will use when compiling
-      the translated code. In addition, you <strong>must</strong> ensure that the <kbd>-cflags</kbd> used,
-      if any, match the cflags used by code on the target system. Using the incorrect <kbd>-target</kbd>
-      or <kbd>-cflags</kbd> could result in clang or Zig parse failures, or subtle ABI incompatibilities
-      when linking with C code.
-    </p>
-    {#syntax_block|c|varytarget.h#}
-long FOO = __LONG_MAX__;
-    {#end_syntax_block#}
-    {#shell_samp#}$ zig translate-c -target thumb-freestanding-gnu varytarget.h|grep FOO
-pub export var FOO: c_long = 2147483647;
-$ zig translate-c -target x86_64-macos-gnu varytarget.h|grep FOO
-pub export var FOO: c_long = 9223372036854775807;{#end_shell_samp#}
-    {#syntax_block|c|varycflags.h#}
-enum FOO { BAR };
-int do_something(enum FOO foo);
-    {#end_syntax_block#}
-    {#shell_samp#}$ zig translate-c varycflags.h|grep -B1 do_something
-pub const enum_FOO = c_uint;
-pub extern fn do_something(foo: enum_FOO) c_int;
-$ zig translate-c -cflags -fshort-enums -- varycflags.h|grep -B1 do_something
-pub const enum_FOO = u8;
-pub extern fn do_something(foo: enum_FOO) c_int;{#end_shell_samp#}
-    {#header_close#}
-    {#header_close#}
+{#header_open|C Type Primitives#}
+<p>These types have guaranteed C ABI compatibility but otherwise act the same as {#link|Integers#}
+with the same signedness and number of bits.</p>
+<ul style="columns: 2">
+<li>{#syntax#}c_char{#endsyntax#}</li>
+<li>{#syntax#}c_short{#endsyntax#}</li>
+<li>{#syntax#}c_ushort{#endsyntax#}</li>
+<li>{#syntax#}c_int{#endsyntax#}</li>
+<li>{#syntax#}c_uint{#endsyntax#}</li>
+<li>{#syntax#}c_long{#endsyntax#}</li>
+<li>{#syntax#}c_ulong{#endsyntax#}</li>
+<li>{#syntax#}c_longlong{#endsyntax#}</li>
+<li>{#syntax#}c_ulonglong{#endsyntax#}</li>
+<li>{#syntax#}c_longdouble{#endsyntax#}</li>
+</ul>
+<p>{#link|opaque#} provides interoperability with the C <code>void</code> type. This provides type
+safety as well as the opportunity to add methods to the {#link|Namespace#}.
+{#syntax#}anyopaque{#endsyntax#} provides a type-erased alternative.</p>
+{#see_also|Primitive Types|36082#}
+{#header_close#}
 
-    {#header_open|Translation failures#}
-    <p>
-      Some C constructs cannot be translated to Zig - for example, <em>goto</em>,
-      structs with bitfields, and token-pasting macros. Zig employs <em>demotion</em> to allow translation
-      to continue in the face of non-translatable entities.
-    </p>
-    <p>
-      Demotion comes in three varieties - {#link|opaque#}, <em>extern</em>, and
-      {#syntax#}@compileError{#endsyntax#}.
+{#header_open|C Pointers#}
+<p>This type exists only for the purpose of auto-translated C code.</p>
+<p>When importing C header files, it is ambiguous whether pointers should be translated as
+single-item pointers ({#syntax#}*T{#endsyntax#}) or many-item pointers
+({#syntax#}[*]T{#endsyntax#}). C pointers have weak type safety so that Zig code can utilize translated
+header files directly.</p>
+<p>{#syntax#}[*c]T{#endsyntax#} - C pointer.</p>
+<ul>
+<li>Supports all the syntax of the other two pointer types ({#syntax#}*T{#endsyntax#}) and ({#syntax#}[*]T{#endsyntax#}).</li>
+<li>Coerces to other pointer types, as well as {#link|Optional Pointers#}. When a C pointer is
+coerced to a non-optional pointer, safety-checked {#link|Illegal Behavior#} occurs if the address is
+0.</li>
+<li>Allows address 0. On non-freestanding targets, dereferencing address 0 is safety-checked
+{#link|Illegal Behavior#}. Optional C pointers introduce another bit to keep track of null, just
+like {#syntax#}?usize{#endsyntax#}. Note that creating an optional C pointer is unnecessary as one
+can use normal {#link|Optional Pointers#}.</li>
+<li>Supports {#link|Type Coercion#} to and from integers.</li>
+<li>Supports comparison with integers.</li>
+<li>Does not support Zig-only pointer attributes such as alignment.</li>
+</ul>
+<p>When a C pointer is pointing to a single struct (not an array), dereference the C pointer to
+access the struct's fields or member data. That syntax looks like this: </p>
+<p>{#syntax#}ptr_to_struct.*.struct_member{#endsyntax#}</p>
+<p>This is comparable to doing {#syntax#}->{#endsyntax#} in C.</p>
+<p> When a C pointer is pointing to an array of structs, the syntax reverts to this:</p>
+<p>{#syntax#}ptr_to_struct_array[index].struct_member{#endsyntax#}</p>
+{#see_also|2057|5581|6597|36082#}
+{#header_close#}
 
-      C structs and unions that cannot be translated correctly will be translated as {#syntax#}opaque{}{#endsyntax#}.
-      Functions that contain opaque types or code constructs that cannot be translated will be demoted
-      to {#syntax#}extern{#endsyntax#} declarations.
+{#header_open|C Variadic Functions#}
+<p>Zig supports extern variadic functions.</p>
+{#code|test_variadic_function.zig#}
+<p>Variadic functions can be implemented using {#link|@cVaStart#}, {#link|@cVaEnd#},
+{#link|@cVaArg#} and {#link|@cVaCopy#}.</p>
+{#code|test_defining_variadic_function.zig#}
+{#see_also|14096|16961|21350#}
+{#header_close#}
 
-      Thus, non-translatable types can still be used as pointers, and non-translatable functions
-      can be called so long as the linker is aware of the compiled function.
-    </p>
-    <p>
-      {#syntax#}@compileError{#endsyntax#} is used when top-level definitions (global variables,
-      function prototypes, macros) cannot be translated or demoted. Since Zig uses lazy analysis for
-      top-level declarations, untranslatable entities will not cause a compile error in your code unless
-      you actually use them.
-    </p>
-    {#see_also|opaque|extern|@compileError#}
-    {#header_close#}
+{#header_open|Exporting a C Library#}
+<p>One of the primary use cases for Zig is exporting a library with the C ABI for other programming
+languages to call into. The {#syntax#}export{#endsyntax#} keyword in front of functions, variables,
+and types causes them to be part of the library API:</p>
+{#code|mathtest.zig#}
 
-    {#header_open|C Pointers#}
-    <p>
-    This type is to be avoided whenever possible. The only valid reason for using a C pointer is in
-    auto-generated code from translating C code.
-    </p>
-    <p>
-    When importing C header files, it is ambiguous whether pointers should be translated as
-    single-item pointers ({#syntax#}*T{#endsyntax#}) or many-item pointers ({#syntax#}[*]T{#endsyntax#}).
-    C pointers are a compromise so that Zig code can utilize translated header files directly.
-    </p>
-    <p>{#syntax#}[*c]T{#endsyntax#} - C pointer.</p>
-    <ul>
-      <li>Supports all the syntax of the other two pointer types ({#syntax#}*T{#endsyntax#}) and ({#syntax#}[*]T{#endsyntax#}).</li>
-      <li>Coerces to other pointer types, as well as {#link|Optional Pointers#}.
-          When a C pointer is coerced to a non-optional pointer, safety-checked
-          {#link|Illegal Behavior#} occurs if the address is 0.
-      </li>
-      <li>Allows address 0. On non-freestanding targets, dereferencing address 0 is safety-checked
-          {#link|Illegal Behavior#}. Optional C pointers introduce another bit to keep track of
-          null, just like {#syntax#}?usize{#endsyntax#}. Note that creating an optional C pointer
-          is unnecessary as one can use normal {#link|Optional Pointers#}.
-      </li>
-      <li>Supports {#link|Type Coercion#} to and from integers.</li>
-      <li>Supports comparison with integers.</li>
-      <li>Does not support Zig-only pointer attributes such as alignment. Use normal {#link|Pointers#}
-      please!</li>
-    </ul>
-    <p>When a C pointer is pointing to a single struct (not an array), dereference the C pointer to
-      access the struct's fields or member data. That syntax looks like
-      this: </p>
-      <p>{#syntax#}ptr_to_struct.*.struct_member{#endsyntax#}</p>
-      <p>This is comparable to doing {#syntax#}->{#endsyntax#} in C.</p>
-      <p> When a C pointer is pointing to an array of structs, the syntax reverts to this:</p>
-      <p>{#syntax#}ptr_to_struct_array[index].struct_member{#endsyntax#}</p>
-    {#header_close#}
+<p>To make a static library:</p>
+{#shell_samp#}$ zig build-lib mathtest.zig{#end_shell_samp#}
+<p>To make a shared library:</p>
+{#shell_samp#}$ zig build-lib mathtest.zig -dynamic{#end_shell_samp#}
+{#see_also|export#}
+{#header_close#}
 
-    {#header_open|C Variadic Functions#}
-    <p>Zig supports extern variadic functions.</p>
-    {#code|test_variadic_function.zig#}
+{#header_open|Mixing Object Files#}
+<p>Zig object files may be freely mixed with any other object files that respect the C ABI. Example:</p>
+{#code|base64.zig#}
 
-    <p>
-      Variadic functions can be implemented using {#link|@cVaStart#}, {#link|@cVaEnd#}, {#link|@cVaArg#} and {#link|@cVaCopy#}.
-    </p>
-    {#code|test_defining_variadic_function.zig#}
-
-    {#header_close#}
-    {#header_open|Exporting a C Library#}
-    <p>
-    One of the primary use cases for Zig is exporting a library with the C ABI for other programming languages
-    to call into. The {#syntax#}export{#endsyntax#} keyword in front of functions, variables, and types causes them to
-    be part of the library API:
-    </p>
-    {#code|mathtest.zig#}
-
-    <p>To make a static library:</p>
-    {#shell_samp#}$ zig build-lib mathtest.zig{#end_shell_samp#}
-    <p>To make a shared library:</p>
-    {#shell_samp#}$ zig build-lib mathtest.zig -dynamic{#end_shell_samp#}
-    {#see_also|export#}
-    {#header_close#}
-    {#header_open|Mixing Object Files#}
-    <p>
-    You can mix Zig object files with any other object files that respect the C ABI. Example:
-    </p>
-    {#code|base64.zig#}
-
-    {#syntax_block|c|test.c#}
+{#syntax_block|c|test.c#}
 // This header is generated by zig from base64.zig
 #include "base64.h"
 
@@ -7125,9 +6988,15 @@ int main(int argc, char **argv) {
     {#shell_samp#}$ zig build
 $ ./zig-out/bin/test
 all your base are belong to us{#end_shell_samp#}
-    {#see_also|Targets#}
-    {#header_close#}
-    {#header_close#}
+{#see_also|Targets#}
+{#header_close#}
+
+{#header_open|Translating C to Zig#}
+<p>The <a href="#related-documents">Build System Documentation</a> has a section about translating C
+to Zig.</p>
+{#header_close#}
+{#header_close#}
+
     {#header_open|WebAssembly#}
     <p>Zig supports building for WebAssembly out of the box.</p>
     {#header_open|Freestanding#}

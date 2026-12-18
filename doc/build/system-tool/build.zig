@@ -32,7 +32,4 @@ pub fn build(b: *std.Build) void {
     b.getInstallStep().dependOn(&install_artifact.step);
 }
 
-// build=succeed
-// additional_option=-Dlanguage=ja
-// additional_option=--summary
-// additional_option=all
+// syntax

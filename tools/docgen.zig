@@ -14,6 +14,8 @@ const ArrayList = std.ArrayList;
 const fatal = std.process.fatal;
 const Writer = std.Io.Writer;
 
+const issue_descriptions = std.StaticStringMap([]const u8).initComptime(@import("issue_descriptions.zon"));
+
 const max_doc_file_size = 10 * 1024 * 1024;
 
 const obj_ext = builtin.object_format.fileExt(builtin.cpu.arch);
@@ -485,7 +487,8 @@ fn genToc(gpa: Allocator, tokenizer: *Tokenizer) !Toc {
                             .separator => {},
                             .bracket_close => {
                                 try nodes.ensureUnusedCapacity(gpa, 1);
-                                nodes.appendAssumeCapacity(.{ .SeeAlso = try list.toOwnedSlice(gpa) });
+                                const owned_list = try list.toOwnedSlice(gpa);
+                                nodes.appendAssumeCapacity(.{ .SeeAlso = owned_list });
                                 break;
                             },
                             else => return parseError(tokenizer, see_also_tok, "invalid see_also token", .{}),
@@ -647,7 +650,7 @@ fn urlize(gpa: Allocator, input: []const u8) ![]u8 {
 
 fn escapeHtml(gpa: Allocator, input: []const u8) ![]u8 {
     var buf: std.Io.Writer.Allocating = .init(gpa);
-    defer buf.deinit(gpa);
+    defer buf.deinit();
 
     try writeEscaped(&buf.writer, input);
     return try buf.toOwnedSlice();
@@ -1007,7 +1010,7 @@ fn printShell(out: *Writer, shell_content: []const u8, escape: bool) !void {
 }
 
 fn genHtml(
-    allocator: Allocator,
+    arena: Allocator,
     io: Io,
     tokenizer: *Tokenizer,
     toc: *Toc,
@@ -1032,7 +1035,7 @@ fn genHtml(
             .Builtin => |tok| {
                 try out.writeAll("<figure><figcaption class=\"zig-cap\"><cite>@import(\"builtin\")</cite></figcaption><pre>");
                 const builtin_code = @embedFile("builtin"); // 😎
-                try tokenizeAndPrintRaw(allocator, tokenizer, out, tok, builtin_code);
+                try tokenizeAndPrintRaw(arena, tokenizer, out, tok, builtin_code);
                 try out.writeAll("</pre></figure>");
             },
             .HeaderOpen => |info| {
@@ -1042,45 +1045,66 @@ fn genHtml(
                 );
             },
             .SeeAlso => |items| {
-                try out.writeAll("<p>See also:</p><ul>\n");
+                try out.writeAll("<p>Related:</p><ul>\n");
                 for (items) |item| {
-                    const url = try urlize(allocator, item.name);
-                    if (!toc.urls.contains(url)) {
-                        return parseError(tokenizer, item.token, "url not found: {s}", .{url});
+                    if (std.fmt.parseUnsigned(u32, item.name, 10)) |number| {
+                        const unescaped_desc = issue_descriptions.get(item.name) orelse {
+                            return parseError(tokenizer, item.token, "missing issue description in issue_descriptions.zon for {q}", .{
+                                item.name,
+                            });
+                        };
+                        const issue_desc = try escapeHtml(arena, unescaped_desc);
+                        if (number <= 30000) {
+                            try out.print("<li><a href=\"https://github.com/ziglang/zig/issues/{d}\">open issue #{d}: {s}</a></li>\n", .{
+                                number, number, issue_desc,
+                            });
+                        } else {
+                            try out.print("<li><a href=\"https://codeberg.org/ziglang/zig/issues/{d}\">open issue #{d}: {s}</a></li>\n", .{
+                                number, number, issue_desc,
+                            });
+                        }
+                    } else |number_parse_err| {
+                        const url = try urlize(arena, item.name);
+                        if (toc.urls.contains(url)) {
+                            try out.print("<li><a href=\"#{s}\">{s}</a></li>\n", .{ url, item.name });
+                        } else {
+                            return parseError(tokenizer, item.token, "{q} not found as a heading and also cannot be parsed as an integer ({t})", .{
+                                url, number_parse_err,
+                            });
+                        }
                     }
-                    try out.print("<li><a href=\"#{s}\">{s}</a></li>\n", .{ url, item.name });
                 }
                 try out.writeAll("</ul>\n");
             },
             .InlineSyntax => |content_tok| {
-                try tokenizeAndPrint(allocator, tokenizer, out, content_tok);
+                try tokenizeAndPrint(arena, tokenizer, out, content_tok);
             },
             .Shell => |content_tok| {
                 const raw_shell_content = tokenizer.buffer[content_tok.start..content_tok.end];
                 try printShell(out, raw_shell_content, true);
             },
             .SyntaxBlock => |syntax_block| {
-                try printSourceBlock(allocator, tokenizer, out, syntax_block, null);
+                try printSourceBlock(arena, tokenizer, out, syntax_block, null);
             },
             .Code => |code| {
                 const without_ext = code.name[0 .. code.name.len - Dir.path.extension(code.name).len];
-                const out_basename = try allocator.print("{s}.out", .{without_ext});
-                defer allocator.free(out_basename);
+                const out_basename = try arena.print("{s}.out", .{without_ext});
+                defer arena.free(out_basename);
 
                 const out_path: Path = .{
                     .root_dir = code_dir.root_dir,
                     .sub_path = out_basename,
                 };
 
-                const contents = out_path.root_dir.handle.readFileAlloc(io, out_path.sub_path, allocator, .unlimited) catch |err| {
+                const contents = out_path.root_dir.handle.readFileAlloc(io, out_path.sub_path, arena, .unlimited) catch |err| {
                     return parseError(tokenizer, code.token, "failed opening {f}: {t}", .{ out_path, err });
                 };
-                defer allocator.free(contents);
+                defer arena.free(contents);
 
                 try out.writeAll(contents);
             },
             .Grammar => {
-                try printSourceBlock(allocator, tokenizer, out, .{
+                try printSourceBlock(arena, tokenizer, out, .{
                     .source_type = .peg,
                     .name = "grammar.peg",
                     .source_token = undefined,
