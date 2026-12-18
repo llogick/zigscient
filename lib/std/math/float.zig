@@ -424,7 +424,8 @@ pub fn isFinite(x: anytype) bool {
     const T = @TypeOf(x);
     const U = @Int(.unsigned, @bitSizeOf(T));
     const remove_sign = ~@as(U, 0) >> 1;
-    return @as(U, @bitCast(x)) & remove_sign < @as(U, @bitCast(inf(T)));
+    const smallest_inf = construct(T, exponentMax(T) + 1, 0);
+    return @as(U, @bitCast(x)) & remove_sign < @as(U, @bitCast(smallest_inf));
 }
 
 test isFinite {
@@ -448,6 +449,12 @@ test isFinite {
         try expect(!isFinite(nan(T)));
         try expect(!isFinite(-nan(T)));
     }
+
+    // pseudo-inf & pseudo-nan
+    try expect(!isFinite(construct(f80, exponentMax(f80) + 1, 0)));
+    try expect(!isFinite(-construct(f80, exponentMax(f80) + 1, 0)));
+    try expect(!isFinite(construct(f80, exponentMax(f80) + 1, mantissaOne(f80) - 1)));
+    try expect(!isFinite(-construct(f80, exponentMax(f80) + 1, mantissaOne(f80) - 1)));
 }
 
 pub inline fn isPositiveZero(x: anytype) bool {
