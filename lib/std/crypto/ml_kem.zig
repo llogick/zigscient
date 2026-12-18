@@ -1093,12 +1093,10 @@ const Poly = struct {
                     }
                 }
 
-                // Decompress_q(x, d) = ⌈(q/2ᵈ)x⌋
-                //                    = ⌊(q/2ᵈ)x+½⌋
-                //                    = ⌊(qx + 2ᵈ⁻¹)/2ᵈ⌋
-                //                    = (qx + (1<<(d-1))) >> d
-                const qx = @as(u32, out) * @as(u32, Q);
-                ret.cs[out_off + i] = @as(i16, @intCast((qx + (1 << (d - 1))) >> d));
+                ret.cs[out_off + i] = if (d == 1) // secret bits, and some CPUs don't have constant-time multiplications
+                    timing_safe.mask(i16, out != 0) & ((Q + 1) / 2)
+                else
+                    @intCast((@as(u32, out) * Q + (1 << (d - 1))) >> d); // ⌈(q/2ᵈ)x⌋
             }
 
             in_off += in_batch_size;

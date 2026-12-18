@@ -286,15 +286,14 @@ const Poly = struct {
 
     // Check if infinity norm exceeds bound
     fn exceeds(p: Poly, bound: u32) bool {
-        var result: u32 = 0;
-        for (0..N) |i| {
-            const x = @as(i32, @intCast((Q - 1) / 2)) - @as(i32, @intCast(p.cs[i]));
-            const abs_x = x ^ (x >> 31);
-            const norm = @as(i32, @intCast((Q - 1) / 2)) - abs_x;
-            const exceeds_bit = @intFromBool(@as(u32, @intCast(norm)) >= bound);
-            result |= exceeds_bit;
+        const half_q: i32 = (Q - 1) / 2;
+        var below: u32 = math.maxInt(u32);
+        for (p.cs) |c| {
+            const x = half_q -% @as(i32, @bitCast(c));
+            const norm: u32 = @bitCast(half_q -% (x ^ timing_safe.signMask(i32, x)));
+            below &= norm -% bound;
         }
-        return result != 0;
+        return below >> 31 == 0;
     }
 };
 
@@ -646,23 +645,15 @@ fn Mat(comptime k: u8, comptime l: u8) type {
         }
 
         /// Multiply matrix by vector in NTT domain and return result in regular domain.
-        /// Takes a vector in NTT form and returns the product in regular form.
-        fn mulVec(self: Self, v_hat: VecL) VecK {
-            var result = VecK.zero;
-            for (0..k) |i| {
-                result.ps[i] = dotHat(l, self.rows[i], v_hat);
-                result.ps[i] = result.ps[i].reduceLe2Q();
-                result.ps[i] = result.ps[i].invNTT();
-            }
-            return result;
+        fn mulVec(self: *const Self, v_hat: VecL) VecK {
+            return self.mulVecHat(v_hat).invNTT();
         }
 
         /// Multiply matrix by vector in NTT domain and return result in NTT domain.
-        /// Takes a vector in NTT form and returns the product in NTT form.
-        fn mulVecHat(self: Self, v_hat: VecL) VecK {
+        fn mulVecHat(self: *const Self, v_hat: VecL) VecK {
             var result: VecK = undefined;
             for (0..k) |i| {
-                result.ps[i] = dotHat(l, self.rows[i], v_hat);
+                result.ps[i] = dotHat(l, &self.rows[i], &v_hat);
             }
             return result;
         }
@@ -670,11 +661,14 @@ fn Mat(comptime k: u8, comptime l: u8) type {
 }
 
 // Dot product in NTT domain
-fn dotHat(comptime len: u8, a: PolyVec(len), b: PolyVec(len)) Poly {
-    var ret = Poly.zero;
-    for (0..len) |i| {
-        const prod = a.ps[i].mulHat(b.ps[i]);
-        ret = ret.add(prod);
+fn dotHat(comptime len: u8, a: *const PolyVec(len), b: *const PolyVec(len)) Poly {
+    var ret: Poly = undefined;
+    for (&ret.cs, 0..) |*r, i| {
+        var sum: u64 = 0;
+        for (0..len) |j| {
+            sum +%= @as(u64, a.ps[j].cs[i]) * @as(u64, b.ps[j].cs[i]);
+        }
+        r.* = montReduceLe2Q(sum);
     }
     return ret;
 }
@@ -1486,9 +1480,8 @@ fn MLDSAImpl(comptime p: Params) type {
             return out;
         }
 
-        /// Helper function to compute t = As1 + s2.
-        /// This is used during key generation and public key reconstruction.
-        fn computeT(A: MatKxL, s1_hat: PolyVecL, s2: PolyVecK) PolyVecK {
+        /// Compute t = As1 + s2.
+        fn computeT(A: *const MatKxL, s1_hat: PolyVecL, s2: PolyVecK) PolyVecK {
             const t = A.mulVec(s1_hat).add(s2);
             return t.normalize();
         }
@@ -1628,7 +1621,7 @@ fn MLDSAImpl(comptime p: Params) type {
 
                 // Reconstruct t = As1 + s2, then extract high bits t1
                 // Using power2Round: t = t1 * 2^D + t0
-                const t = computeT(self.A, self.s1_hat, self.s2);
+                const t = computeT(&self.A, self.s1_hat, self.s2);
 
                 var t0_unused: PolyVecK = undefined;
                 pk.t1 = t.power2Round(&t0_unused);
@@ -1681,7 +1674,7 @@ fn MLDSAImpl(comptime p: Params) type {
             sk.s1_hat = sk.s1.ntt();
             sk.s2_hat = sk.s2.ntt();
 
-            const t = computeT(sk.A, sk.s1_hat, sk.s2);
+            const t = computeT(&sk.A, sk.s1_hat, sk.s2);
 
             pk.t1 = t.power2Round(&sk.t0);
             sk.t0_hat = sk.t0.ntt();
@@ -1856,6 +1849,7 @@ fn MLDSAImpl(comptime p: Params) type {
             }
 
             /// Compute a signature over the entire message.
+            /// If no signature can be computed because the secret key is invalid, the returned one will not verify.
             pub fn finalize(self: *Signer) Signature {
                 var mu: [64]u8 = undefined;
                 self.h.squeeze(&mu);
@@ -1863,83 +1857,51 @@ fn MLDSAImpl(comptime p: Params) type {
                 const rho_prime = crh(64, .{ &self.secret_key.key, &self.rnd, &mu });
 
                 var sig: Signature = undefined;
-                var y_nonce: u16 = 0;
 
-                // Rejection sampling loop (FIPS 204 Algorithm 2, steps 5-16)
-                var attempt: u32 = 0;
-                while (true) {
-                    attempt += 1;
-                    if (attempt >= 576) { // (6/7)⁵⁷⁶ < 2⁻¹²⁸
-                        @branchHint(.unlikely);
-                        unreachable;
-                    }
+                attempts: for (0..814) |attempt| { // lowest limit allowed by FIPS 204
+                    const y = PolyVecL.deriveUniformLeGamma1(p.gamma1_bits, &rho_prime, @intCast(attempt * p.l));
 
-                    const y = PolyVecL.deriveUniformLeGamma1(p.gamma1_bits, &rho_prime, y_nonce);
-                    y_nonce += @intCast(p.l);
-
-                    const y_hat = y.ntt();
-                    var w = self.secret_key.A.mulVec(y_hat);
-
-                    w = w.normalize();
+                    const w = self.secret_key.A.mulVec(y.ntt()).normalizeAssumingLe2Q();
                     var w0: PolyVecK = undefined;
                     const w1 = w.decomposeVec(p.gamma2, &w0);
                     var w1_packed: [polyW1PackedSize() * p.k]u8 = undefined;
                     w1.packW1(p.gamma1_bits, &w1_packed);
 
                     sig.c_tilde = crh(p.ctilde_size, .{ &mu, &w1_packed });
+                    const c_hat = sampleInBall(p.tau, &sig.c_tilde).ntt();
 
-                    const c_poly = sampleInBall(p.tau, &sig.c_tilde);
-                    const c_hat = c_poly.ntt();
+                    for (&sig.z.ps, &self.secret_key.s1_hat.ps, &y.ps) |*z, s1_hat, y_i| {
+                        z.* = c_hat.mulHat(s1_hat).invNTT().add(y_i).normalize();
+                        if (z.exceeds(gamma1 - beta)) continue :attempts;
+                    }
 
-                    // Rejection check: ensure masking is effective
                     var w0mcs2: PolyVecK = undefined;
-                    for (0..p.k) |i| {
-                        w0mcs2.ps[i] = c_hat.mulHat(self.secret_key.s2_hat.ps[i]);
-                        w0mcs2.ps[i] = w0mcs2.ps[i].invNTT();
-                    }
-                    w0mcs2 = w0.sub(w0mcs2);
-                    w0mcs2 = w0mcs2.normalize();
-
-                    if (w0mcs2.exceeds(p.gamma2 - beta)) {
-                        continue;
+                    for (&w0mcs2.ps, &self.secret_key.s2_hat.ps, &w0.ps) |*r, s2_hat, w0_i| {
+                        r.* = w0_i.sub(c_hat.mulHat(s2_hat).invNTT()).normalize();
+                        if (r.exceeds(p.gamma2 - beta)) continue :attempts;
                     }
 
-                    // Compute response z = y + c·s1
-                    for (0..p.l) |i| {
-                        sig.z.ps[i] = c_hat.mulHat(self.secret_key.s1_hat.ps[i]);
-                        sig.z.ps[i] = sig.z.ps[i].invNTT();
-                    }
-                    sig.z = sig.z.add(y);
-                    sig.z = sig.z.normalize();
+                    const ct0 = self.secret_key.t0_hat.mapBinaryPoly(c_hat, Poly.mulHat).invNTT().normalizeAssumingLe2Q();
+                    if (ct0.exceeds(p.gamma2)) continue;
 
-                    if (sig.z.exceeds(gamma1 - beta)) {
-                        continue;
-                    }
-
-                    var ct0: PolyVecK = undefined;
-                    for (0..p.k) |i| {
-                        ct0.ps[i] = c_hat.mulHat(self.secret_key.t0_hat.ps[i]);
-                        ct0.ps[i] = ct0.ps[i].invNTT();
-                    }
-                    ct0 = ct0.reduceLe2Q();
-                    ct0 = ct0.normalize();
-
-                    if (ct0.exceeds(p.gamma2)) {
-                        continue;
-                    }
-
-                    // Generate hints for verification
-                    var w0mcs2pct0 = w0mcs2.add(ct0);
-                    w0mcs2pct0 = w0mcs2pct0.reduceLe2Q();
-                    w0mcs2pct0 = w0mcs2pct0.normalizeAssumingLe2Q();
+                    const w0mcs2pct0 = w0mcs2.add(ct0).normalizeAssumingLe2Q();
                     const hint_result = PolyVecK.makeHintVec(w0mcs2pct0, w1, p.gamma2);
-                    if (hint_result.pop > p.omega) {
-                        continue;
-                    }
+                    if (hint_result.pop > p.omega) continue;
                     sig.hint = hint_result.hint;
 
                     return sig;
                 }
+
+                var xof = sha3.Shake256.init(.{});
+                xof.update("ML-DSA invalid secret key");
+                xof.update(&self.secret_key.key);
+                xof.update(&mu);
+                var z_packed: [polyLeGamma1PackedSize() * p.l]u8 = undefined;
+                xof.squeeze(&sig.c_tilde);
+                xof.squeeze(&z_packed);
+                sig.z = .unpackLeGamma1(p.gamma1_bits, &z_packed);
+                sig.hint = .zero;
+                return sig;
             }
         };
 
@@ -2044,23 +2006,8 @@ fn MLDSAImpl(comptime p: Params) type {
             }
 
             /// Derive the public key from an existing secret key.
-            /// This recomputes the public key components from the secret key.
             pub fn fromSecretKey(sk: SecretKey) !KeyPair {
-                var pk: PublicKey = undefined;
-                pk.rho = sk.rho;
-                pk.tr = sk.tr;
-                pk.A = sk.A;
-
-                const t = computeT(sk.A, sk.s1_hat, sk.s2);
-
-                var t0: PolyVecK = undefined;
-                pk.t1 = t.power2Round(&t0);
-                pk.t1.packT1(&pk.t1_packed);
-
-                return .{
-                    .public_key = pk,
-                    .secret_key = sk,
-                };
+                return .{ .public_key = sk.public(), .secret_key = sk };
             }
 
             /// Create a Signer for incrementally signing a message.
@@ -2899,22 +2846,6 @@ test "Key generation determinism" {
     try testing.expectEqualSlices(u8, &sk_bytes1, &sk_bytes2);
 }
 
-test "Private key can compute public key" {
-    const seed: [32]u8 = @splat(0xFF);
-    const result = MLDSA44.newKeyFromSeed(&seed);
-    const pk = result.pk;
-    const sk = result.sk;
-
-    // Compute public key from private key
-    const pk_from_sk = sk.public();
-
-    // Pack both public keys and compare
-    const pk_bytes1 = pk.toBytes();
-    const pk_bytes2 = pk_from_sk.toBytes();
-
-    try testing.expectEqualSlices(u8, &pk_bytes1, &pk_bytes2);
-}
-
 // Parameterized test helper for sign and verify
 fn testSignAndVerify(comptime MlDsa: type, seed: [32]u8, message: []const u8) !void {
     const result = MlDsa.newKeyFromSeed(&seed);
@@ -3285,6 +3216,16 @@ test "Signature verification failure" {
     // Verify with wrong message should fail
     const wrong_msg = "Different message";
     try testing.expectError(error.SignatureVerificationFailed, sig.verify(wrong_msg, kp.public_key));
+}
+
+test "Signing with an invalid secret key" {
+    if (builtin.zig_backend == .stage2_llvm and builtin.target.cpu.arch.isPowerpc64()) return error.SkipZigTest; // https://github.com/llvm/llvm-project/issues/229620
+
+    var kp = try MLDSA44.KeyPair.generateDeterministic(@splat(0));
+    kp.secret_key.t0_hat = kp.secret_key.A.rows[0];
+
+    const sig = try kp.sign("message", null);
+    try testing.expectError(error.SignatureVerificationFailed, sig.verify("message", kp.public_key));
 }
 
 test "Streaming API - sign and verify" {
