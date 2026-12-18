@@ -31,11 +31,12 @@ pub fn init(secret_seed: [secret_seed_length]u8) Self {
 pub fn addEntropy(self: *Self, bytes: []const u8) void {
     comptime assert(secret_seed_length % rate == 0);
     var i: usize = 0;
-    while (i + rate < bytes.len) : (i += rate) {
+    while (i + rate <= bytes.len) : (i += rate) {
         self.state.addBytes(bytes[i..][0..rate]);
         self.state.permuteR(8);
     }
-    if (i != bytes.len) self.state.addBytes(bytes[i..]);
+    self.state.addBytes(bytes[i..]);
+    self.state.addByte(0x01, bytes.len - i);
     self.state.permute();
 }
 
@@ -56,4 +57,12 @@ pub fn fill(self: *Self, buf: []u8) void {
         i += n;
     }
     self.state.permuteRatchet(6, rate);
+}
+
+test addEntropy {
+    var x = init(@splat(0x42));
+    var y = x;
+    x.addEntropy("abc");
+    y.addEntropy("abc\x00");
+    try std.testing.expect(!mem.eql(u64, &x.state.st, &y.state.st));
 }
