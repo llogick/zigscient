@@ -152,7 +152,7 @@ dso_globals: DsoGlobals,
 /// Equivalent to a `PROGBITS` section's `MappedFile.Node` being marked as "moved".
 bss_moved: bool,
 /// The head of a linked list of relocations targeting a section. This is stored out-of-line because
-/// it only applies to input `SHT_NOBITS` and a few other fixed sections.
+/// it only applies to input `SHT.NOBITS` and a few other fixed sections.
 section_first_target_reloc: std.array_hash_map.Auto(Section.Index, Reloc.Index),
 
 /// Arena-allocated.
@@ -217,8 +217,8 @@ section_by_name: std.array_hash_map.Auto(Section.Merge.Entry.Ref(.shstrtab), voi
 /// * In a DSO (or static PIE), this means the index in `.dynsym` has changed.
 /// * Otherwise this is always empty.
 changed_symtab_index: std.array_hash_map.Auto(Symbol.Global.Index, void),
-/// Counts how many relocations are currently in `.rela.dyn` which would require a `DT_TEXTREL`
-/// entry in the `.dynamic` section. This allows adding `DT_TEXTREL` to the output `.dynamic`
+/// Counts how many relocations are currently in `.rela.dyn` which would require a `DT.TEXTREL`
+/// entry in the `.dynamic` section. This allows adding `DT.TEXTREL` to the output `.dynamic`
 /// section in `flush` only when it is actually necessary. See also `nodeAllowsDynamicReloc`.
 textrel_count: u32,
 entry_gsi: Symbol.Global.Index.Optional,
@@ -821,13 +821,13 @@ const Archive = struct {
 
 const Section = struct {
     /// File-backed node corresponding to this section.
-    /// This is `.none` for `SHT_NOBITS` sections.
+    /// This is `.none` for `SHT.NOBITS` sections.
     node: MappedFile.Node.Index.Optional,
     /// The head of a linked list of symbols in this section. This first symbol is the section
     /// symbol for relocatables.
     first_symbol: Symbol.Id,
     rela: union {
-        /// This field is active if and only if this section is *not* a `SHT_RELA` section.
+        /// This field is active if and only if this section is *not* a `SHT.RELA` section.
         ///
         /// This field's value refers to this section's corresponding relocation section, if it
         /// currently has one. If this section does not currently have a relocation section, the
@@ -839,7 +839,7 @@ const Section = struct {
         /// having separate relocation sections for each section.
         shndx: Section.Index,
 
-        /// This field is active if and only if this section *is* a `SHT_RELA` section.
+        /// This field is active if and only if this section *is* a `SHT.RELA` section.
         ///
         /// This is the head of a single-linked list of free `ElfN.Rela` entries in this section.
         /// Entries in this list have `info.type` set to `R_*_NONE`, have `info.sym` set to 0, and
@@ -954,7 +954,7 @@ const Section = struct {
 
         /// Convenience function for accessing a section's `MappedFile` node.
         ///
-        /// Asserts that the section's `ni` is not `.none` (so, the section type is not `SHT_NOBITS`).
+        /// Asserts that the section's `ni` is not `.none` (so, the section type is not `SHT.NOBITS`).
         pub fn node(shndx: Index, elf: *const Elf) MappedFile.Node.Index {
             return shndx.ptr(elf).node.unwrap().?;
         }
@@ -1073,7 +1073,7 @@ const Section = struct {
             }
         }
 
-        /// Asserts that `rela_shndx` is a `SHT_RELA` section and ensures that its node has enough
+        /// Asserts that `rela_shndx` is a `SHT.RELA` section and ensures that its node has enough
         /// unused space to hold `n` additional `ElfN.Rela` entries.
         fn relaEnsureAdditionalCapacity(rela_shndx: Index, elf: *Elf, n: usize) Error!void {
             const ni = rela_shndx.node(elf);
@@ -1100,7 +1100,7 @@ const Section = struct {
             try ni.ensureMinimumSize(elf.base.comp.gpa, &elf.mf, need_size);
         }
 
-        /// Asserts that `rela_shndx` is a `SHT_RELA` section and deletes the `ElfN.Rela` entry at
+        /// Asserts that `rela_shndx` is a `SHT.RELA` section and deletes the `ElfN.Rela` entry at
         /// the given `index` in it. The entry is added to the free-list for reuse later. Asserts
         /// that the relocation entry at `index` is not already free.
         fn relaDeleteOne(rela_shndx: Index, elf: *const Elf, index: RelaIndex) void {
@@ -1139,7 +1139,7 @@ const Section = struct {
             rela_shndx.ptr(elf).rela.free_head = index.toOptional();
         }
 
-        /// Asserts that `rela_shndx` is a `SHT_RELA` section and adds a new `ElfN.Rela` entry to it
+        /// Asserts that `rela_shndx` is a `SHT.RELA` section and adds a new `ElfN.Rela` entry to it
         /// with the given field values. Returns the index of the populated entry. Asserts that
         /// capacity for this operation was already guaranteed using `relaEnsureAdditionalCapacity`.
         fn relaAddOneAssumeCapacity(rela_shndx: Index, elf: *const Elf, opts: struct {
@@ -1198,7 +1198,7 @@ const Section = struct {
             }
         }
 
-        /// Asserts that `rela_shndx` is a `SHT_RELA` section and updates the `info.sym` field of
+        /// Asserts that `rela_shndx` is a `SHT.RELA` section and updates the `info.sym` field of
         /// the `ElfN.Rela` entry at the given index. As with `relaAddOneAssumeCapacity`, the symbol
         /// index is a raw `u32`, because it may be an index into `.symtab` or an index into
         /// `.dynsym`. Asserts that `index` is not in the free-list (i.e. is not deleted).
@@ -1223,7 +1223,7 @@ const Section = struct {
             }
         }
 
-        /// Asserts that `rela_shndx` is a `SHT_RELA` section and updates the `offset` field of the
+        /// Asserts that `rela_shndx` is a `SHT.RELA` section and updates the `offset` field of the
         /// `ElfN.Rela` entry at the given index. Asserts that `index` is not in the free-list (i.e.
         /// it is not deleted).
         fn relaSetOffset(rela_shndx: Index, elf: *const Elf, index: RelaIndex, new_offset: u64) void {
@@ -1244,7 +1244,7 @@ const Section = struct {
             }
         }
 
-        /// Asserts that `rela_shndx` is a `SHT_RELA` section and updates the `offset` field of the
+        /// Asserts that `rela_shndx` is a `SHT.RELA` section and updates the `offset` field of the
         /// `ElfN.Rela` entry at the given index, by subtracting `old_base` and adding `new_base`.
         /// Asserts that `index` is not in the free-list (i.e. it is not deleted).
         fn relaAdjustOffset(rela_shndx: Index, elf: *const Elf, index: RelaIndex, old_base: u64, new_base: u64) void {
@@ -1268,7 +1268,7 @@ const Section = struct {
             }
         }
 
-        /// Asserts that `rela_shndx` is a `SHT_RELA` section and updates the `addend` field of the
+        /// Asserts that `rela_shndx` is a `SHT.RELA` section and updates the `addend` field of the
         /// `ElfN.Rela` entry at the given index. Asserts that `index` is not in the free-list (i.e.
         /// it is not deleted).
         fn relaSetAddend(rela_shndx: Index, elf: *const Elf, index: RelaIndex, new_addend: u64) void {
@@ -2105,7 +2105,7 @@ const Reloc = struct {
     /// Back-reference in a doubly-linked list---see `next`.
     prev: Reloc.Index,
     /// If this relocation has a corresponding output relocation, this is its index within the
-    /// appropriate SHT_RELA section (see `relaSection`). If there is no output relocation
+    /// appropriate SHT.RELA section (see `relaSection`). If there is no output relocation
     /// corresponding to this relocation, this is `.none`.
     ///
     /// If we are producing a relocatable, this field is always populated, because all relocations
@@ -3484,14 +3484,14 @@ const GotKey = union(enum) {
     /// Value is the signed offset of the given symbol from the TLS pointer.
     tpoff: Symbol.Id,
 
-    /// Value is the TLS module ID for the given STT_TLS symbol. Alternatively, it may be set to
+    /// Value is the TLS module ID for the given STT.TLS symbol. Alternatively, it may be set to
     /// `Symbol.Id.null` to resolve to the TLS module ID of this module (for TLSLD relocations).
     ///
     /// Alternative
     ///
     /// Used for the first of the two GOT entries generated by a TLSGD relocation.
     tlsgd0: Symbol.Id,
-    /// Value is the offset of the given STT_TLS symbol from the base of the per-module TLS area.
+    /// Value is the offset of the given STT.TLS symbol from the base of the per-module TLS area.
     /// Alternatively, it may be set to `Symbol.Id.null` to resolve to 0 (for TLSLD relocations).
     ///
     /// Used for the second of the two GOT entries generated by a TLSGD relocation.
@@ -3503,10 +3503,10 @@ const GotKey = union(enum) {
 /// of these symbols ends up being referenced by the ELF module we are producing, we need this
 /// information for a few reasons:
 ///
-/// * If an undefined symbol has an external definition with type `STT_FUNC`, we know to create a
+/// * If an undefined symbol has an external definition with type `STT.FUNC`, we know to create a
 ///   PLT entry for it.
 ///
-/// * If an undefined symbol has an external definition with type `STT_OBJECT`, we can create a copy
+/// * If an undefined symbol has an external definition with type `STT.OBJECT`, we can create a copy
 ///   relocation for it if necessary.
 ///
 /// * If an undefined versioned symbol has an external definition, we can add the required entry to
@@ -4149,7 +4149,7 @@ fn addGlobalSymbol(elf: *Elf, opts: Symbol.Global.AddOptions) (error{
 
     const name_ref: Section.Merge.Entry.Ref(.strtab) = try .fromString(opts.name, elf);
 
-    // Create a symbol in a default state: SHN_UNDEF STB_WEAK STV_DEFAULT. After that we'll populate
+    // Create a symbol in a default state: SHN_UNDEF STB.WEAK STV_DEFAULT. After that we'll populate
     // the correct values using `mergeGlobalSymbolVisibility` and `setGlobalSymbolValue`.
     const sym_index: Symbol.Index = @fromBackingInt(@intCast(elf.symtab.items.len));
     elf.symtab.appendAssumeCapacity(.{
@@ -4345,7 +4345,7 @@ fn updateGlobalDynamic(elf: *Elf, orig_gsi: Symbol.Global.Index, force_apply_rel
 
     const visibility: std.elf.STV, const sym_type: std.elf.STT = switch (elf.symPtr(gsi.ptr(elf).symtab_index)) {
         inline else => |sym| info: {
-            // If the symbol is undefined with type `STT_NOTYPE`, but there is a type available in
+            // If the symbol is undefined with type `STT.NOTYPE`, but there is a type available in
             // an input DSO, then use that symbol type!
             if (maybe_dso_global) |dso_global| {
                 if (elf.targetLoad(&sym.shndx) == std.elf.SHN_UNDEF and
@@ -4564,7 +4564,7 @@ fn updateGlobalDynamic(elf: *Elf, orig_gsi: Symbol.Global.Index, force_apply_rel
             break :copy .no;
         };
         if (dso_global.type != .OBJECT) {
-            // We can only create copy relocations for `STT_OBJECT` symbols.
+            // We can only create copy relocations for `STT.OBJECT` symbols.
             break :copy .no;
         }
         // A copy relocation was requested and is possible!
@@ -4900,7 +4900,7 @@ fn mergeGlobalSymbolVisibility(
 
     // We also need to deal with a concept I call "symbol demotion". If a symbol is `STV_HIDDEN` or
     // `STV_INTERNAL`, and we're emitting an ELF module (executable or shared object, as opposed to
-    // a relocatable), then the symbol should be "demoted" to binding `STB_LOCAL` in the output.
+    // a relocatable), then the symbol should be "demoted" to binding `STB.LOCAL` in the output.
     // TODO: after the latest batch of refactors, I'm unsure if this logic should be here anymore. I
     // think it should probably live in `updateGlobalDynamic` instead.
     const old_demoted: bool = switch (old_visibility) {
@@ -4921,9 +4921,9 @@ fn mergeGlobalSymbolVisibility(
         elf.moveDemotedGlobal(gsi);
     }
 }
-/// If a symbol which was STB_GLOBAL/STB_WEAK becomes STB_LOCAL (see `mergeGlobalSymbolVisibility`),
+/// If a symbol which was STB.GLOBAL/STB.WEAK becomes STB.LOCAL (see `mergeGlobalSymbolVisibility`),
 /// the symbol must be moved from the "globals" part of the symtab to the "locals" part, because ELF
-/// requires that all STB_LOCAL symbols in a symbol table appear before any global symbols.
+/// requires that all STB.LOCAL symbols in a symbol table appear before any global symbols.
 fn moveDemotedGlobal(elf: *Elf, gsi: Symbol.Global.Index) void {
     assert(elf.ehdrType() != .REL); // demotion only happens when emitting an ELF module
     const global_ptr = gsi.ptr(elf);
@@ -5080,7 +5080,7 @@ const Symbol = struct {
     const Global = struct {
         status: bitpack struct(u8) {
             /// We cannot reliably recover this information from the symbol table, because symbols
-            /// with visibility `STV_HIDDEN` are "demoted" to `STB_LOCAL` binding, yet we must still
+            /// with visibility `STV_HIDDEN` are "demoted" to `STB.LOCAL` binding, yet we must still
             /// consider them strong or weak for the purposes of the link.
             bind: Symbol.Global.Bind,
             is_common: bool,
@@ -5455,14 +5455,14 @@ const Symbol = struct {
     };
 
     /// A `Symbol.LocalIndex` is a raw index into the symtab like `Symbol.Index`, but it guarantees
-    /// that the symbol in question has STB_LOCAL binding, which guarantees that its symtab index is
+    /// that the symbol in question has STB.LOCAL binding, which guarantees that its symtab index is
     /// stable so can be stored long-term without needing to be updated
     ///
-    /// This is because symbols which have STB_LOCAL binding in the output file gain fixed symtab
+    /// This is because symbols which have STB.LOCAL binding in the output file gain fixed symtab
     /// indices, thanks to a combination of a few factors:
-    /// * We never remove STB_LOCAL symbols
-    /// * There is no symbol ordering requirement *within* the leading range of STB_LOCAL symbols
-    /// * A symbol visibility which demotes a global to STB_LOCAL binding can never be reverted by
+    /// * We never remove STB.LOCAL symbols
+    /// * There is no symbol ordering requirement *within* the leading range of STB.LOCAL symbols
+    /// * A symbol visibility which demotes a global to STB.LOCAL binding can never be reverted by
     ///   a subsequent operation (different visibilities resolve to the "strictest" one)
     const LocalIndex = enum(u32) {
         null = 0,
@@ -7637,11 +7637,11 @@ fn initHeaders(
     }
 
     if (have_dynamic) elf.dynamic = .{
-        .flags = if (elf.options.z_now) std.elf.DF_BIND_NOW else 0,
+        .flags = if (elf.options.z_now) @backingInt(std.elf.DT.Flags{ .BIND_NOW = true }) else 0,
         .flags_1 = flags_1: {
             var flags_1: u32 = 0;
-            if (elf.options.z_now) flags_1 |= std.elf.DF_1_NOW;
-            if (comp.config.output_mode == .Exe and comp.config.pie) flags_1 |= std.elf.DF_1_PIE;
+            if (elf.options.z_now) flags_1 |= @backingInt(std.elf.DT.Flags1{ .NOW = true });
+            if (comp.config.output_mode == .Exe and comp.config.pie) flags_1 |= @backingInt(std.elf.DT.Flags1{ .PIE = true });
             break :flags_1 flags_1;
         },
         .rpath = rpath: {
@@ -8325,7 +8325,7 @@ fn versymSlice(elf: *const Elf) []std.elf.Versym {
     return @ptrCast(@alignCast(raw_slice[0..@intCast(size)]));
 }
 
-/// Although `.gnu.version_d` (the `SHT_VERDEF` section) can have essentially any layout, we always
+/// Although `.gnu.version_d` (the `SHT.VERDEF` section) can have essentially any layout, we always
 /// organize it as an array of contiguous entries where each entry is a single `std.elf.Verdef` with
 /// a single `std.elf.Verdaux`. This type represents a single such entry; the section contents is
 /// then effectively an array of these.
@@ -9093,7 +9093,7 @@ fn loadObject(
                         .GNU_VERSYM,
                         => |sht| return diags.failParse(
                             path,
-                            "section {q} has type SHT_{s} which is illegal in relocatables",
+                            "section {q} has type SHT.{s} which is illegal in relocatables",
                             .{ name, std.enums.tagName(std.elf.SHT, sht) orelse switch (sht) {
                                 .GNU_HASH => "GNU_HASH",
                                 .GNU_VERDEF => "GNU_VERDEF",
@@ -9161,7 +9161,7 @@ fn loadObject(
                         ),
                         error.UnsupportedNobitsSection => return diags.failParse(
                             path,
-                            "unsupported section type SHT_NOBITS for non-bss section {q}",
+                            "unsupported section type SHT.NOBITS for non-bss section {q}",
                             .{name},
                         ),
                     };
@@ -9175,7 +9175,7 @@ fn loadObject(
                         );
                         if (section.shdr.type != .PROGBITS) return diags.failParse(
                             path,
-                            "section {q} has flag SHF_COMPRESSED but is not SHT_PROGBITS",
+                            "section {q} has flag SHF_COMPRESSED but is not SHT.PROGBITS",
                             .{name},
                         );
                     }
@@ -9386,13 +9386,13 @@ fn loadObject(
                         .INIT_ARRAY => {
                             switch (section.shdr.entsize) {
                                 0, class.size() => {},
-                                else => return diags.failParse(path, "bad entsize on SHT_INIT_ARRAY shdr", .{}),
+                                else => return diags.failParse(path, "bad entsize on SHT.INIT_ARRAY shdr", .{}),
                             }
                             if (section.shdr.addralign > class.size()) {
-                                return diags.failParse(path, "bad addralign on SHT_INIT_ARRAY shdr", .{});
+                                return diags.failParse(path, "bad addralign on SHT.INIT_ARRAY shdr", .{});
                             }
                             if (section.shdr.size % class.size() != 0) {
-                                return diags.failParse(path, "bad size on SHT_INIT_ARRAY shdr", .{});
+                                return diags.failParse(path, "bad size on SHT.INIT_ARRAY shdr", .{});
                             }
                             const isi = try elf.addInitFiniArrayInputSectionAssumeCapacity(.{
                                 .shndx = shndx,
@@ -9412,13 +9412,13 @@ fn loadObject(
                         .FINI_ARRAY => {
                             switch (section.shdr.entsize) {
                                 0, class.size() => {},
-                                else => return diags.failParse(path, "bad entsize on SHT_FINI_ARRAY shdr", .{}),
+                                else => return diags.failParse(path, "bad entsize on SHT.FINI_ARRAY shdr", .{}),
                             }
                             if (section.shdr.addralign > class.size()) {
-                                return diags.failParse(path, "bad addralign on SHT_FINI_ARRAY shdr", .{});
+                                return diags.failParse(path, "bad addralign on SHT.FINI_ARRAY shdr", .{});
                             }
                             if (section.shdr.size % class.size() != 0) {
-                                return diags.failParse(path, "bad size on SHT_FINI_ARRAY shdr", .{});
+                                return diags.failParse(path, "bad size on SHT.FINI_ARRAY shdr", .{});
                             }
                             const isi = try elf.addInitFiniArrayInputSectionAssumeCapacity(.{
                                 .shndx = shndx,
@@ -9438,13 +9438,13 @@ fn loadObject(
                         .PREINIT_ARRAY => {
                             switch (section.shdr.entsize) {
                                 0, class.size() => {},
-                                else => return diags.failParse(path, "bad entsize on SHT_PREINIT_ARRAY shdr", .{}),
+                                else => return diags.failParse(path, "bad entsize on SHT.PREINIT_ARRAY shdr", .{}),
                             }
                             if (section.shdr.addralign > class.size()) {
-                                return diags.failParse(path, "bad addralign on SHT_PREINIT_ARRAY shdr", .{});
+                                return diags.failParse(path, "bad addralign on SHT.PREINIT_ARRAY shdr", .{});
                             }
                             if (section.shdr.size % class.size() != 0) {
-                                return diags.failParse(path, "bad size on SHT_PREINIT_ARRAY shdr", .{});
+                                return diags.failParse(path, "bad size on SHT.PREINIT_ARRAY shdr", .{});
                             }
                             const isi = try elf.addInitFiniArrayInputSectionAssumeCapacity(.{
                                 .shndx = shndx,
@@ -9454,7 +9454,7 @@ fn loadObject(
                                     .size = section.shdr.size,
                                 },
                                 .input_section_name = name,
-                                // Unlike `SHT_INIT_ARRAY` and `SHT_FINI_ARRAY`, `SHT_PREINIT_ARRAY`
+                                // Unlike `SHT.INIT_ARRAY` and `SHT.FINI_ARRAY`, `SHT.PREINIT_ARRAY`
                                 // does not support specifying "priority" values via section names
                                 // like `.preinit_array.00000` and `.preinit_array.12345`.
                                 .priorities = null,
@@ -9481,7 +9481,7 @@ fn loadObject(
                         if (symtab_shndx == std.elf.SHN_UNDEF) symtab_shndx = @intCast(shndx);
                         if (symtab_shndx != shndx) return diags.failParse(
                             path,
-                            "multiple SHT_SYMTAB sections",
+                            "multiple SHT.SYMTAB sections",
                             .{},
                         );
                     },
@@ -9494,7 +9494,7 @@ fn loadObject(
                         } else if (section.shdr.link != symtab_shndx) continue;
                         if (symtab_shndx_section) |_| return diags.failParse(
                             path,
-                            "multiple SHT_SYMTAB_SHNDX sections target the same SHT_SYMTAB section",
+                            "multiple SHT.SYMTAB_SHNDX sections target the same SHT.SYMTAB section",
                             .{},
                         );
                         symtab_shndx_section = section;
@@ -9604,7 +9604,7 @@ fn loadObject(
                             std.elf.SHN_UNDEF, std.elf.SHN_ABS, std.elf.SHN_COMMON => {
                                 return diags.failParse(
                                     path,
-                                    "non-section symbol {q} has type STT_SECTION",
+                                    "non-section symbol {q} has type STT.SECTION",
                                     .{
                                         std.mem.sliceTo(
                                             shstrtab[sections[input_symbol.shndx].shdr.name..],
@@ -9621,7 +9621,7 @@ fn loadObject(
                         .COMMON => switch (input_symbol.shndx) {
                             else => return diags.failParse(
                                 path,
-                                "non-common symbol {q} has type STT_COMMON",
+                                "non-common symbol {q} has type STT.COMMON",
                                 .{name},
                             ),
                             std.elf.SHN_COMMON => .COMMON,
@@ -9670,14 +9670,14 @@ fn loadObject(
                             if (input_symbol.info.bind != .GLOBAL) {
                                 return diags.failParse(
                                     path,
-                                    "common symbol {q} must have bind STB_GLOBAL",
+                                    "common symbol {q} must have bind STB.GLOBAL",
                                     .{name},
                                 );
                             }
                             if (sym_type != .COMMON and sym_type != .OBJECT) {
                                 return diags.failParse(
                                     path,
-                                    "common symbol {q} must have type STT_COMMON or STT_OBJECT",
+                                    "common symbol {q} must have type STT.COMMON or STT.OBJECT",
                                     .{name},
                                 );
                             }
@@ -9780,7 +9780,7 @@ fn loadObject(
                         defer relocs_trace.end();
 
                         if (symtab_shndx == std.elf.SHN_UNDEF or rel_sec.shdr.link != symtab_shndx) {
-                            return diags.failParse(path, "relocation section does not link to SHT_SYMTAB section", .{});
+                            return diags.failParse(path, "relocation section does not link to SHT.SYMTAB section", .{});
                         }
                         if (rel_sec.shdr.info == std.elf.SHN_UNDEF or rel_sec.shdr.info >= shnum) {
                             return diags.failParse(
@@ -9809,7 +9809,7 @@ fn loadObject(
                                     switch (placement) {
                                         else => unreachable,
                                         .merge => "SHF_MERGE",
-                                        .nobits => "SHT_NOBITS",
+                                        .nobits => "SHT.NOBITS",
                                     },
                                     std.mem.sliceTo(shstrtab[loc_sec.shdr.name..], 0),
                                 },
@@ -10031,38 +10031,38 @@ fn loadDso(
                         .GNU_VERSYM => &opt_versym,
                     };
                     if (ptr.* != null) {
-                        return diags.failParse(path, "multiple SHT_{t} sections", .{sh.type});
+                        return diags.failParse(path, "multiple SHT.{t} sections", .{sh.type});
                     }
                     ptr.* = .{ .shndx = @intCast(shndx), .sh = sh };
                 }
 
                 const dynamic = opt_dynamic orelse {
-                    return diags.failParse(path, "missing SHT_DYNAMIC section", .{});
+                    return diags.failParse(path, "missing SHT.DYNAMIC section", .{});
                 };
                 const dynsym = opt_dynsym orelse {
-                    return diags.failParse(path, "missing SHT_DYNSYM section", .{});
+                    return diags.failParse(path, "missing SHT.DYNSYM section", .{});
                 };
 
                 const dynstr_shndx = dynamic.sh.link;
                 if (dynstr_shndx >= shnum) {
-                    return diags.failParse(path, "SHT_DYNAMIC section does not link to a valid section", .{});
+                    return diags.failParse(path, "SHT.DYNAMIC section does not link to a valid section", .{});
                 }
                 try fr.seekTo(ehdr.shoff + dynstr_shndx * ehdr.shentsize);
                 const dynstr_sh = try r.peekStruct(ElfN.Shdr, target_endian);
                 if (dynstr_sh.type != .STRTAB) {
-                    return diags.failParse(path, "SHT_DYNAMIC section does not link to a SHT_STRTAB section", .{});
+                    return diags.failParse(path, "SHT.DYNAMIC section does not link to a SHT.STRTAB section", .{});
                 }
 
                 // Validate all the other shdr `link` fields. After this we won't need the shndx
                 // values for anything else.
                 if (dynsym.sh.link != dynstr_shndx) {
-                    return diags.failParse(path, "SHT_DYNSYM section does not link to the dynamic string table section", .{});
+                    return diags.failParse(path, "SHT.DYNSYM section does not link to the dynamic string table section", .{});
                 }
                 if (opt_verdef) |verdef| if (verdef.sh.link != dynstr_shndx) {
-                    return diags.failParse(path, "SHT_GNU_VERDEF section does not link to the dynamic string table section", .{});
+                    return diags.failParse(path, "SHT.GNU_VERDEF section does not link to the dynamic string table section", .{});
                 };
                 if (opt_versym) |versym| if (versym.sh.link != dynsym.shndx) {
-                    return diags.failParse(path, "SHT_GNU_VERSYM section does not link to the dynamic symbol table section", .{});
+                    return diags.failParse(path, "SHT.GNU_VERSYM section does not link to the dynamic symbol table section", .{});
                 };
 
                 break :shdr .{
@@ -10075,7 +10075,7 @@ fn loadDso(
             };
 
             if (shdr.dynamic.entsize != @sizeOf(ElfN.Addr) * 2) {
-                return diags.failParse(path, "bad SHT_DYNAMIC section entsize", .{});
+                return diags.failParse(path, "bad SHT.DYNAMIC section entsize", .{});
             }
             const dynnum = std.math.divExact(
                 u32,
@@ -10083,7 +10083,7 @@ fn loadDso(
                 @sizeOf(ElfN.Addr) * 2,
             ) catch return diags.failParse(
                 path,
-                "SHT_DYNAMIC section size (0x{x}) is not a multiple of entsize (0x{x})",
+                "SHT.DYNAMIC section size (0x{x}) is not a multiple of entsize (0x{x})",
                 .{ shdr.dynamic.size, @sizeOf(ElfN.Addr) * 2 },
             );
 
@@ -10109,7 +10109,7 @@ fn loadDso(
                 const versym_sh = shdr.versym orelse break :versym &.{};
                 if (versym_sh.size != symnum * 2) return diags.failParse(
                     path,
-                    "SHT_GNU_VERSYM section has invalid size (expected 0x{x}, got 0x{x})",
+                    "SHT.GNU_VERSYM section has invalid size (expected 0x{x}, got 0x{x})",
                     .{ symnum * 2, versym_sh.size },
                 );
                 const versym = try gpa.alloc(std.elf.Versym, symnum);
@@ -10131,7 +10131,7 @@ fn loadDso(
 
                 const num_versions = verdef_sh.info;
                 if (num_versions > std.math.maxInt(u16)) {
-                    return diags.failParse(path, "entry count of SHT_GNU_VERDEF section is too large", .{});
+                    return diags.failParse(path, "entry count of SHT.GNU_VERDEF section is too large", .{});
                 }
 
                 // First pass: find the largest version index, because they're not actually indices,
@@ -10190,12 +10190,12 @@ fn loadDso(
             };
             defer gpa.free(verdef);
 
-            // Find the DT_SONAME dynamic entry so that it can become our DT_NEEDED entry.
+            // Find the DT.SONAME dynamic entry so that it can become our DT.NEEDED entry.
             try fr.seekTo(shdr.dynamic.offset);
             const soname: []const u8 = for (0..dynnum) |_| {
                 const tag = try r.takeInt(ElfN.Addr, target_endian);
                 const val = try r.takeInt(ElfN.Addr, target_endian);
-                if (tag == std.elf.DT_SONAME) {
+                if (tag == @backingInt(std.elf.DT.SONAME)) {
                     // val is a dynstr index
                     if (val >= dynstr.len) {
                         return diags.failParse(path, "bad soname string", .{});
@@ -10224,7 +10224,7 @@ fn loadDso(
                     else => continue,
                     .GLOBAL, .WEAK, .GNU_UNIQUE => {},
                 }
-                // STV_HIDDEN/STV_INTERNAL symbols should be marked as STB_LOCAL and hence skipped
+                // STV_HIDDEN/STV_INTERNAL symbols should be marked as STB.LOCAL and hence skipped
                 // above, but we might as well double-check.
                 switch (sym.other.visibility) {
                     .HIDDEN, .INTERNAL => continue,
@@ -11043,74 +11043,74 @@ fn flushDynamic(elf: *Elf) void {
                 dynamic_entries[dynamic_index..][0..elf.needed.count()],
                 elf.needed.keys(),
             ) |*dynamic_entry, needed| {
-                dynamic_entry.* = .{ std.elf.DT_NEEDED, @backingInt(needed) };
+                dynamic_entry.* = .{ @backingInt(std.elf.DT.NEEDED), @backingInt(needed) };
             }
             dynamic_index += elf.needed.count();
 
             if (elf.dynamic.soname.entry != .empty) {
-                dynamic_entries[dynamic_index] = .{ std.elf.DT_SONAME, @backingInt(elf.dynamic.soname) };
+                dynamic_entries[dynamic_index] = .{ @backingInt(std.elf.DT.SONAME), @backingInt(elf.dynamic.soname) };
                 dynamic_index += 1;
             }
             if (elf.dynamic.rpath.entry != .empty) {
-                dynamic_entries[dynamic_index] = .{ std.elf.DT_RUNPATH, @backingInt(elf.dynamic.rpath) };
+                dynamic_entries[dynamic_index] = .{ @backingInt(std.elf.DT.RUNPATH), @backingInt(elf.dynamic.rpath) };
                 dynamic_index += 1;
             }
             if (elf.dynamic.flags != 0) {
-                dynamic_entries[dynamic_index] = .{ std.elf.DT_FLAGS, elf.dynamic.flags };
+                dynamic_entries[dynamic_index] = .{ @backingInt(std.elf.DT.FLAGS), elf.dynamic.flags };
                 dynamic_index += 1;
             }
             if (elf.dynamic.flags_1 != 0) {
-                dynamic_entries[dynamic_index] = .{ std.elf.DT_FLAGS_1, elf.dynamic.flags_1 };
+                dynamic_entries[dynamic_index] = .{ @backingInt(std.elf.DT.FLAGS_1), elf.dynamic.flags_1 };
                 dynamic_index += 1;
             }
             if (comp.config.output_mode == .Exe) {
-                dynamic_entries[dynamic_index] = .{ std.elf.DT_DEBUG, 0 };
+                dynamic_entries[dynamic_index] = .{ @backingInt(std.elf.DT.DEBUG), 0 };
                 dynamic_index += 1;
             }
             if (elf.textrel_count > 0) {
-                dynamic_entries[dynamic_index] = .{ std.elf.DT_TEXTREL, 0 };
+                dynamic_entries[dynamic_index] = .{ @backingInt(std.elf.DT.TEXTREL), 0 };
                 dynamic_index += 1;
             }
             if (elf.shndx.init_array != .UNDEF) {
                 dynamic_entries[dynamic_index..][0..2].* = .{
-                    .{ std.elf.DT_INIT_ARRAY, @intCast(elf.shndx.init_array.vaddr(elf)) },
-                    .{ std.elf.DT_INIT_ARRAYSZ, @intCast(elf.shndx.init_array.size(elf)) },
+                    .{ @backingInt(std.elf.DT.INIT_ARRAY), @intCast(elf.shndx.init_array.vaddr(elf)) },
+                    .{ @backingInt(std.elf.DT.INIT_ARRAYSZ), @intCast(elf.shndx.init_array.size(elf)) },
                 };
                 dynamic_index += 2;
             }
             if (elf.shndx.fini_array != .UNDEF) {
                 dynamic_entries[dynamic_index..][0..2].* = .{
-                    .{ std.elf.DT_FINI_ARRAY, @intCast(elf.shndx.fini_array.vaddr(elf)) },
-                    .{ std.elf.DT_FINI_ARRAYSZ, @intCast(elf.shndx.fini_array.size(elf)) },
+                    .{ @backingInt(std.elf.DT.FINI_ARRAY), @intCast(elf.shndx.fini_array.vaddr(elf)) },
+                    .{ @backingInt(std.elf.DT.FINI_ARRAYSZ), @intCast(elf.shndx.fini_array.size(elf)) },
                 };
                 dynamic_index += 2;
             }
             if (elf.shndx.preinit_array != .UNDEF) {
                 dynamic_entries[dynamic_index..][0..2].* = .{
-                    .{ std.elf.DT_PREINIT_ARRAY, @intCast(elf.shndx.preinit_array.vaddr(elf)) },
-                    .{ std.elf.DT_PREINIT_ARRAYSZ, @intCast(elf.shndx.preinit_array.size(elf)) },
+                    .{ @backingInt(std.elf.DT.PREINIT_ARRAY), @intCast(elf.shndx.preinit_array.vaddr(elf)) },
+                    .{ @backingInt(std.elf.DT.PREINIT_ARRAYSZ), @intCast(elf.shndx.preinit_array.size(elf)) },
                 };
                 dynamic_index += 2;
             }
             if (use_plt) {
-                // The `DT_PLTGOT` entry usually points to `.got.plt`, but on targets where that
+                // The `DT.PLTGOT` entry usually points to `.got.plt`, but on targets where that
                 // section does not exist it instead points to `.plt`.
                 const pltgot_shndx: Section.Index = switch (elf.targetPltInfo().got_plt != null) {
                     true => elf.shndx.got_plt,
                     false => elf.shndx.plt,
                 };
                 dynamic_entries[dynamic_index..][0..4].* = .{
-                    .{ std.elf.DT_JMPREL, @intCast(elf.shndx.rela_plt.vaddr(elf)) },
-                    .{ std.elf.DT_PLTGOT, @intCast(pltgot_shndx.vaddr(elf)) },
-                    .{ std.elf.DT_PLTRELSZ, @intCast(elf.shndx.rela_plt.size(elf)) },
-                    .{ std.elf.DT_PLTREL, std.elf.DT_RELA },
+                    .{ @backingInt(std.elf.DT.JMPREL), @intCast(elf.shndx.rela_plt.vaddr(elf)) },
+                    .{ @backingInt(std.elf.DT.PLTGOT), @intCast(pltgot_shndx.vaddr(elf)) },
+                    .{ @backingInt(std.elf.DT.PLTRELSZ), @intCast(elf.shndx.rela_plt.size(elf)) },
+                    .{ @backingInt(std.elf.DT.PLTREL), @backingInt(std.elf.DT.RELA) },
                 };
                 dynamic_index += 4;
             }
             if (elf.verneed.count() > 0) {
                 dynamic_entries[dynamic_index..][0..2].* = .{
-                    .{ std.elf.DT_VERNEED, @intCast(elf.shndx.gnu_version_r.vaddr(elf)) },
-                    .{ std.elf.DT_VERNEEDNUM, verneed_num: {
+                    .{ @backingInt(std.elf.DT.VERNEED), @intCast(elf.shndx.gnu_version_r.vaddr(elf)) },
+                    .{ @backingInt(std.elf.DT.VERNEEDNUM), verneed_num: {
                         const shdr = @field(elf.shdrPtr(elf.shndx.gnu_version_r), @tagName(class));
                         break :verneed_num elf.targetLoad(&shdr.info);
                     } },
@@ -11119,26 +11119,26 @@ fn flushDynamic(elf: *Elf) void {
             }
             {
                 // We need `verdef` even if no versioned symbols are defined because we are emitting
-                // a `DT_VERSYM` which will define symbols using `VER_NDX_GLOBAL`. We could omit
-                // this if we also omitted `DT_VERSYM`.
+                // a `DT.VERSYM` which will define symbols using `VER_NDX_GLOBAL`. We could omit
+                // this if we also omitted `DT.VERSYM`.
                 dynamic_entries[dynamic_index..][0..2].* = .{
-                    .{ std.elf.DT_VERDEF, @intCast(elf.shndx.gnu_version_d.vaddr(elf)) },
-                    .{ std.elf.DT_VERDEFNUM, @intCast(elf.verdef.count() + 1) },
+                    .{ @backingInt(std.elf.DT.VERDEF), @intCast(elf.shndx.gnu_version_d.vaddr(elf)) },
+                    .{ @backingInt(std.elf.DT.VERDEFNUM), @intCast(elf.verdef.count() + 1) },
                 };
                 dynamic_index += 2;
             }
 
             dynamic_entries[dynamic_index..][0..10].* = .{
-                .{ std.elf.DT_RELA, @intCast(elf.shndx.rela_dyn.vaddr(elf)) },
-                .{ std.elf.DT_RELASZ, @intCast(elf.shndx.rela_dyn.size(elf)) },
-                .{ std.elf.DT_RELAENT, @sizeOf(ElfN.Rela) },
-                .{ std.elf.DT_SYMTAB, @intCast(elf.shndx.dynsym.vaddr(elf)) },
-                .{ std.elf.DT_SYMENT, @sizeOf(ElfN.Sym) },
-                .{ std.elf.DT_STRTAB, @intCast(elf.shndx.dynstr.vaddr(elf)) },
-                .{ std.elf.DT_STRSZ, @intCast(elf.shndx.dynstr.size(elf)) },
-                .{ std.elf.DT_VERSYM, @intCast(elf.shndx.gnu_version.vaddr(elf)) },
-                .{ std.elf.DT_HASH, @intCast(elf.shndx.hash.vaddr(elf)) },
-                .{ std.elf.DT_NULL, 0 },
+                .{ @backingInt(std.elf.DT.RELA), @intCast(elf.shndx.rela_dyn.vaddr(elf)) },
+                .{ @backingInt(std.elf.DT.RELASZ), @intCast(elf.shndx.rela_dyn.size(elf)) },
+                .{ @backingInt(std.elf.DT.RELAENT), @sizeOf(ElfN.Rela) },
+                .{ @backingInt(std.elf.DT.SYMTAB), @intCast(elf.shndx.dynsym.vaddr(elf)) },
+                .{ @backingInt(std.elf.DT.SYMENT), @sizeOf(ElfN.Sym) },
+                .{ @backingInt(std.elf.DT.STRTAB), @intCast(elf.shndx.dynstr.vaddr(elf)) },
+                .{ @backingInt(std.elf.DT.STRSZ), @intCast(elf.shndx.dynstr.size(elf)) },
+                .{ @backingInt(std.elf.DT.VERSYM), @intCast(elf.shndx.gnu_version.vaddr(elf)) },
+                .{ @backingInt(std.elf.DT.HASH), @intCast(elf.shndx.hash.vaddr(elf)) },
+                .{ @backingInt(std.elf.DT.NULL), 0 },
             };
             dynamic_index += 10;
 
@@ -11469,7 +11469,7 @@ fn addRelocAssumeCapacity(
                 .PCPLT10,
                 => return error.UnimplementedRelocation,
 
-                // Does not patch any bytes. Together with `STT_SPARC_REGISTER`, this is used to indicate that an object
+                // Does not patch any bytes. Together with `STT.SPARC_REGISTER`, this is used to indicate that an object
                 // file owns a global register and what value it should be initialized to. I don't think this sees any
                 // real-world use.
                 .REGISTER => return error.UnimplementedRelocation,
@@ -11990,7 +11990,7 @@ fn updateGotEntry(elf: *Elf, got_index: usize) void {
 /// returns `.not_alloc`.
 ///
 /// Otherwise, returns `.ok_textrel` if placing a dynamic relocation in this node requires the
-/// presence of a `DT_TEXTREL` dynamic entry, or `.ok` otherwise.
+/// presence of a `DT.TEXTREL` dynamic entry, or `.ok` otherwise.
 fn nodeAllowsDynamicReloc(
     elf: *const Elf,
     node: MappedFile.Node.Index,
@@ -13454,7 +13454,7 @@ fn updateSegmentLoadAddresses(elf: *Elf) std.mem.Allocator.Error!void {
                 elf.targetStore(&ph.@"align", @intCast(ph_align.toByteUnits()));
 
                 // The size of the segment in memory is equal to the size of the segment in the file
-                // plus the size of any `SHT_NOBITS` section(s) at the end of the segment.
+                // plus the size of any `SHT.NOBITS` section(s) at the end of the segment.
                 const ph_memsz: u64 = memsz: {
                     _, const file_size: u64 = segment_ni.location(&elf.mf).resolve(&elf.mf);
                     if (segment_ni == elf.ni.data) {
@@ -14818,7 +14818,7 @@ fn allocNobitsSpace(
     @"align": Alignment,
     size: u64,
 ) Error!u64 {
-    assert(shndx.ptr(elf).node == .none); // must be a SHT_NOBITS section
+    assert(shndx.ptr(elf).node == .none); // must be a SHT.NOBITS section
     try shndx.ensureAligned(elf, @"align");
     switch (elf.shdrPtr(shndx)) {
         inline else => |shdr| {

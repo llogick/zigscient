@@ -4156,7 +4156,7 @@ pub const dl_phdr_info = switch (native_os) {
     .emscripten => emscripten.dl_phdr_info,
     .freebsd => extern struct {
         /// Module relocation base.
-        addr: std.elf.Addr,
+        addr: std.elf.ElfN.Addr,
         /// Module name.
         name: ?[*:0]const u8,
         /// Pointer to module's phdr.
@@ -4171,7 +4171,7 @@ pub const dl_phdr_info = switch (native_os) {
         tls_data: ?*anyopaque,
     },
     .illumos => extern struct {
-        addr: std.elf.Addr,
+        addr: std.elf.ElfN.Addr,
         name: ?[*:0]const u8,
         phdr: [*]std.elf.ElfN.Phdr,
         phnum: std.elf.Half,
@@ -7451,7 +7451,7 @@ pub const dirent = switch (native_os) {
         off: off_t,
         /// Length of this record.
         reclen: u16,
-        /// File type, one of DT_.
+        /// File type, one of DT.
         type: u8,
         pad0: u8 = 0,
         /// Length of the name member.

@@ -1466,9 +1466,9 @@ pub const Step = extern struct {
         pub const SectionFlags = bitpack struct(u9) {
             /// add SHF_ALLOC
             alloc: bool = false,
-            /// if section is SHT_NOBITS, set SHT_PROGBITS, otherwise do nothing
+            /// if section is SHT.NOBITS, set SHT.PROGBITS, otherwise do nothing
             contents: bool = false,
-            /// if section is SHT_NOBITS, set SHT_PROGBITS, otherwise do nothing (same as contents)
+            /// if section is SHT.NOBITS, set SHT.PROGBITS, otherwise do nothing (same as contents)
             load: bool = false,
             /// readonly: clear default SHF_WRITE flag
             readonly: bool = false,

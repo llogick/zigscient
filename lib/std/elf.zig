@@ -717,17 +717,17 @@ pub const DT_MIPS_PLTGOT = 0x70000032;
 pub const DT_MIPS_RWPLT = 0x70000034;
 pub const DT_MIPS_RLD_MAP_REL = 0x70000035;
 pub const DT_MIPS_NUM = 0x36;
-pub const DT_ALPHA_PLTRO = (DT_LOPROC + 0);
+pub const DT_ALPHA_PLTRO = (DT.LOPROC + 0);
 pub const DT_ALPHA_NUM = 1;
-pub const DT_PPC_GOT = (DT_LOPROC + 0);
-pub const DT_PPC_OPT = (DT_LOPROC + 1);
+pub const DT_PPC_GOT = (DT.LOPROC + 0);
+pub const DT_PPC_OPT = (DT.LOPROC + 1);
 pub const DT_PPC_NUM = 2;
-pub const DT_PPC64_GLINK = (DT_LOPROC + 0);
-pub const DT_PPC64_OPD = (DT_LOPROC + 1);
-pub const DT_PPC64_OPDSZ = (DT_LOPROC + 2);
-pub const DT_PPC64_OPT = (DT_LOPROC + 3);
+pub const DT_PPC64_GLINK = (DT.LOPROC + 0);
+pub const DT_PPC64_OPD = (DT.LOPROC + 1);
+pub const DT_PPC64_OPDSZ = (DT.LOPROC + 2);
+pub const DT_PPC64_OPT = (DT.LOPROC + 3);
 pub const DT_PPC64_NUM = 4;
-pub const DT_IA_64_PLT_RESERVE = (DT_LOPROC + 0);
+pub const DT_IA_64_PLT_RESERVE = (DT.LOPROC + 0);
 pub const DT_IA_64_NUM = 1;
 pub const DT_XTENSA_GOT_LOC_OFF = 0x70000000;
 pub const DT_XTENSA_GOT_LOC_SZ = 0x70000001;
@@ -1297,20 +1297,20 @@ pub const Header = struct {
 
     /// If this function fails, seek position of `r` is unchanged.
     pub fn read(r: *Io.Reader) ReadError!Header {
-        const buf = try r.peek(@sizeOf(Elf64_Ehdr));
+        const buf = try r.peek(@sizeOf(Elf64.Ehdr));
 
         if (!mem.eql(u8, buf[0..4], MAGIC)) return error.InvalidElfMagic;
         if (buf[EI.VERSION] != 1) return error.InvalidElfVersion;
 
         const endian: Endian = switch (buf[EI.DATA]) {
-            ELFDATA2LSB => .little,
-            ELFDATA2MSB => .big,
+            @backingInt(DATA.@"2LSB") => .little,
+            @backingInt(DATA.@"2MSB") => .big,
             else => return error.InvalidElfEndian,
         };
 
         return switch (buf[EI.CLASS]) {
-            ELFCLASS32 => .init(try r.takeStruct(Elf32_Ehdr, endian), endian),
-            ELFCLASS64 => .init(try r.takeStruct(Elf64_Ehdr, endian), endian),
+            @backingInt(CLASS.@"32") => .init(try r.takeStruct(Elf32.Ehdr, endian), endian),
+            @backingInt(CLASS.@"64") => .init(try r.takeStruct(Elf64.Ehdr, endian), endian),
             else => return error.InvalidElfClass,
         };
     }
@@ -1320,23 +1320,23 @@ pub const Header = struct {
         comptime assert(@typeInfo(OSABI).@"enum".mode == .nonexhaustive);
         return .{
             .is_64 = switch (@TypeOf(hdr)) {
-                Elf32_Ehdr => false,
-                Elf64_Ehdr => true,
+                Elf32.Ehdr => false,
+                Elf64.Ehdr => true,
                 else => @compileError("bad type"),
             },
             .endian = endian,
-            .os_abi = @fromBackingInt(@intCast(hdr.e_ident[EI.OSABI])),
-            .abi_version = hdr.e_ident[EI.ABIVERSION],
-            .type = hdr.e_type,
-            .machine = hdr.e_machine,
-            .entry = hdr.e_entry,
-            .phoff = hdr.e_phoff,
-            .shoff = hdr.e_shoff,
-            .phentsize = hdr.e_phentsize,
-            .phnum = hdr.e_phnum,
-            .shentsize = hdr.e_shentsize,
-            .shnum = hdr.e_shnum,
-            .shstrndx = hdr.e_shstrndx,
+            .os_abi = hdr.ident.osabi,
+            .abi_version = hdr.ident.abiversion,
+            .type = hdr.type,
+            .machine = hdr.machine,
+            .entry = hdr.entry,
+            .phoff = hdr.phoff,
+            .shoff = hdr.shoff,
+            .phentsize = hdr.phentsize,
+            .phnum = hdr.phnum,
+            .shentsize = hdr.shentsize,
+            .shnum = hdr.shnum,
+            .shstrndx = hdr.shstrndx,
         };
     }
 };
@@ -1411,11 +1411,11 @@ pub const SectionHeaderIterator = struct {
     file_reader: *Io.File.Reader,
     index: usize = 0,
 
-    pub fn next(it: *SectionHeaderIterator) !?Elf64_Shdr {
+    pub fn next(it: *SectionHeaderIterator) !?Elf64.Shdr {
         if (it.index >= it.shnum) return null;
         defer it.index += 1;
 
-        const size: u64 = if (it.is_64) @sizeOf(Elf64_Shdr) else @sizeOf(Elf32_Shdr);
+        const size: u64 = if (it.is_64) @sizeOf(Elf64.Shdr) else @sizeOf(Elf32.Shdr);
         const offset = it.shoff + size * it.index;
         try it.file_reader.seekTo(offset);
 
@@ -1432,11 +1432,11 @@ pub const SectionHeaderBufferIterator = struct {
     buf: []const u8,
     index: usize = 0,
 
-    pub fn next(it: *SectionHeaderBufferIterator) !?Elf64_Shdr {
+    pub fn next(it: *SectionHeaderBufferIterator) !?Elf64.Shdr {
         if (it.index >= it.shnum) return null;
         defer it.index += 1;
 
-        const size: u64 = if (it.is_64) @sizeOf(Elf64_Shdr) else @sizeOf(Elf32_Shdr);
+        const size: u64 = if (it.is_64) @sizeOf(Elf64.Shdr) else @sizeOf(Elf32.Shdr);
         const offset = it.shoff + size * it.index;
         if (offset > it.buf.len) return error.EndOfStream;
         var reader = Io.Reader.fixed(it.buf[@intCast(offset)..]);
@@ -1445,24 +1445,24 @@ pub const SectionHeaderBufferIterator = struct {
     }
 };
 
-pub fn takeSectionHeader(reader: *Io.Reader, is_64: bool, endian: Endian) !Elf64_Shdr {
+pub fn takeSectionHeader(reader: *Io.Reader, is_64: bool, endian: Endian) !Elf64.Shdr {
     if (is_64) {
-        const shdr = try reader.takeStruct(Elf64_Shdr, endian);
+        const shdr = try reader.takeStruct(Elf64.Shdr, endian);
         return shdr;
     }
 
-    const shdr = try reader.takeStruct(Elf32_Shdr, endian);
+    const shdr = try reader.takeStruct(Elf32.Shdr, endian);
     return .{
-        .sh_name = shdr.sh_name,
-        .sh_type = shdr.sh_type,
-        .sh_flags = shdr.sh_flags,
-        .sh_addr = shdr.sh_addr,
-        .sh_offset = shdr.sh_offset,
-        .sh_size = shdr.sh_size,
-        .sh_link = shdr.sh_link,
-        .sh_info = shdr.sh_info,
-        .sh_addralign = shdr.sh_addralign,
-        .sh_entsize = shdr.sh_entsize,
+        .name = shdr.name,
+        .type = shdr.type,
+        .flags = .{ .shf = shdr.flags.shf },
+        .addr = shdr.addr,
+        .offset = shdr.offset,
+        .size = shdr.size,
+        .link = shdr.link,
+        .info = shdr.info,
+        .addralign = shdr.addralign,
+        .entsize = shdr.entsize,
     };
 }
 
@@ -1474,9 +1474,9 @@ pub const DynamicSectionIterator = struct {
 
     file_reader: *Io.File.Reader,
 
-    pub fn next(it: *DynamicSectionIterator) !?Elf64_Dyn {
+    pub fn next(it: *DynamicSectionIterator) !?Elf64.Dyn {
         if (it.offset >= it.end_offset) return null;
-        const size: u64 = if (it.is_64) @sizeOf(Elf64_Dyn) else @sizeOf(Elf32_Dyn);
+        const size: u64 = if (it.is_64) @sizeOf(Elf64.Dyn) else @sizeOf(Elf32.Dyn);
         defer it.offset += size;
         try it.file_reader.seekTo(it.offset);
         return try takeDynamicSection(&it.file_reader.interface, it.is_64, it.endian);
@@ -1491,25 +1491,25 @@ pub const DynamicSectionBufferIterator = struct {
 
     buf: []const u8,
 
-    pub fn next(it: *DynamicSectionBufferIterator) !?Elf64_Dyn {
+    pub fn next(it: *DynamicSectionBufferIterator) !?Elf64.Dyn {
         if (it.offset >= it.end_offset) return null;
-        const size: u64 = if (it.is_64) @sizeOf(Elf64_Dyn) else @sizeOf(Elf32_Dyn);
+        const size: u64 = if (it.is_64) @sizeOf(Elf64.Dyn) else @sizeOf(Elf32.Dyn);
         defer it.offset += size;
         var reader: std.Io.Reader = .fixed(it.buf[it.offset..]);
         return try takeDynamicSection(&reader, it.is_64, it.endian);
     }
 };
 
-pub fn takeDynamicSection(reader: *Io.Reader, is_64: bool, endian: Endian) !Elf64_Dyn {
+pub fn takeDynamicSection(reader: *Io.Reader, is_64: bool, endian: Endian) !Elf64.Dyn {
     if (is_64) {
-        const dyn = try reader.takeStruct(Elf64_Dyn, endian);
+        const dyn = try reader.takeStruct(Elf64.Dyn, endian);
         return dyn;
     }
 
-    const dyn = try reader.takeStruct(Elf32_Dyn, endian);
+    const dyn = try reader.takeStruct(Elf32.Dyn, endian);
     return .{
-        .d_tag = dyn.d_tag,
-        .d_val = dyn.d_val,
+        .tag = .{ .dt = dyn.tag.dt },
+        .val = dyn.val,
     };
 }
 
@@ -1774,7 +1774,7 @@ pub const Elf32_Section = u16;
 pub const Elf64_Section = u16;
 /// Deprecated, use `std.elf.Elf32.Ehdr`
 pub const Elf32_Ehdr = extern struct {
-    e_ident: [EI_NIDENT]u8,
+    e_ident: [EI.NIDENT]u8,
     e_type: ET,
     e_machine: EM,
     e_version: Word,
@@ -3115,7 +3115,7 @@ pub const R_AARCH64 = enum(u32) {
     P32_TLS_TPREL = 186,
     /// TLS Descriptor.
     P32_TLSDESC = 187,
-    /// STT_GNU_IFUNC relocation.
+    /// STT.GNU_IFUNC relocation.
     P32_IRELATIVE = 188,
     /// LP64 AArch64 relocs.
     /// Direct 64 bit.
@@ -3360,7 +3360,7 @@ pub const R_AARCH64 = enum(u32) {
     TLS_TPREL = 1030,
     /// TLS Descriptor.
     TLSDESC = 1031,
-    /// STT_GNU_IFUNC relocation.
+    /// STT.GNU_IFUNC relocation.
     IRELATIVE = 1032,
     _,
 };

@@ -2932,7 +2932,7 @@ pub const DynamicLinker = struct {
                 .riscv64,
                 .thumb,
                 .x86_64,
-                => init("ld.so.1"), // Fuchsia is unusual in that `DT_INTERP` is just a basename.
+                => init("ld.so.1"), // Fuchsia is unusual in that `DT.INTERP` is just a basename.
                 else => none,
             },
 

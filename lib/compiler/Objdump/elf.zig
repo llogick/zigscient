@@ -200,18 +200,18 @@ pub fn dump(d: *Objdump) Objdump.Error!void {
     };
     assert(std.mem.eql(u8, &ident.magic, std.elf.MAGIC)); // checked by `identify`
     switch (ident.class) {
-        .NONE => return d.fail("unsupported EI_CLASS value 'ELFCLASSNONE'", .{}),
-        _ => return d.fail("unknown EI_CLASS value '{d}'", .{ident.class}),
+        .NONE => return d.fail("unsupported EI.CLASS value 'CLASS.NONE'", .{}),
+        _ => return d.fail("unknown EI.CLASS value '{d}'", .{ident.class}),
         .@"32", .@"64" => {},
     }
     const endian: std.lang.Endian = switch (ident.data) {
-        .NONE => return d.fail("unsupported EI_DATA value 'ELFDATANONE'", .{}),
-        _ => return d.fail("unknown EI_DATA value '{d}'", .{ident.data}),
+        .NONE => return d.fail("unsupported EI.DATA value 'DATA.NONE'", .{}),
+        _ => return d.fail("unknown EI.DATA value '{d}'", .{ident.data}),
         .@"2LSB" => .little,
         .@"2MSB" => .big,
     };
     if (ident.version != 1) {
-        return d.fail("unknown EI_VERSION value '{d}'", .{ident.version});
+        return d.fail("unknown EI.VERSION value '{d}'", .{ident.version});
     }
 
     switch (ident.class) {
@@ -498,7 +498,7 @@ fn scanSections(
         };
     }
 
-    // Load the contents of all `SHT_STRTAB` sections. We do this first so that we can load the
+    // Load the contents of all `SHT.STRTAB` sections. We do this first so that we can load the
     // section names from the shstrtab section.
     for (sections, 0..) |*section, shndx| {
         if (section.type != .STRTAB) continue;
@@ -1153,7 +1153,7 @@ fn scanDynamicSection(
                 all_sections[section.link].type == .STRTAB and
                 dyn.val != all_sections[section.link].addr)
             {
-                try d.warn("DT_STRTAB entry at index '{d}' in {t} section {q} does not match address of linked {t} section {q}", .{
+                try d.warn("DT.STRTAB entry at index '{d}' in {t} section {q} does not match address of linked {t} section {q}", .{
                     entry_index,
                     section.type,
                     section.name,
@@ -1165,18 +1165,18 @@ fn scanDynamicSection(
             else => {},
         }
     } else n: {
-        try d.warn("{t} section {q} has no terminating DT_NULL entry", .{
+        try d.warn("{t} section {q} has no terminating DT.NULL entry", .{
             section.type, section.name,
         });
         break :n max_entries;
     };
     section.contents = .{ .dynamic = entries[0..num_entries] };
 
-    // If the section has space for more entries, they should all be `DT_NULL` entries.
+    // If the section has space for more entries, they should all be `DT.NULL` entries.
     for (num_entries..max_entries) |_| {
         const trailing_dyn = try r.takeStruct(class.ElfN().Dyn, endian);
         if (trailing_dyn.tag.dt != .NULL) {
-            try d.warn("trailing entry in {t} section {q} is not DT_NULL", .{
+            try d.warn("trailing entry in {t} section {q} is not DT.NULL", .{
                 section.type, section.name,
             });
             break;
@@ -1335,7 +1335,7 @@ fn scanVerdefSection(
     section.contents = .{ .verdef = versions.items };
 
     for (versions.items) |version| {
-        // In the `SHT_GNU_VERSYM` sections which actually assign versions to symbols, the top bit
+        // In the `SHT.GNU_VERSYM` sections which actually assign versions to symbols, the top bit
         // of the version index is repurposed as a flag, so if a version index has that bit set, it
         // cannot be referenced.
         if (@as(std.elf.Versym, @bitCast(version.ver_ndx)).HIDDEN) try d.warn(
@@ -1456,7 +1456,7 @@ fn scanVerneedSection(
     section.contents = .{ .verneed = versions.items };
 
     for (versions.items) |version| {
-        // In the `SHT_GNU_VERSYM` sections which actually assign versions to symbols, the top bit
+        // In the `SHT.GNU_VERSYM` sections which actually assign versions to symbols, the top bit
         // of the version index is repurposed as a flag, so if a version index has that bit set, it
         // cannot be referenced.
         if (@as(std.elf.Versym, @bitCast(version.ver_ndx)).HIDDEN) try d.warn(
@@ -1939,7 +1939,7 @@ fn dumpSymbols(
                     }
                     break :kind .address;
                 } else null),
-                // For STT_OBJECT symbols, the symbol size is considered a part of the ABI (and will
+                // For STT.OBJECT symbols, the symbol size is considered a part of the ABI (and will
                 // not change due to codegen or linker decisions), so don't redact it in that case.
                 d.fmtIntField(symbol.size, switch (symbol.bind) {
                     .LOCAL => .size,
@@ -3283,8 +3283,8 @@ fn hexDumpSection(
     defer sorted_symbols.deinit(gpa);
 
     {
-        // Try to find a `SHT_SYMTAB` section. We prefer not to use `relocs_symtab` because it may
-        // be a `SHT_DYNSYM` section which only contains dynamic symbols.
+        // Try to find a `SHT.SYMTAB` section. We prefer not to use `relocs_symtab` because it may
+        // be a `SHT.DYNSYM` section which only contains dynamic symbols.
         const symtab: []const Section.Contents.Symbol, const strtab: []const u8 = for (sections) |*symtab_section| {
             const symtab = switch (symtab_section.contents) {
                 .symtab => |symtab| symtab,

@@ -110,7 +110,7 @@ linker_allow_shlib_undefined: ?bool = null,
 /// Allow version scripts to refer to undefined symbols.
 linker_allow_undefined_version: ?bool = null,
 
-// Enable (or disable) the new DT_RUNPATH tag in the dynamic section.
+// Enable (or disable) the new DT.RUNPATH tag in the dynamic section.
 linker_enable_new_dtags: ?bool = null,
 
 /// Permit read-only relocations in read-only segments. Disallowed by default.

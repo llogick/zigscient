@@ -1148,7 +1148,7 @@ fn elfLink(lld: *Lld, arena: Allocator) !void {
             var as_needed = true;
 
             // When we have a DSO input, in order to trick LLD into putting the basename in its
-            // `DT_NEEDED` entry while still allowing us to tell it the exact path to the shared
+            // `DT.NEEDED` entry while still allowing us to tell it the exact path to the shared
             // object, we pass it on the CLI as "-l:/absolute/path/to/libfoo.so". This will treat
             // the given path not actually as an absolute path, but as relative to the library
             // search path, so the root directory must therefore be the only library search path.

@@ -155,17 +155,17 @@ pub fn verFromSoFile(file_reader: *std.Io.File.Reader) !std.SemanticVersion {
     try file_reader.seekTo(str_section_off);
     const shstr = try std.elf.takeSectionHeader(&file_reader.interface, header.is_64, header.endian);
     var strtab_buf: [4096]u8 = undefined;
-    const shstrtab = strtab_buf[0..@min(shstr.sh_size, strtab_buf.len)];
-    try file_reader.seekTo(shstr.sh_offset);
+    const shstrtab = strtab_buf[0..@min(shstr.size, strtab_buf.len)];
+    try file_reader.seekTo(shstr.offset);
     try file_reader.interface.readSliceAll(shstrtab);
     const rodata: struct { offset: u64, size: u64 } = find_rodata: {
         var it = header.iterateSectionHeaders(file_reader);
         while (try it.next()) |shdr| {
-            const end = std.mem.findScalarPos(u8, shstrtab, shdr.sh_name, 0) orelse continue;
-            const sh_name = shstrtab[shdr.sh_name..end :0];
+            const end = std.mem.findScalarPos(u8, shstrtab, shdr.name, 0) orelse continue;
+            const sh_name = shstrtab[shdr.name..end :0];
             if (std.mem.eql(u8, sh_name, ".rodata")) break :find_rodata .{
-                .offset = shdr.sh_offset,
-                .size = shdr.sh_size,
+                .offset = shdr.offset,
+                .size = shdr.size,
             };
         } else return error.InvalidGnuLibCVersion;
     };
