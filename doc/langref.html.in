@@ -2924,81 +2924,87 @@ a function.</p>
 
     {#header_close#}
 
-    {#header_open|Functions#}
-    {#code|test_functions.zig#}
+{#header_open|Functions#}
+{#code|test_functions.zig#}
+<p>There is a difference between a function <em>body</em> and a function <em>pointer</em>. Function
+bodies are {#link|comptime#}-only types while function {#link|Pointers#} may be runtime-known.</p>
 
-    <p>There is a difference between a function <em>body</em> and a function <em>pointer</em>.
-    Function bodies are {#link|comptime#}-only types while function {#link|Pointers#} may be
-    runtime-known.</p>
-    {#header_open|Pass-by-value Parameters#}
-    <p>
-    Primitive types such as {#link|Integers#} and {#link|Floats#} passed as parameters
-    are copied, and then the copy is available in the function body. This is called "passing by value".
-    Copying a primitive type is essentially free and typically involves nothing more than
-    setting a register.
-    </p>
-    <p>
-    Structs, unions, and arrays can sometimes be more efficiently passed as a reference, since a copy
-    could be arbitrarily expensive depending on the size. When these types are passed
-    as parameters, Zig may choose to copy and pass by value, or pass by reference, whichever way
-    Zig decides will be faster. This is made possible, in part, by the fact that parameters are immutable.
-    </p>
-    {#code|test_pass_by_reference_or_value.zig#}
+{#header_open|export fn#}
+<p>The {#syntax#}export{#endsyntax#} keyword makes a function externally visible in the generated
+object file.</p>
+{#code|exported_function.zig#}
+{#see_also|Interacting with C|Exporting a C Library#}
+{#header_close#}
 
-    <p>
-    For extern functions, Zig follows the C ABI for passing structs and unions by value.
-    </p>
-    {#header_close#}
-    {#header_open|Function Parameter Type Inference#}
-    <p>
-    Function parameters can be declared with {#syntax#}anytype{#endsyntax#} in place of the type.
-    In this case the parameter types will be inferred when the function is called.
-    Use {#link|@TypeOf#} and {#link|@typeInfo#} to get information about the inferred type.
-    </p>
-    {#code|test_fn_type_inference.zig#}
+{#header_open|Passing Parameters by Value#}
+<p>All arguments are copied when calling a function. For {#link|pointer|Pointers#} parameters, only
+the pointer itself is copied.</p>
+<p>On a given computer, {#link|structs|struct#}, {#link|unions|union#}, and {#link|Arrays#} can
+sometimes be more efficiently passed as a reference, since a copy could be arbitrarily expensive
+depending on the size. When these types are passed as arguments, the compiler may choose to copy and
+pass by value, or pass by reference, whichever way it decides will be faster, and as long as the
+function being called cannot tell the difference. This is made possible, in part, by the fact that
+parameters are immutable.</p>
+<p>Either way, it makes no difference to the function body, which sees all parameters as immutable
+values.</p>
+{#code|test_pass_by_reference_or_value.zig#}
+<p>That all applies to functions with automatic calling convention. {#syntax#}extern{#endsyntax#}
+functions, on the other hand, follow the C ABI for passing structs and unions by value.</p>
+{#header_close#}
 
+{#header_open|Function Parameter Type Inference#}
+<p>Function parameters can be declared with {#syntax#}anytype{#endsyntax#} in place of the type. In
+this case the parameter types will be inferred when the function is called. Use {#link|@TypeOf#} and
+{#link|@typeInfo#} to get information about the inferred type.</p>
+{#code|test_fn_type_inference.zig#}
+{#header_close#}
 
-    {#header_close#}
+{#header_open|inline fn#}
+<p>
+Adding the {#syntax#}inline{#endsyntax#} keyword to a function definition makes that
+function become <em>semantically inlined</em> at the callsite. {#link|Inline Is Not A Hint#}
+to be possibly observed by optimization passes, but has
+implications on the types and values involved in the function call.
+</p>
+<p>
+Unlike normal function calls, arguments at an inline function callsite which are
+compile-time known are treated as {#link|Compile Time Parameters#}. This can potentially
+propagate all the way to the return value:
+</p>
+{#code|inline_call.zig#}
 
-    {#header_open|inline fn#}
-    <p>
-    Adding the {#syntax#}inline{#endsyntax#} keyword to a function definition makes that
-    function become <em>semantically inlined</em> at the callsite. {#link|Inline Is Not A Hint#}
-    to be possibly observed by optimization passes, but has
-    implications on the types and values involved in the function call.
-    </p>
-    <p>
-    Unlike normal function calls, arguments at an inline function callsite which are
-    compile-time known are treated as {#link|Compile Time Parameters#}. This can potentially
-    propagate all the way to the return value:
-    </p>
-    {#code|inline_call.zig#}
+<p>If {#syntax#}inline{#endsyntax#} is removed, the test fails with the compile error
+instead of passing.</p>
 
-    <p>If {#syntax#}inline{#endsyntax#} is removed, the test fails with the compile error
-    instead of passing.</p>
+{#header_open|Inline Is Not A Hint#}
+<p>Use of {#syntax#}inline{#endsyntax#} <em>restricts</em> what the
+compiler is allowed to do. <strong>This can harm binary size, compilation speed,
+and even runtime performance.</strong> In exchange, these use cases are addressed:</p>
+<ul>
+  <li>Ability to ensure certain stack frames are in the call stack, for
+  debugging purposes, or for integrating with {#link|Assembly#}.</li>
+  <li>Forcing arguments from the callsite that happen to be
+  {#link|comptime#} to propagate to the return value of the function, as
+  in the above example.</li>
+  <li>Working around limitations of compiler backend implementations.</li>
+</ul>
+<p>For an alternative to {#syntax#}inline{#endsyntax#} that merely hints to the compiler
+that inlining a function may be valuable, use {#link|@branchHint#}.</p>
+{#header_close#}
+{#header_close#}
 
-    {#header_open|Inline Is Not A Hint#}
-    <p>Use of {#syntax#}inline{#endsyntax#} <em>restricts</em> what the
-    compiler is allowed to do. <strong>This can harm binary size, compilation speed,
-    and even runtime performance.</strong> In exchange, these use cases are addressed:</p>
-    <ul>
-      <li>Ability to ensure certain stack frames are in the call stack, for
-      debugging purposes, or for integrating with {#link|Assembly#}.</li>
-      <li>Forcing arguments from the callsite that happen to be
-      {#link|comptime#} to propagate to the return value of the function, as
-      in the above example.</li>
-      <li>Working around limitations of compiler backend implementations.</li>
-    </ul>
-    <p>For an alternative to {#syntax#}inline{#endsyntax#} that merely hints to the compiler
-    that inlining a function may be valuable, use {#link|@branchHint#}.</p>
-    {#header_close#}
-    {#header_close#}
+{#header_open|Function Reflection#}
+{#code|test_fn_reflection.zig#}
+{#header_close#}
 
-    {#header_open|Function Reflection#}
-    {#code|test_fn_reflection.zig#}
+{#header_open|Marking a Function Cold#}
+<p>{#link|@branchHint#} may be used as the first statement in a function to communicate that the
+function is rarely called.</p>
+{#code|cold_function.zig#}
+{#header_close#}
 
-    {#header_close#}
-    {#header_close#}
+{#header_close#}
+
     {#header_open|Errors#}
     {#header_open|Error Set Type#}
     <p>
@@ -4542,12 +4548,14 @@ comptime {
     {#see_also|@sizeOf|@typeInfo#}
     {#header_close#}
 
-    {#header_open|@branchHint#}
-    <pre>{#syntax#}@branchHint(hint: BranchHint) void{#endsyntax#}</pre>
-    <p>Hints to the optimizer how likely a given branch of control flow is to be reached.</p>
-    <p>{#syntax#}BranchHint{#endsyntax#} can be found with {#syntax#}@import("std").lang.BranchHint{#endsyntax#}.</p>
-    <p>This function is only valid as the first statement in a control flow branch, or the first statement in a function.</p>
-    {#header_close#}
+{#header_open|@branchHint#}
+<pre>{#syntax#}@branchHint(hint: BranchHint) void{#endsyntax#}</pre>
+<p>Hints to the optimizer how likely a given branch of control flow is to be reached.</p>
+<p>{#syntax#}BranchHint{#endsyntax#} can be found with {#syntax#}@import("std").lang.BranchHint{#endsyntax#}.</p>
+<p>This function is only valid as the first statement in a control flow branch, or the first
+statement in a function.</p>
+{#see_also|Marking a Function Cold|Inline Is Not A Hint#}
+{#header_close#}
 
     {#header_open|@breakpoint#}
     <pre>{#syntax#}@breakpoint() void{#endsyntax#}</pre>
@@ -6791,7 +6799,7 @@ logic, allowing your {#link|Root Source File#} to export a low-level entry point
 {#code|entry_point.zig#}
 <p>
 If the Zig compilation links libc, the {#syntax#}main{#endsyntax#} function can optionally be an
-{#syntax#}export fn{#endsyntax#} which matches the signature of the C <code>main</code> function:
+{#link|export fn#} which matches the signature of the C <code>main</code> function:
 </p>
 {#code|libc_export_entry_point.zig#}
 <p>

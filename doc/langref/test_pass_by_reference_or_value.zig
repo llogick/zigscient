@@ -4,10 +4,8 @@ const Point = struct {
 };
 
 fn foo(point: Point) i32 {
-    // Here, `point` could be a reference, or a copy. The function body
-    // can ignore the difference and treat it as a value. Be very careful
-    // taking the address of the parameter - it should be treated as if
-    // the address will become invalid when the function returns.
+    // Here, `point` could be a reference, or a copy. The function body cannot
+    // tell the difference; it always behaves as a copy.
     return point.x + point.y;
 }
 
