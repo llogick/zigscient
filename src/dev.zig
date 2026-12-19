@@ -351,7 +351,7 @@ pub const Feature = enum {
 /// Makes the code following the call to this function unreachable if `feature` is disabled.
 pub fn check(comptime feature: Feature) if (env.supports(feature)) void else noreturn {
     if (env.supports(feature)) return;
-    @panic("development environment " ++ @tagName(env) ++ " does not support feature " ++ @tagName(feature));
+    unsupported(@tagName(feature));
 }
 
 /// Makes the code following the call to this function unreachable if all of `features` are disabled.
@@ -360,16 +360,32 @@ pub fn checkAny(comptime features: []const Feature) if (env.supportsAny(features
     comptime var feature_tags: []const u8 = "";
     inline for (features[0 .. features.len - 1]) |feature| feature_tags = feature_tags ++ @tagName(feature) ++ ", ";
     feature_tags = feature_tags ++ "or " ++ @tagName(features[features.len - 1]);
-    @panic("development environment " ++ @tagName(env) ++ " does not support feature " ++ feature_tags);
+    unsupported(feature_tags);
 }
 
 /// Makes the code following the call to this function unreachable if any of `features` are disabled.
 pub fn checkAll(comptime features: []const Feature) if (env.supportsAll(features)) void else noreturn {
     if (env.supportsAll(features)) return;
     inline for (features) |feature| if (!env.supports(feature))
-        @panic("development environment " ++ @tagName(env) ++ " does not support feature " ++ @tagName(feature));
+        unsupported(@tagName(feature));
 }
 
+/// Reports an unsupported feature. The lsp_server build is a user-facing
+/// tool (LSP server, plus the `mzc` CLI for smoke testing), so a
+/// core-dumping panic for a plausible invocation is bad UX — fail cleanly
+/// instead. Every other env is an internal compiler build where this guard
+/// firing means a misconfigured build; keep the panic there.
+fn unsupported(comptime feature_tags: []const u8) noreturn {
+    if (env == .lsp_server) {
+        std.process.fatal(
+            "zigscient build does not support {s}; pass -fno-emit-bin for build commands, or rebuild zigscient with -Ddev=full",
+            .{feature_tags},
+        );
+    }
+    @panic("development environment " ++ @tagName(env) ++ " does not support feature " ++ feature_tags);
+}
+
+const std = @import("std");
 const build_options = @import("build_options");
 
 pub const env: Env = if (@hasDecl(build_options, "dev"))
