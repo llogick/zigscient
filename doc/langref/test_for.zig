@@ -23,14 +23,14 @@ test "for basics" {
 }
 
 test "for ranges" {
-    const items = [_]u8{1, 2, 3};
+    const items = [_]u8{ 1, 2, 3 };
     var sum: usize = 0;
 
     // To access the index of iteration, specify an unbounded range as the
     // second condition, as well as a second capture value.
     for (items, 0..) |e, i| {
         try expectEqual(usize, @TypeOf(i));
-        sum += i; 
+        sum += i;
         try expectEqual(e, i + 1);
     }
     try expectEqual(3, sum); // 0 + 1 + 2
@@ -71,26 +71,6 @@ test "for reference" {
     try expectEqual(4, items[0]);
     try expectEqual(5, items[1]);
     try expectEqual(3, items[2]);
-}
-
-test "for else" {
-    // For allows an else attached to it, the same as a while loop.
-    // The else branch is evaluated when the loop completes without a break.
-    const items = [_]i32{ 3, 4, 5 };
-
-    const result = for (items) |value| {
-        if (value > 10) break value;
-    } else 0;
-
-    try expectEqual(0, result);
-
-    const more_items = [_]i32{ 3, 4, 11, 5 };
-
-    const another_result = for (more_items) |value| {
-        if (value > 10) break value;
-    } else 0;
-
-    try expectEqual(11, another_result);
 }
 
 // test

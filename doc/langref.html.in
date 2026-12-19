@@ -31,7 +31,8 @@ header {
 }
 table ul {
   list-style-type: none;
-  padding: 0em;
+  padding: 0;
+  margin: 0;
 }
 table li {
   padding-bottom: 1em;
@@ -451,11 +452,9 @@ they should not be confused with {#link|blocks|Blocks#} or function bodies.</p>
 {#header_close#}
 
 {#header_open|Identifiers#}
-<p>
-Identifiers must start with an alphabetic character or underscore and may be followed
-by any number of alphanumeric characters or underscores.
-They must not overlap with any keywords. See {#link|Keyword Reference#}.
-</p>
+<p>Identifiers must start with an alphabetic character or underscore and may be followed by any
+number of alphanumeric characters or underscores. They must not overlap with any
+{#link|Keywords#}.</p>
 
 {#header_open|String Identifier Syntax#}
 <p>
@@ -881,26 +880,21 @@ implementation feature, not a language semantic, so it is not guaranteed to be o
   <dd>This line indicates the total number of tests that have passed.</dd>
 </dl>
 {#header_open|Test Declarations#}
-<p>
-  Test declarations contain the {#link|keyword|Keyword Reference#} {#syntax#}test{#endsyntax#}, followed by an
-  optional name written as a {#link|string literal|String Literals and Unicode Code Point Literals#} or an
-  {#link|identifier|Identifiers#}, followed by a {#link|block|Blocks#} containing any valid Zig code that
-  is allowed in a {#link|function|Functions#}.
-</p>
-<p>Non-named test blocks always run during test builds and are exempt from
-  {#link|Skip Tests#}.</p>
-<p>
-  Test declarations are similar to {#link|Functions#}: they have a return type and a block of code. The implicit
-  return type of {#syntax#}test{#endsyntax#} is the {#link|Error Union Type#} {#syntax#}anyerror!void{#endsyntax#},
-  and it cannot be changed. When a Zig source file is not built using the <kbd>zig test</kbd> tool, the test
-  declarations are omitted from the build.
-</p>
-<p>
-  Test declarations can be written in the same file, where code under test is written, or in a separate Zig source file.
-  Since test declarations are top-level declarations, they are order-independent and can
-  be written before or after the code under test.
-</p>
+<p>Test declarations contain the {#link|keyword|Keywords#} {#syntax#}test{#endsyntax#}, followed by
+an optional name written as a
+{#link|string literal|String Literals and Unicode Code Point Literals#} or an
+{#link|identifier|Identifiers#}, followed by a {#link|block|Blocks#} containing any valid Zig code
+that is allowed in a {#link|function|Functions#}.</p>
+<p>Non-named test blocks always run during test builds and are exempt from {#link|Skip Tests#}.</p>
+<p>Test declarations are similar to {#link|Functions#}: they have a return type and a block of code.
+The implicit return type of {#syntax#}test{#endsyntax#} is the {#link|Error Union#}
+{#syntax#}anyerror!void{#endsyntax#}, and it cannot be changed. When a Zig source file is not built
+using the <kbd>zig test</kbd> tool, the test declarations are omitted from the build.</p>
+<p>Test declarations can be written in the same file, where code under test is written, or in a
+separate Zig source file. Since test declarations are top-level declarations, they are
+order-independent and can be written before or after the code under test.</p>
 {#see_also|The Global Error Set|Grammar#}
+
 {#header_open|Doctests#}
 <p>
   Test declarations named using an identifier are <em>doctests</em>. The identifier must refer to another declaration in
@@ -2722,132 +2716,96 @@ a function.</p>
     {#header_close#}
     {#header_close#}
 
-    {#header_open|while#}
-    <p>
-    A while loop is used to repeatedly execute an expression until
-    some condition is no longer true.
-    </p>
-    {#code|test_while.zig#}
+{#header_open|while#}
+<p>A while loop is used to repeatedly execute an expression until some condition is no longer
+true.</p>
+{#code|test_while.zig#}
+<p>Use {#syntax#}break{#endsyntax#} to exit a while loop early.</p>
+{#code|test_while_break.zig#}
+<p>Use {#syntax#}continue{#endsyntax#} to jump back to the beginning of the loop.</p>
+{#code|test_while_continue.zig#}
+<p>While loops support a continue expression which is executed when the loop is continued. The
+{#syntax#}continue{#endsyntax#} keyword respects this expression.</p>
+{#code|test_while_continue_expression.zig#}
 
-    <p>
-    Use {#syntax#}break{#endsyntax#} to exit a while loop early.
-    </p>
-    {#code|test_while_break.zig#}
+{#header_open|while else#}
+<p>While loops are expressions. The result of the expression is the result of the {#syntax#}else{#endsyntax#} clause of a while loop, which is executed when the condition of the while loop is tested as false.</p>
+<p>{#syntax#}break{#endsyntax#}, like {#syntax#}return{#endsyntax#}, accepts a value parameter. This
+is the result of the {#syntax#}while{#endsyntax#} expression. When you {#syntax#}break{#endsyntax#}
+from a while loop, the {#syntax#}else{#endsyntax#} branch is not evaluated.</p>
+{#code|test_while_else.zig#}
+{#see_also|for else#}
+{#header_close#}
 
-    <p>
-    Use {#syntax#}continue{#endsyntax#} to jump back to the beginning of the loop.
-    </p>
-    {#code|test_while_continue.zig#}
+{#header_open|Labeled while#}
+<p>When a {#syntax#}while{#endsyntax#} loop is labeled, it can be referenced from a
+{#syntax#}break{#endsyntax#} or {#syntax#}continue{#endsyntax#} from within a nested loop:</p>
+{#code|test_while_nested_break.zig#}
+{#header_close#}
 
-    <p>
-    While loops support a continue expression which is executed when the loop
-    is continued. The {#syntax#}continue{#endsyntax#} keyword respects this expression.
-    </p>
-    {#code|test_while_continue_expression.zig#}
+{#header_open|while with Optionals#}
+<p>Just like {#link|if#} expressions, while loops can take an optional as the condition and capture
+the payload. When {#link|null#} is encountered the loop exits.</p>
+<p>When the {#syntax#}|x|{#endsyntax#} syntax is present on a {#syntax#}while{#endsyntax#}
+expression, the while condition must have an {#link|Optional Type#}.</p>
+<p>The {#syntax#}else{#endsyntax#} branch is allowed on optional iteration. In this case, it will be
+executed on the first null value encountered.</p>
+{#code|test_while_null_capture.zig#}
+{#header_close#}
 
-    <p>
-    While loops are expressions. The result of the expression is the
-    result of the {#syntax#}else{#endsyntax#} clause of a while loop, which is executed when
-    the condition of the while loop is tested as false.
-    </p>
-    <p>
-    {#syntax#}break{#endsyntax#}, like {#syntax#}return{#endsyntax#}, accepts a value
-            parameter. This is the result of the {#syntax#}while{#endsyntax#} expression.
-                When you {#syntax#}break{#endsyntax#} from a while loop, the {#syntax#}else{#endsyntax#} branch is not
-    evaluated.
-    </p>
-    {#code|test_while_else.zig#}
+{#header_open|while with Error Unions#}
+<p>Just like {#link|if#} expressions, while loops can take an error union as the condition and
+capture the payload or the error code. When the condition results in an error code the else branch
+is evaluated and the loop is finished.</p>
+<p>When the {#syntax#}else |x|{#endsyntax#} syntax is present on a {#syntax#}while{#endsyntax#}
+expression, the while condition must be an {#link|Error Union#}.</p>
+{#code|test_while_error_capture.zig#}
+{#header_close#}
 
-    {#header_open|Labeled while#}
-    <p>When a {#syntax#}while{#endsyntax#} loop is labeled, it can be referenced from a {#syntax#}break{#endsyntax#}
-            or {#syntax#}continue{#endsyntax#} from within a nested loop:</p>
-    {#code|test_while_nested_break.zig#}
+{#header_open|inline while#}
+<p>While loops can be inlined. This causes the loop to be unrolled, which allows the code to do some
+things which only work at compile time, such as use types as first class values.</p>
+{#code|test_inline_while.zig#}
+<p>It is recommended to use {#syntax#}inline{#endsyntax#} loops only for one of these reasons:</p>
+<ul>
+<li>You need the loop to execute at {#link|comptime#} for the semantics to work.</li>
+<li>You have a benchmark to prove that forcibly unrolling the loop in this way is measurably faster.</li>
+</ul>
+{#header_close#}
+{#see_also|if|Optionals|Errors|comptime|unreachable#}
+{#header_close#}
 
-    {#header_close#}
-    {#header_open|while with Optionals#}
-    <p>
-    Just like {#link|if#} expressions, while loops can take an optional as the
-    condition and capture the payload. When {#link|null#} is encountered the loop
-    exits.
-    </p>
-    <p>
-    When the {#syntax#}|x|{#endsyntax#} syntax is present on a {#syntax#}while{#endsyntax#} expression,
-    the while condition must have an {#link|Optional Type#}.
-    </p>
-    <p>
-    The {#syntax#}else{#endsyntax#} branch is allowed on optional iteration. In this case, it will
-    be executed on the first null value encountered.
-    </p>
-    {#code|test_while_null_capture.zig#}
+{#header_open|for#}
+{#code|test_for.zig#}
 
-    {#header_close#}
+{#header_open|for else#}
+<p>{#syntax#}for{#endsyntax#} allows an {#syntax#}else{#endsyntax#} attached to it, with equivalent
+behavior as {#link|while else#}. The {#syntax#}else{#endsyntax#} branch is evaluated when the loop
+completes without a {#syntax#}break{#endsyntax#}.</p>
+{#code|for_else.zig#}
+{#see_also|while else#}
+{#header_close#}
 
-    {#header_open|while with Error Unions#}
-    <p>
-    Just like {#link|if#} expressions, while loops can take an error union as
-    the condition and capture the payload or the error code. When the
-    condition results in an error code the else branch is evaluated and
-    the loop is finished.
-    </p>
-    <p>
-    When the {#syntax#}else |x|{#endsyntax#} syntax is present on a {#syntax#}while{#endsyntax#} expression,
-    the while condition must have an {#link|Error Union Type#}.
-    </p>
-    {#code|test_while_error_capture.zig#}
+{#header_open|Labeled for#}
+<p>When a {#syntax#}for{#endsyntax#} loop is labeled, it can be referenced from a
+{#syntax#}break{#endsyntax#} or {#syntax#}continue{#endsyntax#} from within a nested loop:</p>
+{#code|test_for_nested_break.zig#}
+{#header_close#}
 
-    {#header_close#}
+{#header_open|inline for#}
+<p>For loops can be inlined. This causes the loop to be unrolled, which allows the code to do some
+things which only work at compile time, such as use types as first class values. The capture value
+and iterator value of inlined for loops are compile-time known.</p>
+{#code|test_inline_for.zig#}
+<p>It is recommended to use {#syntax#}inline{#endsyntax#} loops only for one of these reasons:</p>
+<ul>
+<li>You need the loop to execute at {#link|comptime#} for the semantics to work.</li>
+<li>You have a benchmark to prove that forcibly unrolling the loop in this way is measurably faster.</li>
+</ul>
+{#header_close#}
+{#see_also|while|comptime|Arrays|Slices#}
+{#header_close#}
 
-    {#header_open|inline while#}
-    <p>
-    While loops can be inlined. This causes the loop to be unrolled, which
-    allows the code to do some things which only work at compile time,
-    such as use types as first class values.
-    </p>
-    {#code|test_inline_while.zig#}
-
-    <p>
-    It is recommended to use {#syntax#}inline{#endsyntax#} loops only for one of these reasons:
-    </p>
-    <ul>
-      <li>You need the loop to execute at {#link|comptime#} for the semantics to work.</li>
-      <li>
-      You have a benchmark to prove that forcibly unrolling the loop in this way is measurably faster.
-      </li>
-    </ul>
-    {#header_close#}
-    {#see_also|if|Optionals|Errors|comptime|unreachable#}
-    {#header_close#}
-    {#header_open|for#}
-    {#code|test_for.zig#}
-
-    {#header_open|Labeled for#}
-    <p>When a {#syntax#}for{#endsyntax#} loop is labeled, it can be referenced from a {#syntax#}break{#endsyntax#}
-            or {#syntax#}continue{#endsyntax#} from within a nested loop:</p>
-    {#code|test_for_nested_break.zig#}
-
-    {#header_close#}
-    {#header_open|inline for#}
-    <p>
-    For loops can be inlined. This causes the loop to be unrolled, which
-    allows the code to do some things which only work at compile time,
-    such as use types as first class values.
-    The capture value and iterator value of inlined for loops are
-    compile-time known.
-    </p>
-    {#code|test_inline_for.zig#}
-
-    <p>
-    It is recommended to use {#syntax#}inline{#endsyntax#} loops only for one of these reasons:
-    </p>
-    <ul>
-      <li>You need the loop to execute at {#link|comptime#} for the semantics to work.</li>
-      <li>
-      You have a benchmark to prove that forcibly unrolling the loop in this way is measurably faster.
-      </li>
-    </ul>
-    {#header_close#}
-    {#see_also|while|comptime|Arrays|Slices#}
-    {#header_close#}
     {#header_open|if#}
     {#code|test_if.zig#}
 
@@ -2886,7 +2844,7 @@ a function.</p>
     {#code|test_assertion_failure.zig#}
 
     {#header_close#}
-    {#header_open|At Compile-Time#}
+    {#header_open|Unreachable at Compile-Time#}
     {#code|test_comptime_unreachable.zig#}
 
     {#see_also|Zig Test|Optimization Mode|comptime#}
@@ -2923,22 +2881,6 @@ bodies are {#link|comptime#}-only types while function {#link|Pointers#} may be 
 object file.</p>
 {#code|exported_function.zig#}
 {#see_also|Interacting with C|Exporting a C Library#}
-{#header_close#}
-
-{#header_open|Passing Parameters by Value#}
-<p>All arguments are copied when calling a function. For {#link|pointer|Pointers#} parameters, only
-the pointer itself is copied.</p>
-<p>On a given computer, {#link|structs|struct#}, {#link|unions|union#}, and {#link|Arrays#} can
-sometimes be more efficiently passed as a reference, since a copy could be arbitrarily expensive
-depending on the size. When these types are passed as arguments, the compiler may choose to copy and
-pass by value, or pass by reference, whichever way it decides will be faster, and as long as the
-function being called cannot tell the difference. This is made possible, in part, by the fact that
-parameters are immutable.</p>
-<p>Either way, it makes no difference to the function body, which sees all parameters as immutable
-values.</p>
-{#code|test_pass_by_reference_or_value.zig#}
-<p>That all applies to functions with automatic calling convention. {#syntax#}extern{#endsyntax#}
-functions, on the other hand, follow the C ABI for passing structs and unions by value.</p>
 {#header_close#}
 
 {#header_open|Function Parameter Type Inference#}
@@ -2990,6 +2932,29 @@ that inlining a function may be valuable, use {#link|@branchHint#}.</p>
 <p>{#link|@branchHint#} may be used as the first statement in a function to communicate that the
 function is rarely called.</p>
 {#code|cold_function.zig#}
+{#header_close#}
+
+{#header_open|Passing Parameters by Value#}
+<p>All arguments are copied when calling a function. For {#link|pointer|Pointers#} parameters, only
+the pointer itself is copied.</p>
+<p>On a given computer, {#link|structs|struct#}, {#link|unions|union#}, and {#link|Arrays#} can
+sometimes be more efficiently passed as a reference, since a copy could be arbitrarily expensive
+depending on the size. When these types are passed as arguments, the compiler may choose to copy and
+pass by value, or pass by reference, whichever way it decides will be faster, and as long as the
+function being called cannot tell the difference. This is made possible, in part, by the fact that
+parameters are immutable.</p>
+<p>Either way, it makes no difference to the function body, which sees all parameters as immutable
+values.</p>
+{#code|test_pass_by_reference_or_value.zig#}
+<p>That all applies to functions with automatic calling convention. {#syntax#}extern{#endsyntax#}
+functions, on the other hand, follow the C ABI for passing structs and unions by value.</p>
+{#header_close#}
+
+{#header_open|Forbidding Parameter Aliasing#}
+<p>The keyword {#syntax#}noalias{#endsyntax#} on {#link|Pointers#} makes it {#link|Illegal Behavior#} for
+the memory regions to overlap.</p>
+{#code|noalias.zig#}
+{#see_also|476|1108#}
 {#header_close#}
 
 {#header_close#}
@@ -3045,7 +3010,8 @@ function is rarely called.</p>
     </p>
     {#header_close#}
     {#header_close#}
-    {#header_open|Error Union Type#}
+
+    {#header_open|Error Union#}
     <p>
     An error set type and normal type can be combined with the {#syntax#}!{#endsyntax#}
     binary operator to form an error union type. You are likely to use an
@@ -3576,12 +3542,12 @@ Larger integer types that cannot be safely coerced must be explicitly casted wit
     </p>
     {#code|test_coerce_optionals.zig#}
 
-    <p>Optionals work nested inside the {#link|Error Union Type#}, too:</p>
+    <p>Optionals work nested inside {#link|Error Union#}, too:</p>
     {#code|test_coerce_optional_wrapped_error_union.zig#}
 
     {#header_close#}
     {#header_open|Type Coercion: Error Unions#}
-    <p>The payload type of an {#link|Error Union Type#} as well as the {#link|Error Set Type#}
+    <p>The payload type of an {#link|Error Union#} as well as the {#link|Error Set Type#}
     coerce to the error union type:
     </p>
     {#code|test_coerce_to_error_union.zig#}
@@ -5168,7 +5134,7 @@ are allowed. Vectors are frozen element-wise.</p>
     <ul>
         <li>{#link|The Global Error Set#}</li>
         <li>{#link|Error Set Type#}</li>
-        <li>{#link|Error Union Type#}</li>
+        <li>{#link|Error Union#}</li>
     </ul>
     <p>
     Converts an error to the integer representation of an error.
@@ -7209,7 +7175,7 @@ encodings, for instance by stripping byte order marks and carriage
 returns.</p>
 {#header_close#}
 
-{#header_open|Keyword Reference#}
+{#header_open|Keywords#}
 <table>
 <thead>
 <tr>
@@ -7231,10 +7197,10 @@ returns.</p>
 <pre>{#syntax#}align{#endsyntax#}</pre>
 </th>
 <td>
-{#syntax#}align{#endsyntax#} can be used to specify the alignment of a pointer.
-It can also be used after a variable or function declaration to specify the alignment of pointers to that variable or function.
 <ul>
-<li>See also {#link|Alignment#}</li>
+<li>Specifies the alignment of a {#link|pointer|Pointers#}, {#link|variable|Variables#}, or
+{#link|function|Functions#}.</li>
+<li>{#link|Alignment#}</li>
 </ul>
 </td>
 </tr>
@@ -7243,9 +7209,10 @@ It can also be used after a variable or function declaration to specify the alig
 <pre>{#syntax#}allowzero{#endsyntax#}</pre>
 </th>
 <td>
-The pointer attribute {#syntax#}allowzero{#endsyntax#} allows a pointer to have address zero.
 <ul>
-<li>See also {#link|allowzero#}</li>
+<li>The pointer attribute {#syntax#}allowzero{#endsyntax#} allows a pointer to have address
+zero.</li>
+<li>{#link|allowzero#}</li>
 </ul>
 </td>
 </tr>
@@ -7254,10 +7221,7 @@ The pointer attribute {#syntax#}allowzero{#endsyntax#} allows a pointer to have 
 <pre>{#syntax#}and{#endsyntax#}</pre>
 </th>
 <td>
-The boolean operator {#syntax#}and{#endsyntax#}.
-<ul>
-<li>See also {#link|Operators#}</li>
-</ul>
+Short-circuiting boolean control flow {#link|operator|Operators#}.
 </td>
 </tr>
 <tr>
@@ -7265,9 +7229,9 @@ The boolean operator {#syntax#}and{#endsyntax#}.
 <pre>{#syntax#}anyframe{#endsyntax#}</pre>
 </th>
 <td>
-{#syntax#}anyframe{#endsyntax#} can be used as a type for variables which hold pointers to function frames.
 <ul>
-<li>See also {#link|Async Functions#}</li>
+<li>A type for variables which hold pointers to function frames.</li>
+<li>{#link|Async Functions#}</li>
 </ul>
 </td>
 </tr>
@@ -7276,10 +7240,10 @@ The boolean operator {#syntax#}and{#endsyntax#}.
 <pre>{#syntax#}anytype{#endsyntax#}</pre>
 </th>
 <td>
-Function parameters can be declared with {#syntax#}anytype{#endsyntax#} in place of the type.
-The type will be inferred where the function is called.
 <ul>
-<li>See also {#link|Function Parameter Type Inference#}</li>
+<li>Function parameters can be declared with {#syntax#}anytype{#endsyntax#} in place of the type.
+The type will be inferred where the function is called.</li>
+<li>{#link|Function Parameter Type Inference#}</li>
 </ul>
 </td>
 </tr>
@@ -7288,9 +7252,10 @@ The type will be inferred where the function is called.
 <pre>{#syntax#}asm{#endsyntax#}</pre>
 </th>
 <td>
-{#syntax#}asm{#endsyntax#} begins an inline assembly expression. This allows for directly controlling the machine code generated on compilation.
 <ul>
-<li>See also {#link|Assembly#}</li>
+<li>{#syntax#}asm{#endsyntax#} begins an inline assembly expression. This allows for directly
+controlling the machine code generated on compilation.</li>
+<li>{#link|Assembly#}</li>
 </ul>
 </td>
 </tr>
@@ -7299,10 +7264,10 @@ The type will be inferred where the function is called.
 <pre>{#syntax#}bitpack{#endsyntax#}</pre>
 </th>
 <td>
-The {#syntax#}bitpack{#endsyntax#} keyword before a struct definition changes the struct's in-memory layout
-to the guaranteed {#syntax#}bitpack{#endsyntax#} layout.
 <ul>
-<li>See also {#link|bitpack struct#}</li>
+<li>The {#syntax#}bitpack{#endsyntax#} keyword before a struct definition changes the struct's
+in-memory layout to the guaranteed {#syntax#}bitpack{#endsyntax#} layout.</li>
+<li>{#link|bitpack struct#}</li>
 </ul>
 </td>
 </tr>
@@ -7311,10 +7276,11 @@ to the guaranteed {#syntax#}bitpack{#endsyntax#} layout.
 <pre>{#syntax#}break{#endsyntax#}</pre>
 </th>
 <td>
-{#syntax#}break{#endsyntax#} can be used with a block label to return a value from the block.
-It can also be used to exit a loop before iteration completes naturally.
 <ul>
-<li>See also {#link|Blocks#}, {#link|while#}, {#link|for#}</li>
+<li>Exits a loop before iteration completes naturally, potentially returning a value from the loop.</li>
+<li>Can be used with labeled {#link|Blocks#} or {#link|Labeled switch#} to return a value.</li>
+<li>{#link|while#}</li>
+<li>{#link|for#}</li>
 </ul>
 </td>
 </tr>
@@ -7323,9 +7289,8 @@ It can also be used to exit a loop before iteration completes naturally.
 <pre>{#syntax#}callconv{#endsyntax#}</pre>
 </th>
 <td>
-{#syntax#}callconv{#endsyntax#} can be used to specify the calling convention in a function type.
 <ul>
-<li>See also {#link|Functions#}</li>
+<li>Specifies the calling convention in a {#link|function|Functions#} type.</li>
 </ul>
 </td>
 </tr>
@@ -7334,10 +7299,11 @@ It can also be used to exit a loop before iteration completes naturally.
 <pre>{#syntax#}catch{#endsyntax#}</pre>
 </th>
 <td>
-{#syntax#}catch{#endsyntax#} can be used to evaluate an expression if the expression before it evaluates to an error.
-The expression after the {#syntax#}catch{#endsyntax#} can optionally capture the error value.
 <ul>
-<li>See also {#link|catch#}, {#link|Operators#}</li>
+<li>Evaluates {#link|Error Union#} expressions. The expression after the
+{#syntax#}catch{#endsyntax#} may capture the error value.</li>
+<li>{#link|catch#}</li>
+<li>{#link|Operators#}</li>
 </ul>
 </td>
 </tr>
@@ -7346,10 +7312,11 @@ The expression after the {#syntax#}catch{#endsyntax#} can optionally capture the
 <pre>{#syntax#}comptime{#endsyntax#}</pre>
 </th>
 <td>
-{#syntax#}comptime{#endsyntax#} before a declaration can be used to label variables or function parameters as known at compile time.
-It can also be used to guarantee an expression is run at compile time.
 <ul>
-<li>See also {#link|comptime#}</li>
+<li>Forces compile-time evaluation.</li>
+<li>{#link|comptime#}</li>
+<li>{#link|@inComptime#}</li>
+<li>{#link|Unreachable at Compile-Time#}</li>
 </ul>
 </td>
 </tr>
@@ -7358,10 +7325,9 @@ It can also be used to guarantee an expression is run at compile time.
 <pre>{#syntax#}const{#endsyntax#}</pre>
 </th>
 <td>
-{#syntax#}const{#endsyntax#} declares a variable that can not be modified.
-Used as a pointer attribute, it denotes the value referenced by the pointer cannot be modified.
 <ul>
-<li>See also {#link|Variables#}</li>
+<li>Declares immutable {#link|Variables#}.</li>
+<li>Attribute of {#link|Pointers#}.</li>
 </ul>
 </td>
 </tr>
@@ -7370,8 +7336,12 @@ Used as a pointer attribute, it denotes the value referenced by the pointer cann
 <pre>{#syntax#}continue{#endsyntax#}</pre>
 </th>
 <td>
-{#syntax#}continue{#endsyntax#} can be used in a loop to jump back to the beginning of the loop.
-{#see_also|while|for|Labeled switch#}
+<ul>
+<li>Sends control flow back to the beginning of a loop or to a specified label.</li>
+<li>{#link|while#}</li>
+<li>{#link|for#}</li>
+<li>{#link|Labeled switch#}</li>
+</ul>
 </td>
 </tr>
 <tr>
@@ -7379,9 +7349,9 @@ Used as a pointer attribute, it denotes the value referenced by the pointer cann
 <pre>{#syntax#}defer{#endsyntax#}</pre>
 </th>
 <td>
-{#syntax#}defer{#endsyntax#} will execute an expression when control flow leaves the current block.
 <ul>
-<li>See also {#link|defer#}</li>
+<li>Evaluates an expression when control flow leaves the current {#link|block|Blocks#}.</li>
+<li>{#link|defer#}</li>
 </ul>
 </td>
 </tr>
@@ -7390,13 +7360,11 @@ Used as a pointer attribute, it denotes the value referenced by the pointer cann
 <pre>{#syntax#}else{#endsyntax#}</pre>
 </th>
 <td>
-{#syntax#}else{#endsyntax#} can be used to provide an alternate branch for {#syntax#}if{#endsyntax#}, {#syntax#}switch{#endsyntax#},
-{#syntax#}while{#endsyntax#}, and {#syntax#}for{#endsyntax#} expressions.
 <ul>
-<li>If used after an if expression, the else branch will be executed if the test value returns false, null, or an error.</li>
-<li>If used within a switch expression, the else branch will be executed if the test value matches no other cases.</li>
-<li>If used after a loop expression, the else branch will be executed if the loop finishes without breaking.</li>
-<li>See also {#link|if#}, {#link|switch#}, {#link|while#}, {#link|for#}</li>
+<li>Provides an alternate branch for {#link|if#}, {#link|while#}, {#link|for#}, and {#link|switch#}
+expressions.</li>
+<li>{#link|while else#}</li>
+<li>{#link|for else#}</li>
 </ul>
 </td>
 </tr>
@@ -7405,9 +7373,8 @@ Used as a pointer attribute, it denotes the value referenced by the pointer cann
 <pre>{#syntax#}enum{#endsyntax#}</pre>
 </th>
 <td>
-{#syntax#}enum{#endsyntax#} defines an enum type.
 <ul>
-<li>See also {#link|enum#}</li>
+<li>Declares an {#link|enum#} type.</li>
 </ul>
 </td>
 </tr>
@@ -7416,9 +7383,10 @@ Used as a pointer attribute, it denotes the value referenced by the pointer cann
 <pre>{#syntax#}errdefer{#endsyntax#}</pre>
 </th>
 <td>
-{#syntax#}errdefer{#endsyntax#} will execute an expression when control flow leaves the current block if the function returns an error.
 <ul>
-<li>See also {#link|errdefer#}</li>
+<li>Evaluates an expression when control flow leaves the current block to return an error from the
+function.</li>
+<li>{#link|errdefer#}</li>
 </ul>
 </td>
 </tr>
@@ -7427,9 +7395,9 @@ Used as a pointer attribute, it denotes the value referenced by the pointer cann
 <pre>{#syntax#}error{#endsyntax#}</pre>
 </th>
 <td>
-{#syntax#}error{#endsyntax#} defines an error type.
 <ul>
-<li>See also {#link|Errors#}</li>
+<li>Creates an {#link|Error Set Type#}.</li>
+<li>Creates an {#link|error|Errors#} value.</li>
 </ul>
 </td>
 </tr>
@@ -7438,10 +7406,12 @@ Used as a pointer attribute, it denotes the value referenced by the pointer cann
 <pre>{#syntax#}export{#endsyntax#}</pre>
 </th>
 <td>
-{#syntax#}export{#endsyntax#} makes a function or variable externally visible in the generated object file.
-Exported functions default to the C calling convention.
 <ul>
-<li>See also {#link|Functions#}</li>
+<li>Controls symbol visibility from outside the Zig compilation unit.</li>
+<li>{#link|export fn#}</li>
+<li>{#link|@export#}</li>
+<li>{#link|Exporting a C Library#}</li>
+<li>{#link|Variables#}</li>
 </ul>
 </td>
 </tr>
@@ -7450,10 +7420,9 @@ Exported functions default to the C calling convention.
 <pre>{#syntax#}extern{#endsyntax#}</pre>
 </th>
 <td>
-{#syntax#}extern{#endsyntax#} can be used to declare a function or variable that will be resolved at link time, when linking statically
-or at runtime, when linking dynamically.
 <ul>
-<li>See also {#link|Functions#}</li>
+<li>Declares {#link|Functions#} and {#link|Variables#} to be resolved at link time, when linking
+statically, or at runtime, when linking dynamically.</li>
 </ul>
 </td>
 </tr>
@@ -7462,9 +7431,8 @@ or at runtime, when linking dynamically.
 <pre>{#syntax#}fn{#endsyntax#}</pre>
 </th>
 <td>
-{#syntax#}fn{#endsyntax#} declares a function.
 <ul>
-<li>See also {#link|Functions#}</li>
+<li>Declares {#link|Functions#}.</li>
 </ul>
 </td>
 </tr>
@@ -7473,9 +7441,9 @@ or at runtime, when linking dynamically.
 <pre>{#syntax#}for{#endsyntax#}</pre>
 </th>
 <td>
-A {#syntax#}for{#endsyntax#} expression can be used to iterate over the elements of a slice, array, or tuple.
 <ul>
-<li>See also {#link|for#}</li>
+<li>Iterates over the elements of {#link|Slices#}, {#link|Arrays#}, and {#link|Tuples#}.</li>
+<li>{#link|for#}</li>
 </ul>
 </td>
 </tr>
@@ -7484,10 +7452,9 @@ A {#syntax#}for{#endsyntax#} expression can be used to iterate over the elements
 <pre>{#syntax#}if{#endsyntax#}</pre>
 </th>
 <td>
-An {#syntax#}if{#endsyntax#} expression can test boolean expressions, optional values, or error unions.
-For optional values or error unions, the if expression can capture the unwrapped value.
 <ul>
-<li>See also {#link|if#}</li>
+<li>Branches control flow based on boolean conditions, {#link|Optionals#}, and {#link|Error Union#} values.</li>
+<li>{#link|if#}</li>
 </ul>
 </td>
 </tr>
@@ -7496,10 +7463,12 @@ For optional values or error unions, the if expression can capture the unwrapped
 <pre>{#syntax#}inline{#endsyntax#}</pre>
 </th>
 <td>
-{#syntax#}inline{#endsyntax#} can be used to label a loop expression such that it will be unrolled at compile time.
-It can also be used to force a function to be inlined at all call sites.
 <ul>
-<li>See also {#link|inline while#}, {#link|inline for#}, {#link|Functions#}</li>
+<li>{#link|inline while#} and {#link|inline for#} unroll loop expressions, causing iterated elements
+to become {#link|comptime#} known.</li>
+<li>{#link|Inline Switch Prongs#} unroll {#link|switch#} prongs, causing the captured value to
+become {#link|comptime#} known.</li>
+<li>{#link|inline fn#} copies bodies of {#link|Functions#} into each call site.</li>
 </ul>
 </td>
 </tr>
@@ -7508,7 +7477,8 @@ It can also be used to force a function to be inlined at all call sites.
 <pre>{#syntax#}linksection{#endsyntax#}</pre>
 </th>
 <td>
-The {#syntax#}linksection{#endsyntax#} keyword can be used to specify what section the function or global variable will be put into (e.g. <code>.text</code>).
+Specifies the section a {#link|function|Functions#} or global {#link|variable|Variables#} will be
+put into (e.g. <code>.text</code>).
 </td>
 </tr>
 <tr>
@@ -7516,9 +7486,8 @@ The {#syntax#}linksection{#endsyntax#} keyword can be used to specify what secti
 <pre>{#syntax#}noalias{#endsyntax#}</pre>
 </th>
 <td>
-The {#syntax#}noalias{#endsyntax#} keyword.
 <ul>
-<li>TODO add documentation for noalias</li>
+<li>{#link|Forbidding Parameter Aliasing#}</li>
 </ul>
 </td>
 </tr>
@@ -7527,9 +7496,8 @@ The {#syntax#}noalias{#endsyntax#} keyword.
 <pre>{#syntax#}noinline{#endsyntax#}</pre>
 </th>
 <td>
-{#syntax#}noinline{#endsyntax#} disallows function to be inlined in all call sites.
 <ul>
-<li>See also {#link|Functions#}</li>
+<li>Prevents bodies of {#link|Functions#} from being copied into their call sites.</li>
 </ul>
 </td>
 </tr>
@@ -7538,17 +7506,7 @@ The {#syntax#}noalias{#endsyntax#} keyword.
 <pre>{#syntax#}nosuspend{#endsyntax#}</pre>
 </th>
 <td>
-The {#syntax#}nosuspend{#endsyntax#} keyword can be used in front of a block, statement or expression, to mark a scope where no suspension points are reached.
-In particular, inside a {#syntax#}nosuspend{#endsyntax#} scope:
-<ul>
-<li>Using the {#syntax#}suspend{#endsyntax#} keyword results in a compile error.</li>
-<li>Using {#syntax#}await{#endsyntax#} on a function frame which hasn't completed yet results in safety-checked {#link|Illegal Behavior#}.</li>
-<li>Calling an async function may result in safety-checked {#link|Illegal Behavior#}, because it's equivalent to <code>await async some_async_fn()</code>, which contains an {#syntax#}await{#endsyntax#}.</li>
-</ul>
-Code inside a {#syntax#}nosuspend{#endsyntax#} scope does not cause the enclosing function to become an {#link|async function|Async Functions#}.
-<ul>
-<li>See also {#link|Async Functions#}</li>
-</ul>
+{#link|Async Functions#}
 </td>
 </tr>
 <tr>
@@ -7556,9 +7514,8 @@ Code inside a {#syntax#}nosuspend{#endsyntax#} scope does not cause the enclosin
 <pre>{#syntax#}opaque{#endsyntax#}</pre>
 </th>
 <td>
-{#syntax#}opaque{#endsyntax#} defines an opaque type.
 <ul>
-<li>See also {#link|opaque#}</li>
+<li>Declares an {#link|opaque#} type.</li>
 </ul>
 </td>
 </tr>
@@ -7567,10 +7524,7 @@ Code inside a {#syntax#}nosuspend{#endsyntax#} scope does not cause the enclosin
 <pre>{#syntax#}or{#endsyntax#}</pre>
 </th>
 <td>
-The boolean operator {#syntax#}or{#endsyntax#}.
-<ul>
-<li>See also {#link|Operators#}</li>
-</ul>
+Short-circuiting boolean control flow {#link|operator|Operators#}.
 </td>
 </tr>
 <tr>
@@ -7578,9 +7532,10 @@ The boolean operator {#syntax#}or{#endsyntax#}.
 <pre>{#syntax#}orelse{#endsyntax#}</pre>
 </th>
 <td>
-{#syntax#}orelse{#endsyntax#} can be used to evaluate an expression if the expression before it evaluates to null.
 <ul>
-<li>See also {#link|Optionals#}, {#link|Operators#}</li>
+<li>Checks for {#syntax#}null{#endsyntax#}.</li>
+<li>{#link|Optionals#}</li>
+<li>{#link|Operators#}</li>
 </ul>
 </td>
 </tr>
@@ -7589,10 +7544,9 @@ The boolean operator {#syntax#}or{#endsyntax#}.
 <pre>{#syntax#}pub{#endsyntax#}</pre>
 </th>
 <td>
-The {#syntax#}pub{#endsyntax#} in front of a top level declaration makes the declaration available
-to reference from a different file than the one it is declared in.
 <ul>
-<li>See also {#link|import#}</li>
+<li>Makes declarations available from other files via {#link|@import#}.</li>
+<li>Makes declarations present in {#link|@typeInfo#}.</li>
 </ul>
 </td>
 </tr>
@@ -7601,7 +7555,7 @@ to reference from a different file than the one it is declared in.
 <pre>{#syntax#}resume{#endsyntax#}</pre>
 </th>
 <td>
-{#syntax#}resume{#endsyntax#} will continue execution of a function frame after the point the function was suspended.
+{#link|Async Functions#}
 </td>
 </tr>
 <tr>
@@ -7609,10 +7563,8 @@ to reference from a different file than the one it is declared in.
 <pre>{#syntax#}return{#endsyntax#}</pre>
 </th>
 <td>
-{#syntax#}return{#endsyntax#} exits a function with a value.
-<ul>
-<li>See also {#link|Functions#}</li>
-</ul>
+Sends control flow back to the caller of the current {#link|function|Functions#}, potentially along
+with a result.
 </td>
 </tr>
 <tr>
@@ -7620,10 +7572,7 @@ to reference from a different file than the one it is declared in.
 <pre>{#syntax#}struct{#endsyntax#}</pre>
 </th>
 <td>
-{#syntax#}struct{#endsyntax#} defines a struct.
-<ul>
-<li>See also {#link|struct#}</li>
-</ul>
+Declares a {#link|struct#} type.
 </td>
 </tr>
 <tr>
@@ -7631,9 +7580,7 @@ to reference from a different file than the one it is declared in.
 <pre>{#syntax#}suspend{#endsyntax#}</pre>
 </th>
 <td>
-{#syntax#}suspend{#endsyntax#} will cause control flow to return to the call site or resumer of the function.
-{#syntax#}suspend{#endsyntax#} can also be used before a block within a function,
-to allow the function access to its frame before control flow returns to the call site.
+{#link|Async Functions#}
 </td>
 </tr>
 <tr>
@@ -7641,10 +7588,11 @@ to allow the function access to its frame before control flow returns to the cal
 <pre>{#syntax#}switch{#endsyntax#}</pre>
 </th>
 <td>
-A {#syntax#}switch{#endsyntax#} expression can be used to test values of a common type.
-{#syntax#}switch{#endsyntax#} cases can capture field values of a {#link|Tagged union#}.
 <ul>
-<li>See also {#link|switch#}</li>
+<li>Branches control flow to one of many possible locations based on the value of a particular
+expression.</li>
+<li>{#link|switch#}</li>
+<li>{#link|Tagged union#}</li>
 </ul>
 </td>
 </tr>
@@ -7653,10 +7601,9 @@ A {#syntax#}switch{#endsyntax#} expression can be used to test values of a commo
 <pre>{#syntax#}test{#endsyntax#}</pre>
 </th>
 <td>
-The {#syntax#}test{#endsyntax#} keyword can be used to denote a top-level block of code
-used to make sure behavior meets expectations.
 <ul>
-<li>See also {#link|Zig Test#}</li>
+<li>Declares a top-level block of code used to make sure behavior meets expectations.</li>
+<li>{#link|Zig Test#}</li>
 </ul>
 </td>
 </tr>
@@ -7665,9 +7612,8 @@ used to make sure behavior meets expectations.
 <pre>{#syntax#}threadlocal{#endsyntax#}</pre>
 </th>
 <td>
-{#syntax#}threadlocal{#endsyntax#} can be used to specify a variable as thread-local.
 <ul>
-<li>See also {#link|Thread Local Variables#}</li>
+<li>{#link|Thread Local Variables#}</li>
 </ul>
 </td>
 </tr>
@@ -7676,11 +7622,9 @@ used to make sure behavior meets expectations.
 <pre>{#syntax#}try{#endsyntax#}</pre>
 </th>
 <td>
-{#syntax#}try{#endsyntax#} evaluates an error union expression.
-If it is an error, it returns from the current function with the same error.
-Otherwise, the expression results in the unwrapped value.
 <ul>
-<li>See also {#link|try#}</li>
+<li>Evaluates {#link|Error Union#} expressions.</li>
+<li>{#link|try#}</li>
 </ul>
 </td>
 </tr>
@@ -7689,10 +7633,7 @@ Otherwise, the expression results in the unwrapped value.
 <pre>{#syntax#}union{#endsyntax#}</pre>
 </th>
 <td>
-{#syntax#}union{#endsyntax#} defines a union.
-<ul>
-<li>See also {#link|union#}</li>
-</ul>
+Declares a {#link|union#} type.
 </td>
 </tr>
 <tr>
@@ -7700,12 +7641,9 @@ Otherwise, the expression results in the unwrapped value.
 <pre>{#syntax#}unreachable{#endsyntax#}</pre>
 </th>
 <td>
-{#syntax#}unreachable{#endsyntax#} can be used to assert that control flow will never happen upon a particular location.
-Depending on the build mode, {#syntax#}unreachable{#endsyntax#} may emit a panic.
 <ul>
-<li>Emits a panic in {#link|debug#} and {#link|safe#} mode, or when using <kbd>zig test</kbd>.</li>
-<li>Does not emit a panic in {#link|fast#} and {#link|small#} mode.</li>
-<li>See also {#link|unreachable#}</li>
+<li>Declares that control flow cannot get here.</li>
+<li>{#link|unreachable#}</li>
 </ul>
 </td>
 </tr>
@@ -7714,10 +7652,7 @@ Depending on the build mode, {#syntax#}unreachable{#endsyntax#} may emit a panic
 <pre>{#syntax#}var{#endsyntax#}</pre>
 </th>
 <td>
-{#syntax#}var{#endsyntax#} declares a variable that may be modified.
-<ul>
-<li>See also {#link|Variables#}</li>
-</ul>
+Declares mutable {#link|Variables#}.
 </td>
 </tr>
 <tr>
@@ -7725,10 +7660,11 @@ Depending on the build mode, {#syntax#}unreachable{#endsyntax#} may emit a panic
 <pre>{#syntax#}volatile{#endsyntax#}</pre>
 </th>
 <td>
-{#syntax#}volatile{#endsyntax#} can be used to denote loads or stores of a pointer have side effects.
-It can also modify an inline assembly expression to denote it has side effects.
 <ul>
-<li>See also {#link|volatile#}, {#link|Assembly#}</li>
+<li>{#link|Pointer|Pointers#} attribute; declares that loads and stores through this pointer have
+side effects.</li>
+<li>Declares that an {#link|Assembly#} expression has side effects.</li>
+<li>{#link|volatile#}</li>
 </ul>
 </td>
 </tr>
@@ -7737,10 +7673,9 @@ It can also modify an inline assembly expression to denote it has side effects.
 <pre>{#syntax#}while{#endsyntax#}</pre>
 </th>
 <td>
-A {#syntax#}while{#endsyntax#} expression can be used to repeatedly test a boolean, optional, or error union expression,
-and cease looping when that expression evaluates to false, null, or an error, respectively.
 <ul>
-<li>See also {#link|while#}</li>
+<li>Loops control flow.</li>
+<li>{#link|while#}</li>
 </ul>
 </td>
 </tr>
@@ -7748,7 +7683,6 @@ and cease looping when that expression evaluates to false, null, or an error, re
 </table>
 {#header_close#}
 
-{#header_open|Appendix#}
 {#header_open|Grammar#}
 {#grammar#}
 
@@ -7805,7 +7739,6 @@ grammar.</p>
 <li>Resource deallocation must succeed.</li>
 </ul>
 <p>Together, we serve the users!</p>
-{#header_close#}
 {#header_close#}
 </main>
 </body>

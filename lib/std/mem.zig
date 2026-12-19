@@ -4127,6 +4127,13 @@ pub fn swap(comptime T: type, noalias a: *T, noalias b: *T) void {
     }
 }
 
+test swap {
+    var buffer: [2]i32 = .{ 666, 42 };
+    swap(i32, &buffer[0], &buffer[1]);
+    try testing.expectEqual(42, buffer[0]);
+    try testing.expectEqual(666, buffer[1]);
+}
+
 test "swap works at comptime with types with no defined layout" {
     comptime {
         const T = struct { val: u64 };
