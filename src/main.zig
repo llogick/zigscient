@@ -205,7 +205,7 @@ pub fn main(init: std.process.Init.Minimal) anyerror!void {
 
     var environ_map = init.environ.createMap(arena) catch |err| fatal("failed to parse environment: {t}", .{err});
 
-    if (args.len <= 2) {
+    if (args.len <= 1) {
         std.log.info("{s}", .{usage});
         fatal("expected command argument", .{});
     }
@@ -303,17 +303,17 @@ pub fn mainArgs(
         // Some programs such as CMake will strip the `cc` and subsequent args from the
         // CC environment variable. We detect and support this scenario here because of
         // the ZIG_IS_DETECTING_LIBC_PATHS environment variable.
-        if (mem.eql(u8, args[2], "cc")) {
+        if (mem.eql(u8, args[1], "cc")) {
             return process.replace(io, .{ .argv = args[1..], .environ_map = environ_map });
         } else {
             const modified_args = try arena.dupe([]const u8, args);
-            modified_args[1] = "cc";
-            return process.replace(io, .{ .argv = modified_args[1..], .environ_map = environ_map });
+            modified_args[0] = "cc";
+            return process.replace(io, .{ .argv = modified_args, .environ_map = environ_map });
         }
     }
 
-    const cmd = args[2];
-    const cmd_args = args[3..];
+    const cmd = args[1];
+    const cmd_args = args[2..];
     switch (stringToEnum(Cmd, cmd) orelse {
         std.log.info("{s}", .{usage});
         fatal("unknown command: {s}", .{cmd});
@@ -1111,7 +1111,10 @@ pub const CompilationState = struct {
     cache_mode: Compilation.CacheMode = .incremental,
     root_name: []const u8 = undefined,
 
-    io_impl: IoImpl = undefined,
+    /// Non-null only when this state owns its IO implementation (the LSP
+    /// build path); CLI compilations run on the global impl, so `deinit`
+    /// must not deinit one it does not own.
+    io_impl: ?IoImpl = null,
     io: std.Io = undefined,
 
     file_system_inputs: std.ArrayList(u8) = .empty,
@@ -1120,7 +1123,7 @@ pub const CompilationState = struct {
         self.dirs.deinit(self.io);
         self.file_system_inputs.deinit(gpa);
         self.create_module.link_inputs.deinit(gpa);
-        self.io_impl.deinit();
+        if (self.io_impl) |*impl| impl.deinit();
     }
 };
 
@@ -1138,6 +1141,7 @@ pub fn buildOutputType(
     lsp_compilation_build: ?*ls_kit.BldDoc.Build,
     lsp_compilation_id: ?Compilation.CompilationId,
 ) !void {
+    cs.io = io;
     cs.provided_name = null;
     cs.root_src_file = null;
     cs.version = .{ .major = 0, .minor = 0, .patch = 0 };
@@ -2675,74 +2679,6 @@ pub fn buildOutputType(
                             cs.lib_search_strategy = .mode_first;
                             cs.lib_preferred_mode = .dynamic;
                         } else {
-                            try linker_args.append(it.only_arg);
-                        }
-                    },
-                    .for_linker => blk: {
-                        // Unfortunately duplicated with the `wl` handling above.
-
-                        // Handle joined args like `--dependency-file=foo.d`.
-                        // Must be prefixed with 1 or 2 dashes.
-                        if (it.only_arg.len >= 3 and it.only_arg[0] == '-' and it.only_arg[2] != '-') {
-                            if (mem.indexOfScalar(u8, it.only_arg, '=')) |equals_pos| {
-                                const key = it.only_arg[0..equals_pos];
-                                const value = it.only_arg[equals_pos + 1 ..];
-
-                                // We have to handle these here because they would be ambiguous
-                                // if split and added to `linker_args`, as there are argument-less
-                                // variants of them.
-                                if (mem.eql(u8, key, "--build-id")) {
-                                    cs.build_id = std.zig.BuildId.parse(value) catch |err| {
-                                        fatal("unable to parse --build-id style '{s}': {s}", .{
-                                            value, @errorName(err),
-                                        });
-                                    };
-                                    continue;
-                                } else if (mem.eql(u8, key, "--sort-common")) {
-                                    // this ignores --sort-common=<anything>
-                                    continue;
-                                }
-
-                                try linker_args.append(key);
-                                try linker_args.append(value);
-                                break :blk;
-                            }
-                        }
-
-                        // These options are handled inline because their order matters for
-                        // other non-linker options.
-                        if (mem.eql(u8, it.only_arg, "--as-needed")) {
-                            needed = false;
-                        } else if (mem.eql(u8, it.only_arg, "--no-as-needed")) {
-                            needed = true;
-                        } else if (mem.eql(u8, it.only_arg, "--whole-archive") or
-                            mem.eql(u8, it.only_arg, "-whole-archive"))
-                        {
-                            must_link = true;
-                        } else if (mem.eql(u8, it.only_arg, "--no-whole-archive") or
-                            mem.eql(u8, it.only_arg, "-no-whole-archive"))
-                        {
-                            must_link = false;
-                        } else if (mem.eql(u8, it.only_arg, "-Bdynamic") or
-                            mem.eql(u8, it.only_arg, "-dy") or
-                            mem.eql(u8, it.only_arg, "-call_shared"))
-                        {
-                            cs.lib_search_strategy = .no_fallback;
-                            cs.lib_preferred_mode = .dynamic;
-                        } else if (mem.eql(u8, it.only_arg, "-Bstatic") or
-                            mem.eql(u8, it.only_arg, "-dn") or
-                            mem.eql(u8, it.only_arg, "-non_shared") or
-                            mem.eql(u8, it.only_arg, "-static"))
-                        {
-                            cs.lib_search_strategy = .no_fallback;
-                            cs.lib_preferred_mode = .static;
-                        } else if (mem.eql(u8, it.only_arg, "-search_paths_first")) {
-                            cs.lib_search_strategy = .paths_first;
-                            cs.lib_preferred_mode = .dynamic;
-                        } else if (mem.eql(u8, it.only_arg, "-search_dylibs_first")) {
-                            cs.lib_search_strategy = .mode_first;
-                            cs.lib_preferred_mode = .dynamic;
-                        } else {
                             try linker_args.append(arena, it.only_arg);
                         }
                     },
@@ -3775,7 +3711,7 @@ pub fn buildOutputType(
         @max(cs.n_jobs orelse (std.Thread.getCpuCount() catch 1), 1),
         std.math.maxInt(Zcu.PerThread.IdBacking),
     );
-    try setThreadLimit(arena, thread_limit, if (ds) |_| &cs.*.io_impl else globals.io_impl_ptr);
+    try setThreadLimit(arena, thread_limit, if (cs.io_impl) |*impl| impl else globals.io_impl_ptr);
 
     for (cs.create_module.c_source_files.items) |*src| {
         dev.check(.c_compiler);
@@ -4063,7 +3999,7 @@ pub fn buildOutputType(
                 &stdin_reader.interface,
                 &stdout_writer.interface,
                 cs.test_exec_args.items,
-                cs.self_exe_path,
+                cs.self_exe_path_or_argv0,
                 arg_mode,
                 all_args,
                 cs.runtime_args_start,
@@ -4089,7 +4025,7 @@ pub fn buildOutputType(
                 &input.interface,
                 &output.interface,
                 cs.test_exec_args.items,
-                cs.self_exe_path,
+                cs.self_exe_path_or_argv0,
                 arg_mode,
                 all_args,
                 cs.runtime_args_start,

@@ -26,6 +26,7 @@ pub const Maker = @import("Maker");
 pub const ast = @import("analysis/ast.zig");
 pub const asta = @import("analysis/pool/pool.zig");
 pub const settings = @import("settings/manager.zig");
+pub const compiler_args = @import("util/compiler_args.zig");
 pub const diff = @import("util/diff.zig");
 pub const offsets = @import("util/offsets.zig");
 pub const request_ids = @import("util/request_ids.zig");

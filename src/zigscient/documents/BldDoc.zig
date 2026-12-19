@@ -393,7 +393,7 @@ fn initCompilation(self: *BldDoc, ds: *DocumentStore) error{ Canceled, OutOfMemo
     const cs_ptr = self.build.state.?;
     cs_ptr.* = .{};
     cs_ptr.*.project_root_path = proj_path;
-    cs_ptr.*.io_impl = switch (build_options.io_mode) {
+    var io_impl: compiler.IoImpl = switch (build_options.io_mode) {
         .threaded => .init(compiler.globals.root_gpa, .{
             .stack_size = compiler.thread_stack_size,
 
@@ -407,7 +407,8 @@ fn initCompilation(self: *BldDoc, ds: *DocumentStore) error{ Canceled, OutOfMemo
             .backing_allocator_needs_mutex = false,
         }),
     };
-    cs_ptr.*.io = cs_ptr.*.io_impl.io();
+    cs_ptr.*.io_impl = io_impl;
+    cs_ptr.*.io = io_impl.io();
 
     var hasher: std.hash.Wyhash = .init(@intFromPtr(cs_ptr));
     hasher.update(proj_path);
@@ -416,7 +417,7 @@ fn initCompilation(self: *BldDoc, ds: *DocumentStore) error{ Canceled, OutOfMemo
 
     const gpa = switch (build_options.io_mode) {
         .threaded => compiler.globals.root_gpa,
-        .evented => cs_ptr.*.io_impl.allocator(),
+        .evented => io_impl.allocator(),
     };
 
     const cmd = self.build.args[1];

@@ -257,6 +257,8 @@ fn runCompiler(
         fatal("expected command argument", .{});
     }
 
+    const compiler_args = try ls_kit.compiler_args.stripDispatchMarker(rtctx.arena, args);
+
     var compiler_io_impl: compiler.IoImpl = switch (build_options.io_mode) {
         .threaded => .init(rtctx.root_gpa, .{
             .stack_size = compiler.thread_stack_size,
@@ -277,7 +279,7 @@ fn runCompiler(
 
     if (compiler.tracy.enable_allocation) {
         var tracy_allocator: compiler.tracy.Allocator = .{ .parent_allocator = rtctx.gpa };
-        try compiler.mainArgs(tracy_allocator.interface(), rtctx.arena, compiler_io, args, environ_map);
+        try compiler.mainArgs(tracy_allocator.interface(), rtctx.arena, compiler_io, compiler_args, environ_map);
         return 0;
     }
 
@@ -285,6 +287,6 @@ fn runCompiler(
         compiler.preopens = try .init(rtctx.arena);
     }
 
-    try compiler.mainArgs(rtctx.gpa, rtctx.arena, compiler_io, args, environ_map);
+    try compiler.mainArgs(rtctx.gpa, rtctx.arena, compiler_io, compiler_args, environ_map);
     return 0;
 }
