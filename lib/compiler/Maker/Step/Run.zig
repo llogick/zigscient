@@ -1686,19 +1686,27 @@ fn evalZigTest(
                     continue;
                 }
 
-                // Report an error if the child terminated uncleanly or if we were still trying to run more tests.
-                step.takeResultStderr(gpa, stderr_owned);
-                keep_stderr_owned = true;
-
                 const tests_done = test_metadata != null and test_metadata.?.next_index == std.math.maxInt(u32);
                 if (!tests_done or !term.eql(.{ .exited = 0 })) {
                     // The individual unit test results are irrelevant: the test runner itself broke!
                     // Fail immediately without populating `s.test_results`.
+                    step.takeResultStderr(gpa, stderr_owned);
+                    keep_stderr_owned = true;
                     return step.fail(maker, "test process unexpectedly {f}", .{term});
                 }
 
                 // We're done with all of the tests! Commit the test results and return.
                 step.test_results = test_results;
+                if (test_results.isSuccess()) {
+                    // A successful test run has no failure output. Leftover stderr (for
+                    // example warnings from passing tests) belongs to a process that
+                    // succeeded, and the command recorded before spawning is only
+                    // failure context once the step fails.
+                    step.clearFailedCommand(gpa);
+                } else {
+                    step.takeResultStderr(gpa, stderr_owned);
+                    keep_stderr_owned = true;
+                }
                 if (test_metadata) |tm| {
                     run.cached_test_metadata = tm.toCachedTestMetadata();
                     if (maker.web_server) |ws| {
