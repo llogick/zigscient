@@ -7,7 +7,8 @@ const expect = testing.expect;
 const expectEqual = testing.expectEqual;
 const expectError = testing.expectError;
 
-/// Priority queue for storing generic data. Initialize with `init`.
+/// Priority queue for storing generic data. Initialize with `empty`.
+/// Use `initContext` when a context is needed for comparison.
 /// Provide `compareFn` that returns `Order.lt` when its second
 /// argument should get popped before its third argument,
 /// `Order.eq` if the arguments are of equal priority, or `Order.gt`
