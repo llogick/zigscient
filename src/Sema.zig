@@ -26,6 +26,7 @@ const LazySrcLoc = Zcu.LazySrcLoc;
 const RangeSet = @import("RangeSet.zig");
 const target_util = @import("target.zig");
 const crash_report = @import("crash_report.zig");
+const dev = @import("dev.zig");
 const build_options = @import("build_options");
 const Compilation = @import("Compilation.zig");
 const InternPool = @import("InternPool.zig");
@@ -5881,7 +5882,13 @@ fn zirDbgVarPtr(
 
             .comptime_alloc => { // `comptime var`
                 assert(ptr_key.byte_offset == 0);
-                // The backend mustn't see `comptime var`s (nor `const`s referencing them), so nothing here.
+                // The backend mustn't see `comptime var`s (nor `const`s
+                // referencing them), so nothing is emitted where it runs. The
+                // lsp_server env runs no backend, so there the analysis layer
+                // can observe them like any other var.
+                if (dev.env == .lsp_server) {
+                    try sema.addDbgVar(block, .fromIntern(comptime_known_ptr.toIntern()), .dbg_var_ptr, name, str_op.tree_data_index);
+                }
             },
 
             .uav => |uav| { // comptime-known `const`
@@ -5913,13 +5920,18 @@ fn addDbgVar(
     name: []const u8,
     tree_data_index: u32,
 ) CompileError!void {
-    // if (block.isComptime() or block.ownerModule().strip) return;
-
-    // const pt = sema.pt;
-    // const zcu = pt.zcu;
-    // if (sema.resolveValue(operand)) |operand_val| {
-    //     if (operand_val.canMutateComptimeVarState(zcu)) return;
-    // }
+    // The backend must not observe dbg vars over comptime-var state, and
+    // stripped or comptime blocks carry no debug info, so upstream drops
+    // them. The lsp_server env runs no backend, and zigscient's analysis
+    // layer wants full visibility, so the filters apply only elsewhere.
+    if (dev.env != .lsp_server) {
+        if (block.isComptime() or block.ownerModule().strip) return;
+        const pt = sema.pt;
+        const zcu = pt.zcu;
+        if (sema.resolveValue(operand)) |operand_val| {
+            if (operand_val.canMutateComptimeVarState(zcu)) return;
+        }
+    }
 
     // To ensure the lexical scoping is known to backends, this alloc must be
     // within a real runtime block. We set a flag which communicates information
