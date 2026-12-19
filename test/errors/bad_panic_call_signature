@@ -11,6 +11,7 @@ pub const panic = struct {
         _ = bad;
         @trap();
     }
+    pub const callFormat = simple_panic.callFormat;
     pub const sentinelMismatch = simple_panic.sentinelMismatch;
     pub const unwrapError = simple_panic.unwrapError;
     pub const outOfBounds = simple_panic.outOfBounds;

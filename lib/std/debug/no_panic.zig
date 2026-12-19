@@ -1,11 +1,18 @@
 //! This namespace can be used with `pub const panic = std.debug.no_panic;` in the root file.
 //! It emits as little code as possible, for testing purposes.
 //!
-//! For a functional alternative, see `std.debug.FullPanic`.
+//! Related:
+//! * `std.debug.FullPanic`
+//! * `std.debug.simple_panic`
 
 const std = @import("../std.zig");
 
 pub fn call(_: []const u8, _: ?usize) noreturn {
+    @branchHint(.cold);
+    @trap();
+}
+
+pub fn callFormat(_: ?usize, comptime _: []const u8, _: anytype) noreturn {
     @branchHint(.cold);
     @trap();
 }

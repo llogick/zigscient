@@ -10,6 +10,7 @@ pub const panic = struct {
     pub fn integerOverflow() noreturn {
         @panic("integer overflow");
     }
+    pub const callFormat = no_panic.callFormat;
     pub const sentinelMismatch = no_panic.sentinelMismatch;
     pub const unwrapError = no_panic.unwrapError;
     pub const outOfBounds = no_panic.outOfBounds;

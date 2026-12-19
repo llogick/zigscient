@@ -8,6 +8,7 @@ const simple_panic = std.debug.simple_panic;
 pub const panic = struct {
     pub fn sentinelMismatch() void {} // invalid
     pub const call = simple_panic.call;
+    pub const callFormat = simple_panic.callFormat;
     pub const unwrapError = simple_panic.unwrapError;
     pub const outOfBounds = simple_panic.outOfBounds;
     pub const startGreaterThanEnd = simple_panic.startGreaterThanEnd;
