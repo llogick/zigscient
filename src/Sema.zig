@@ -7541,7 +7541,7 @@ fn zirFreeze(sema: *Sema, block: *Block, inst: Zir.Inst.Index) CompileError!Air.
     }
 
     if (sema.resolveValue(operand)) |val| {
-        if (!val.isUndef(zcu)) return operand;
+        if (!try sema.anyUndef(block, operand_src, val)) return operand;
         const scalar_value: Value = switch (scalar_ty.zigTypeTag(zcu)) {
             .bool => .false,
             .int => .fromInterned(try pt.intern(.{ .int = .{
@@ -7550,7 +7550,13 @@ fn zirFreeze(sema: *Sema, block: *Block, inst: Zir.Inst.Index) CompileError!Air.
             } })),
             else => unreachable,
         };
-        return .fromValue(try splat(sema, operand_ty, scalar_value));
+        if (val.isUndef(zcu)) return .fromValue(try splat(sema, operand_ty, scalar_value));
+        const elems = try sema.arena.alloc(InternPool.Index, operand_ty.vectorLen(zcu));
+        for (elems, 0..) |*elem, elem_idx| {
+            const elem_val = try val.elemValue(pt, elem_idx);
+            elem.* = if (elem_val.isUndef(zcu)) scalar_value.toIntern() else elem_val.toIntern();
+        }
+        return .fromValue(try pt.aggregateValue(operand_ty, elems));
     }
 
     return block.addUnOp(.freeze, operand);
