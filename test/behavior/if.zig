@@ -72,6 +72,38 @@ test "labeled break inside comptime if inside runtime if" {
     try expect(answer == 42);
 }
 
+test "labeled break from comptime block inside runtime if" {
+    var c = true;
+    _ = &c;
+    var reached = false;
+    blk: {
+        if (c) {
+            comptime break :blk;
+        }
+        reached = true;
+    }
+    try expect(!reached);
+}
+
+fn breakThroughInlineFor() void {
+    xblk: {
+        inline for (0..2) |x| {
+            _ = x;
+            break :xblk;
+        }
+    }
+}
+
+fn callBreakThroughInlineFor() void {
+    _ = breakThroughInlineFor();
+}
+
+test "labeled break through inline-for capture in comptime body" {
+    comptime {
+        _ = callBreakThroughInlineFor();
+    }
+}
+
 test "const result loc, runtime if cond, else unreachable" {
     const Num = enum { One, Two };
 

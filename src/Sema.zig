@@ -451,7 +451,10 @@ pub const Block = struct {
     /// AIR instruction for break instruction analysis.
     pub const Label = struct {
         zir_block: Zir.Inst.Index,
-        merges: Merges,
+        /// `null` for ad-hoc labels, which exist solely so
+        /// `.restore_err_ret_index_*` can look up `zir_block`; they carry no
+        /// runtime merges.
+        merges: ?Merges,
     };
 
     /// This `Block` indicates that an inline function call is happening
@@ -969,7 +972,7 @@ const LabeledBlock = struct {
 
     fn destroy(lb: *LabeledBlock, gpa: Allocator) void {
         lb.block.instructions.deinit(gpa);
-        lb.label.merges.deinit(gpa);
+        if (lb.label.merges) |*merges| merges.deinit(gpa);
         gpa.destroy(lb);
     }
 };
@@ -1745,7 +1748,7 @@ fn analyzeBodyInner(
                 // any `.restore_err_ret_index_*` instructions.
                 var label: Block.Label = .{
                     .zir_block = inst,
-                    .merges = undefined,
+                    .merges = null,
                 };
                 child_block.label = &label;
 
@@ -1798,7 +1801,7 @@ fn analyzeBodyInner(
 
                     var label: Block.Label = .{
                         .zir_block = inst,
-                        .merges = undefined,
+                        .merges = null,
                     };
                     child_block.label = &label;
 
@@ -1853,7 +1856,7 @@ fn analyzeBodyInner(
                     try labeled_block.block.instructions.appendSlice(gpa, block.instructions.items[block_index..]);
                     block.instructions.items.len = block_index;
 
-                    const block_result = try sema.resolveAnalyzedBlock(block, block.nodeOffset(inst_data.src_node), &labeled_block.block, &labeled_block.label.merges, need_debug_scope);
+                    const block_result = try sema.resolveAnalyzedBlock(block, block.nodeOffset(inst_data.src_node), &labeled_block.block, &labeled_block.label.merges.?, need_debug_scope);
                     {
                         // Destroy the ad-hoc block entry so that it does not interfere with
                         // the next iteration of comptime control flow, if any.
@@ -5182,7 +5185,7 @@ fn zirLoop(sema: *Sema, parent_block: *Block, inst: Zir.Inst.Index) CompileError
     child_block.runtime_cond = null;
     child_block.runtime_loop = src;
     child_block.runtime_index.increment();
-    const merges = &child_block.label.?.merges;
+    const merges = &child_block.label.?.merges.?;
 
     defer child_block.instructions.deinit(gpa);
     defer merges.deinit(gpa);
@@ -5276,9 +5279,9 @@ fn zirBlock(sema: *Sema, parent_block: *Block, inst: Zir.Inst.Index) CompileErro
     };
 
     defer child_block.instructions.deinit(gpa);
-    defer label.merges.deinit(gpa);
+    defer label.merges.?.deinit(gpa);
 
-    return sema.resolveBlockBody(parent_block, src, &child_block, body, inst, &label.merges);
+    return sema.resolveBlockBody(parent_block, src, &child_block, body, inst, &label.merges.?);
 }
 
 /// Semantically analyze the given ZIR body, emitting any resulting runtime code into the AIR block
@@ -5762,14 +5765,14 @@ fn zirBreak(sema: *Sema, start_block: *Block, inst: Zir.Inst.Index) CompileError
     while (true) {
         if (block.label) |label| {
             if (label.zir_block == zir_block) {
-                const br_ref = try start_block.addBr(label.merges.block_inst, operand);
+                const br_ref = try start_block.addBr(label.merges.?.block_inst, operand);
                 const src_loc = if (extra.operand_src_node.unwrap()) |operand_src_node|
                     start_block.nodeOffset(operand_src_node)
                 else
                     null;
-                try label.merges.src_locs.append(sema.gpa, src_loc);
-                try label.merges.results.append(sema.gpa, operand);
-                try label.merges.br_list.append(sema.gpa, br_ref.toIndex().?);
+                try label.merges.?.src_locs.append(sema.gpa, src_loc);
+                try label.merges.?.results.append(sema.gpa, operand);
+                try label.merges.?.br_list.append(sema.gpa, br_ref.toIndex().?);
                 block.runtime_index.increment();
                 if (block.runtime_cond == null and block.runtime_loop == null) {
                     block.runtime_cond = start_block.runtime_cond orelse start_block.runtime_loop;
@@ -5810,9 +5813,9 @@ fn zirSwitchContinue(sema: *Sema, start_block: *Block, inst: Zir.Inst.Index) Com
     while (true) : (block = block.parent.?) {
         if (block.label) |label| {
             if (label.zir_block == switch_inst) {
-                const br_ref = try start_block.addBr(label.merges.block_inst, operand);
-                try label.merges.extra_insts.append(sema.gpa, br_ref.toIndex().?);
-                try label.merges.extra_src_locs.append(sema.gpa, operand_src);
+                const br_ref = try start_block.addBr(label.merges.?.block_inst, operand);
+                try label.merges.?.extra_insts.append(sema.gpa, br_ref.toIndex().?);
+                try label.merges.?.extra_src_locs.append(sema.gpa, operand_src);
                 block.runtime_index.increment();
                 if (block.runtime_cond == null and block.runtime_loop == null) {
                     block.runtime_cond = start_block.runtime_cond orelse start_block.runtime_loop;
@@ -9963,7 +9966,7 @@ fn zirSwitchBlockErrUnion(sema: *Sema, block: *Block, inst: Zir.Inst.Index) Comp
     };
     var child_block = block.makeSubBlock();
     child_block.label = &label;
-    const merges = &child_block.label.?.merges;
+    const merges = &child_block.label.?.merges.?;
     defer child_block.instructions.deinit(gpa);
     defer merges.deinit(gpa);
 
@@ -10120,7 +10123,7 @@ fn zirSwitchBlock(
     };
     var child_block = block.makeSubBlock();
     child_block.label = &label;
-    const merges = &child_block.label.?.merges;
+    const merges = &child_block.label.?.merges.?;
     defer child_block.instructions.deinit(sema.gpa);
     defer merges.deinit(sema.gpa);
 
@@ -18126,19 +18129,44 @@ fn ensurePostHoc(sema: *Sema, block: *Block, dest_block: Zir.Inst.Index) !*Label
 /// break from an inline loop. In such case we must convert it to
 /// a runtime break.
 fn addRuntimeBreak(sema: *Sema, child_block: *Block, block_inst: Zir.Inst.Index, break_operand: Zir.Inst.Ref) !void {
-    const labeled_block = try sema.ensurePostHoc(child_block, block_inst);
-
     const operand = sema.resolveInst(break_operand);
-    const br_ref = try child_block.addBr(labeled_block.label.merges.block_inst, operand);
 
-    try labeled_block.label.merges.results.append(sema.gpa, operand);
-    try labeled_block.label.merges.br_list.append(sema.gpa, br_ref.toIndex().?);
-    try labeled_block.label.merges.src_locs.append(sema.gpa, null);
+    var target_block: ?*Block = child_block;
+    while (target_block) |candidate| : (target_block = candidate.parent) {
+        const label = candidate.label orelse continue;
+        if (label.zir_block != block_inst) continue;
+        switch (sema.code.instructions.items(.tag)[@backingInt(label.zir_block)]) {
+            .block_inline, .block_comptime => continue,
+            else => {},
+        }
+        // Ad-hoc labels carry no merges, so this block cannot receive the
+        // break; keep looking toward an ancestor that can.
+        if (label.merges) |*merges| {
+            return sema.addRuntimeBreakToBlock(child_block, candidate, merges, operand);
+        }
+    }
 
-    labeled_block.block.runtime_index.increment();
-    if (labeled_block.block.runtime_cond == null and labeled_block.block.runtime_loop == null) {
-        labeled_block.block.runtime_cond = child_block.runtime_cond orelse child_block.runtime_loop;
-        labeled_block.block.runtime_loop = child_block.runtime_loop;
+    const labeled_block = try sema.ensurePostHoc(child_block, block_inst);
+    return sema.addRuntimeBreakToBlock(child_block, &labeled_block.block, &labeled_block.label.merges.?, operand);
+}
+
+fn addRuntimeBreakToBlock(
+    sema: *Sema,
+    child_block: *Block,
+    target_block: *Block,
+    merges: *Block.Merges,
+    operand: Air.Inst.Ref,
+) !void {
+    const br_ref = try child_block.addBr(merges.block_inst, operand);
+
+    try merges.results.append(sema.gpa, operand);
+    try merges.br_list.append(sema.gpa, br_ref.toIndex().?);
+    try merges.src_locs.append(sema.gpa, null);
+
+    target_block.runtime_index.increment();
+    if (target_block.runtime_cond == null and target_block.runtime_loop == null) {
+        target_block.runtime_cond = child_block.runtime_cond orelse child_block.runtime_loop;
+        target_block.runtime_loop = child_block.runtime_loop;
     }
 }
 
