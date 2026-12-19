@@ -414,31 +414,22 @@ type of <code>main</code> because no errors are returned from the function.
 <p>There are three types of comments. Normal comments are ignored, while {#link|Doc Comments#} and
 {#link|Top-Level Doc Comments#} are used by the compiler to generate documentation.</p>
 {#code|comments.zig#}
+<p>There are no multiline comments. Zig has the property that each line of code can be tokenized
+independently.</p>
 
-<p>There are no multiline comments. Zig has the property that each line
-of code can be tokenized independently.</p>
 {#header_open|Doc Comments#}
-<p>
-A doc comment is one that begins with exactly three slashes (i.e.
-{#syntax#}///{#endsyntax#} but not {#syntax#}////{#endsyntax#});
-multiple doc comments in a row are merged together to form a multiline
-doc comment.  The doc comment documents whatever immediately follows it.
-</p>
+<p> A doc comment is one that begins with exactly three slashes (i.e. {#syntax#}///{#endsyntax#} but
+not {#syntax#}////{#endsyntax#}); multiple doc comments in a row are merged together to form a
+multiline doc comment.  The doc comment documents whatever immediately follows it.</p>
 {#code|doc_comments.zig#}
-
-<p>
-Doc comments are only allowed in certain places; it is a compile error to
-have a doc comment in an unexpected place, such as in the middle of an expression,
-or just before a non-doc comment.
-</p>
+<p>Doc comments are only allowed in certain places; it is a compile error to have a doc comment in
+an unexpected place, such as in the middle of an expression, or just before a non-doc comment.</p>
 {#code|invalid_doc-comment.zig#}
-
 {#code|unattached_doc-comment.zig#}
-
-<p>
-Doc comments can be interleaved with normal comments, which are ignored.
-</p>
+<p>Doc comments can be interleaved with normal comments, which are ignored.</p>
+{#see_also|Documentation Guidance#}
 {#header_close#}
+
 {#header_open|Top-Level Doc Comments#}
 <p>
 A top-level doc comment is one that begins with two slashes and an exclamation
@@ -7244,12 +7235,19 @@ fn readU32Be() u32 {}
 See the {#link|Standard Module#} for more examples.
 </p>
 {#header_close#}
-{#header_open|Doc Comment Guidance#}
+{#header_open|Documentation Guidance#}
+<p>When writing {#link|Doc Comments#}:</p>
 <ul>
-  <li>Omit any information that is redundant based on the name of the thing being documented.</li>
-  <li>Duplicating information onto multiple similar functions is encouraged because it helps IDEs and other tools provide better help text.</li>
-  <li>Use the word <strong>assume</strong> to indicate invariants that cause <em>unchecked</em> {#link|Illegal Behavior#} when violated.</li>
-  <li>Use the word <strong>assert</strong> to indicate invariants that cause <em>safety-checked</em> {#link|Illegal Behavior#} when violated.</li>
+<li>Omit information that is redundant based on the name or type of that which is being documented.</li>
+<li>Be <em>descriptive</em>, not <em>prescriptive</em>. Instead of patronizing the API user by telling them
+what to do, tell them what happens if they do it.</li>
+<li>Use the word <strong>assume</strong> to indicate invariants that cause <em>unchecked</em> {#link|Illegal Behavior#} when violated.</li>
+<li>Use the word <strong>assert</strong> to indicate invariants that cause <em>safety-checked</em> {#link|Illegal Behavior#} when violated.</li>
+<li>Put example code in {#link|Doctests#} rather than doc comments.</li>
+<li>Use only the subset of <a href="https://daringfireball.net/projects/markdown/">Markdown</a> syntax that
+also looks good as plain text.</li>
+<li>Use complete sentences with capitalization and punctuation.</li>
+<li>Duplicating information onto multiple similar functions is encouraged because it helps IDEs and other tools provide better help text.</li>
 </ul>
 {#header_close#}
 {#header_close#}
