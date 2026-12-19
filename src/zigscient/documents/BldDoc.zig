@@ -307,7 +307,7 @@ pub fn runMaker(build_file: *BldDoc, ds: *DocumentStore) !void {
     config.roots.maker_run_state = .success;
 
     for (ds.workspaces.values()) |wrkspc_item| {
-        if (std.mem.eql(u8, build_file.flat_uri, wrkspc_item.build_file_uri orelse continue)) {
+        if (std.mem.eql(u8, build_file.flat_uri, wrkspc_item.buildFileUri() orelse continue)) {
             ds.wait_group.async(ds.io, BldDoc.triggerRedoCompilation, .{ build_file, ds });
             break;
         }

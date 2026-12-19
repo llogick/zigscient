@@ -872,7 +872,7 @@ pub fn resolveSettings(server: *Server) error{ Canceled, OutOfMemory }!void {
         }
         if (disable_compilations_did_change) {
             for (server.workspaces.values()) |wrkspc| {
-                const bld_doc_uri = wrkspc.build_file_uri orelse continue;
+                const bld_doc_uri = wrkspc.buildFileUri() orelse continue;
                 const bld_doc = server.document_store.getBuildFile(bld_doc_uri) orelse continue;
                 try bld_doc.triggerRedoCompilation(&server.document_store);
             }

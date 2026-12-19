@@ -1788,7 +1788,7 @@ pub fn uriFromImportStr(self: *DocumentStore, allocator: std.mem.Allocator, hand
 
             // gamba
             for (self.workspaces.values()) |wrkspc| search_wrkspc: {
-                const wrkspc_bld_fl_uri = wrkspc.build_file_uri orelse break :search_wrkspc;
+                const wrkspc_bld_fl_uri = wrkspc.buildFileUri() orelse break :search_wrkspc;
                 const build_file = self.getBuildFile(wrkspc_bld_fl_uri) orelse break :search_wrkspc;
                 const build_cfg = build_file.getConfiguration(self.io);
                 defer build_cfg.release(self.io);

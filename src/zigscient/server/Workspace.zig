@@ -2,7 +2,15 @@ pub const WorkspaceId = enum(u32) { _ };
 
 id: WorkspaceId,
 uri: types.URI,
-build_file_uri: ?types.URI = null,
+/// `.pending`: no activation side effects have run, so no build-file link
+/// exists. `.activated`: side effects ran; carries the committed link (null
+/// when the workspace has no `build.zig`). A link exists only under
+/// `.activated`, so `deinit` and readers project the tag instead of tracking
+/// a second flag that could disagree with it.
+state: union(enum) {
+    pending,
+    activated: ?types.URI,
+} = .pending,
 build_on_save: if (BuildOnSaveSupport.isSupportedComptime()) ?BuildOnSave else void,
 build_on_save_mode: if (BuildOnSaveSupport.isSupportedComptime()) ?enum { watch, manual } else void,
 
@@ -15,10 +23,16 @@ build_on_save_mode: if (BuildOnSaveSupport.isSupportedComptime()) ?enum { watch,
 /// root — only allocation failure propagates. A workspace without a
 /// `build.zig` still gets its walk. A `BldDoc` loaded here stays owned by the
 /// `DocumentStore` even when activation later fails.
+///
+/// Side effects run at most once per record: a record that already activated
+/// is a no-op, so a replayed notification neither enqueues another walk nor
+/// overwrites a committed link.
 pub fn activate(
     workspace: *Workspace,
     server: *Server,
 ) error{ OutOfMemory, Canceled }!void {
+    if (workspace.state != .pending) return;
+
     var arena_state = std.heap.ArenaAllocator.init(server.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -50,8 +64,17 @@ pub fn activate(
 
     try server.preopen.enqueue(server.allocator, workspace.id, workspace.uri);
 
-    workspace.build_file_uri = pending_uri;
+    workspace.state = .{ .activated = pending_uri };
     pending_uri = null;
+}
+
+/// The committed build-file link, or null while the record is pending or has
+/// no build root.
+pub fn buildFileUri(workspace: *const Workspace) ?types.URI {
+    return switch (workspace.state) {
+        .pending => null,
+        .activated => |bf_uri| bf_uri,
+    };
 }
 
 /// Allocates a record that owns only its copy of `uri`. Registration performs
@@ -65,7 +88,6 @@ pub fn register(
     return .{
         .id = id,
         .uri = try allocator.dupe(u8, uri),
-        .build_file_uri = null,
         .build_on_save = if (BuildOnSaveSupport.isSupportedComptime()) null else {},
         .build_on_save_mode = if (BuildOnSaveSupport.isSupportedComptime()) null else {},
     };
@@ -76,7 +98,10 @@ pub fn deinit(workspace: *Workspace, allocator: std.mem.Allocator) void {
         if (workspace.build_on_save) |*build_on_save| build_on_save.deinit();
     }
     allocator.free(workspace.uri);
-    if (workspace.build_file_uri) |bfuri| allocator.free(bfuri);
+    switch (workspace.state) {
+        .pending => {},
+        .activated => |bf_uri| if (bf_uri) |uri| allocator.free(uri),
+    }
 }
 
 pub fn sendManualWatchUpdate(workspace: *Workspace) void {

@@ -127,7 +127,7 @@ test "workspace_store - register allocates only the record and URI" {
     try std.testing.expectEqual(id, workspace.id);
     try std.testing.expectEqualStrings(uri, workspace.uri);
     try std.testing.expect(@intFromPtr(workspace.uri.ptr) != @intFromPtr(uri.ptr));
-    try std.testing.expect(workspace.build_file_uri == null);
+    try std.testing.expect(workspace.buildFileUri() == null);
 }
 
 test "workspace_store - duplicate live URI returns the existing record without allocating" {
@@ -304,7 +304,7 @@ test "workspace_store - initialize registers folders without I/O, build loads, o
     // Registration is alloc-only: the record exists with no build link, no
     // build document or source handle was created, and no walk started.
     const workspace = server.workspaces.find("file:///nonexistent-workspace").?;
-    try std.testing.expect(workspace.build_file_uri == null);
+    try std.testing.expect(workspace.buildFileUri() == null);
     try std.testing.expectEqual(ls_kit.Server.Status.initializing, server.status);
     try std.testing.expectEqual(@as(usize, 0), server.document_store.build_files.count());
     try std.testing.expectEqual(@as(usize, 0), server.document_store.handles.count());
@@ -356,10 +356,70 @@ test "workspace_store - activation creates the build document and enqueues one w
     try started.wait(std.testing.io);
 
     const workspace = server.workspaces.find(ws_uri).?;
-    try std.testing.expectEqualStrings(build_uri, workspace.build_file_uri.?);
+    try std.testing.expectEqualStrings(build_uri, workspace.buildFileUri().?);
     try std.testing.expect(server.document_store.getBuildFile(build_uri) != null);
     try std.testing.expectEqual(@as(usize, 1), server.preopen.test_hooks.walk_starts.load(.acquire));
     try std.testing.expectEqual(ls_kit.Server.Status.initialized, server.status);
+}
+
+test "workspace_store - a repeated initialized does not re-activate a record" {
+    if (!ls_kit.DocumentStore.supports_build_system) return error.SkipZigTest;
+
+    const harness = try LoopHarness.init();
+    defer harness.deinit();
+    const server = harness.server;
+    const arena = harness.arena.allocator();
+    const allocator = harness.allocator;
+
+    var dir: TempDir = try .init(allocator);
+    defer dir.deinit(allocator);
+    try dir.writeFile("build.zig", "pub fn build(b: *std.Build) void {}\n");
+
+    const ws_uri = try ls_kit.uri_util.fromPath(allocator, dir.abs_path);
+    defer allocator.free(ws_uri);
+    const build_uri = try dir.uriFor(allocator, "build.zig");
+    defer allocator.free(build_uri);
+
+    // The activation's configuration load is queued to the store's worker;
+    // stop it so no build runner is spawned.
+    server.document_store.test_hooks.config_worker_stop = true;
+    server.document_store.settings.bss_check = .success;
+
+    var started: std.Io.Event = .unset;
+    server.preopen.test_hooks.walk_started = &started;
+    var finished: std.Io.Event = .unset;
+    server.preopen.test_hooks.walk_finished = &finished;
+
+    const init_params_json = try std.fmt.allocPrint(
+        allocator,
+        "{{\"capabilities\":{{}},\"workspaceFolders\":[{{\"uri\":\"{s}\",\"name\":\"ws\"}}]}}",
+        .{ws_uri},
+    );
+    defer allocator.free(init_params_json);
+    const init_params = try std.json.parseFromSliceLeaky(
+        ls_kit.lsp.types.InitializeParams,
+        arena,
+        init_params_json,
+        .{ .ignore_unknown_fields = true },
+    );
+    _ = try server.sendRequestSync(arena, "initialize", init_params);
+    _ = try server.sendNotificationSync(arena, "initialized", .{});
+
+    if (server.preopen.test_hooks.walk_skips.load(.acquire) != 0) return error.SkipZigTest;
+    try started.wait(std.testing.io);
+    // Let the first walk finish so the registry is empty: a repeat that
+    // re-activates deterministically enqueues a second walk instead of
+    // hitting the duplicate-live skip.
+    try finished.wait(std.testing.io);
+
+    // A replayed `initialized` passes validation and re-runs the activation
+    // loop; the record must not enqueue another walk or overwrite its
+    // committed link.
+    _ = try server.sendNotificationSync(arena, "initialized", .{});
+
+    try std.testing.expectEqual(@as(usize, 1), server.preopen.test_hooks.walk_starts.load(.acquire));
+    const workspace = server.workspaces.find(ws_uri).?;
+    try std.testing.expectEqualStrings(build_uri, workspace.buildFileUri().?);
 }
 
 test "workspace_store - one workspace failing activation does not block the next" {
@@ -398,7 +458,7 @@ test "workspace_store - one workspace failing activation does not block the next
     // started, proving the loop continued past the failure.
     const first = server.workspaces.find("file:///ws-first").?;
     try std.testing.expect(server.workspaces.find("file:///ws-second") != null);
-    try std.testing.expect(first.build_file_uri == null);
+    try std.testing.expect(first.buildFileUri() == null);
     try std.testing.expectEqual(@as(usize, 2), server.workspaces.len());
     try std.testing.expectEqual(@as(usize, 1), server.preopen.test_hooks.walk_starts.load(.acquire));
     try std.testing.expectEqual(ls_kit.Server.Status.initialized, server.status);
@@ -502,7 +562,7 @@ test "workspace_store - a failed activation leaves no partial build file link" {
 
     try std.testing.expectError(error.OutOfMemory, result);
     const workspace = server.workspaces.find(ws_uri).?;
-    try std.testing.expect(workspace.build_file_uri == null);
+    try std.testing.expect(workspace.buildFileUri() == null);
     try std.testing.expect(server.document_store.getBuildFile(build_uri) != null);
     try std.testing.expectEqual(@as(usize, 0), server.preopen.test_hooks.walk_starts.load(.acquire));
     try std.testing.expectEqual(ls_kit.Server.Status.initialized, server.status);
@@ -587,8 +647,8 @@ test "workspace_store - removal cancels the workspace's walk and leaves the othe
     try std.testing.expectEqual(@as(usize, 1), server.preopen.test_hooks.walk_completions.load(.acquire));
     try std.testing.expectEqual(@as(usize, 2), server.preopen.test_hooks.walk_starts.load(.acquire));
     try std.testing.expectEqual(@as(usize, 0), server.preopen.activeCount());
-    try std.testing.expect(keep_before.build_file_uri != null);
-    try std.testing.expectEqualStrings(build_uri, keep_before.build_file_uri.?);
+    try std.testing.expect(keep_before.buildFileUri() != null);
+    try std.testing.expectEqualStrings(build_uri, keep_before.buildFileUri().?);
     try std.testing.expect(server.document_store.getBuildFile(build_uri) != null);
 }
 
