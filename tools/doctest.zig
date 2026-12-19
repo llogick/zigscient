@@ -466,10 +466,16 @@ fn printOutput(
                 "--color",  "on",
                 input_path,
             });
+            try shell_out.print("$ zig test {s}.zig ", .{code_name});
+
             if (opt_zig_lib_dir) |zig_lib_dir| {
                 try test_args.appendSlice(arena, &.{ "--zig-lib-dir", zig_lib_dir });
             }
-            try shell_out.print("$ zig test {s}.zig ", .{code_name});
+
+            if (code.target_str) |triple| {
+                try test_args.appendSlice(arena, &[_][]const u8{ "-target", triple });
+                try shell_out.print("-target {s} ", .{triple});
+            }
 
             switch (code.mode) {
                 .debug => {},

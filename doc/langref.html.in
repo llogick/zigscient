@@ -1979,25 +1979,19 @@ and or{#endsyntax#}</pre>
 
     {#header_close#}
 
-    {#header_open|Sentinel-Terminated Arrays#}
-    <p>
-    The syntax {#syntax#}[N:x]T{#endsyntax#} describes an array which has a sentinel element of value {#syntax#}x{#endsyntax#} at the
-    index corresponding to the length {#syntax#}N{#endsyntax#}.
-    </p>
-    {#code|test_null_terminated_array.zig#}
+{#header_open|Sentinel-Terminated Arrays#}
+<p>The syntax {#syntax#}[N:x]T{#endsyntax#} describes an array which has a sentinel element of value
+{#syntax#}x{#endsyntax#} at the index corresponding to the length {#syntax#}N{#endsyntax#}.</p>
+{#code|test_null_terminated_array.zig#}
+{#see_also|Sentinel-Terminated Pointers|Sentinel-Terminated Slices#}
+{#header_close#}
 
-    {#see_also|Sentinel-Terminated Pointers|Sentinel-Terminated Slices#}
-    {#header_close#}
-
-    {#header_open|Destructuring Arrays#}
-    <p>
-      Arrays can be destructured:
-    </p>
-    {#code|destructuring_arrays.zig#}
-
-    {#see_also|Destructuring|Destructuring Tuples|Destructuring Vectors#}
-    {#header_close#}
-    {#header_close#}
+{#header_open|Destructuring Arrays#}
+<p>Arrays can be destructured:</p>
+{#code|destructuring_arrays.zig#}
+{#see_also|Destructuring|Destructuring Tuples|Destructuring Vectors#}
+{#header_close#}
+{#header_close#}
 
 {#header_open|Vectors#}
 <p> A vector is a group of booleans, {#link|Integers#}, {#link|Floats#}, or {#link|Pointers#} which
@@ -2201,17 +2195,24 @@ Vector lengths up to 2^32-1 are allowed, although small powers of two (2-64) are
 
     {#header_close#}
 
-    {#header_open|Sentinel-Terminated Pointers#}
-    <p>
-    The syntax {#syntax#}[*:x]T{#endsyntax#} describes a pointer that
-    has a length determined by a sentinel value. This provides protection
-    against buffer overflow and overreads.
-    </p>
-    {#code|sentinel-terminated_pointer.zig#}
+{#header_open|Sentinel-Terminated Pointers#}
+<p>The syntax {#syntax#}[*:x]T{#endsyntax#} describes a pointer that has a length determined by a
+sentinel value. This provides protection against buffer overflow and overreads.</p>
+{#code|sentinel-terminated_pointer.zig#}
+{#see_also|Sentinel-Terminated Slices|Sentinel-Terminated Arrays#}
+{#header_close#}
 
-    {#see_also|Sentinel-Terminated Slices|Sentinel-Terminated Arrays#}
-    {#header_close#}
-    {#header_close#}
+{#header_open|Address Spaces#}
+<p>Computers can have multiple components that are accessible simultaneously, which have overlapping
+numerical ranges. For instance, there may be main memory that is accessed via the numbers 0 through
+0x1000, while an attached camera maps its active bitmap over the same range. In this case the pointer
+value 0x50 may refer to main memory, or may refer to a pixel inside the camera's active bitmap. An
+<strong>address space</strong> is a pointer attribute that provides type safety, so that these two
+things cannot be accidentally mixed up.</p>
+{#code|address_spaces.zig#}
+{#see_also|@addrSpaceCast#}
+{#header_close#}
+{#header_close#}
 
     {#header_open|Slices#}
     <p>
@@ -4366,16 +4367,17 @@ reintroduce them as a lower level primitive that powers I/O implementations.</p>
     The {#syntax#}comptime{#endsyntax#} keyword on a parameter means that the parameter must be known
     at compile time.
     </p>
-    {#header_open|@addrSpaceCast#}
-    <pre>{#syntax#}@addrSpaceCast(ptr: anytype) anytype{#endsyntax#}</pre>
-    <p>
-    Converts a pointer from one address space to another. The new address space is inferred
-    based on the result type. Depending on the current target and address spaces, this cast
-    may be a no-op, a complex operation, or illegal. If the cast is legal, then the resulting
-    pointer points to the same memory location as the pointer operand. It is always valid to
-    cast a pointer between the same address spaces.
-    </p>
-    {#header_close#}
+
+{#header_open|@addrSpaceCast#}
+<pre>{#syntax#}@addrSpaceCast(ptr: anytype) anytype{#endsyntax#}</pre>
+<p>Converts a pointer from one address space to another. The new address space is inferred based on
+the result type. Depending on the current target and address spaces, this cast may be a no-op, a
+complex operation, or illegal. If the cast is legal, then the resulting pointer points to the same
+memory location as the pointer operand. It is always valid to cast a pointer between the same
+address spaces.</p>
+{#see_also|Address Spaces#}
+{#header_close#}
+
     {#header_open|@addWithOverflow#}
     <pre>{#syntax#}@addWithOverflow(a: anytype, b: anytype) struct { @TypeOf(a, b), u1 }{#endsyntax#}</pre>
     <p>
@@ -7209,557 +7211,554 @@ returns.</p>
 
 {#header_open|Keyword Reference#}
 <table>
-  <thead>
-  <tr>
-    <th scope="col">Keyword</th>
-    <th scope="col">Description</th>
-  </tr>
-  </thead>
-  <tbody>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}addrspace{#endsyntax#}</pre>
-    </th>
-    <td>
-      The {#syntax#}addrspace{#endsyntax#} keyword.
-      <ul>
-        <li>TODO add documentation for addrspace</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}align{#endsyntax#}</pre>
-    </th>
-    <td>
-      {#syntax#}align{#endsyntax#} can be used to specify the alignment of a pointer.
-      It can also be used after a variable or function declaration to specify the alignment of pointers to that variable or function.
-      <ul>
-        <li>See also {#link|Alignment#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}allowzero{#endsyntax#}</pre>
-    </th>
-    <td>
-      The pointer attribute {#syntax#}allowzero{#endsyntax#} allows a pointer to have address zero.
-      <ul>
-        <li>See also {#link|allowzero#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}and{#endsyntax#}</pre>
-    </th>
-    <td>
-      The boolean operator {#syntax#}and{#endsyntax#}.
-      <ul>
-        <li>See also {#link|Operators#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}anyframe{#endsyntax#}</pre>
-    </th>
-    <td>
-      {#syntax#}anyframe{#endsyntax#} can be used as a type for variables which hold pointers to function frames.
-      <ul>
-        <li>See also {#link|Async Functions#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}anytype{#endsyntax#}</pre>
-    </th>
-    <td>
-      Function parameters can be declared with {#syntax#}anytype{#endsyntax#} in place of the type.
-      The type will be inferred where the function is called.
-      <ul>
-        <li>See also {#link|Function Parameter Type Inference#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}asm{#endsyntax#}</pre>
-    </th>
-    <td>
-      {#syntax#}asm{#endsyntax#} begins an inline assembly expression. This allows for directly controlling the machine code generated on compilation.
-      <ul>
-        <li>See also {#link|Assembly#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}bitpack{#endsyntax#}</pre>
-    </th>
-    <td>
-      The {#syntax#}bitpack{#endsyntax#} keyword before a struct definition changes the struct's in-memory layout
-      to the guaranteed {#syntax#}bitpack{#endsyntax#} layout.
-      <ul>
-        <li>See also {#link|bitpack struct#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}break{#endsyntax#}</pre>
-    </th>
-    <td>
-      {#syntax#}break{#endsyntax#} can be used with a block label to return a value from the block.
-      It can also be used to exit a loop before iteration completes naturally.
-      <ul>
-        <li>See also {#link|Blocks#}, {#link|while#}, {#link|for#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}callconv{#endsyntax#}</pre>
-    </th>
-    <td>
-      {#syntax#}callconv{#endsyntax#} can be used to specify the calling convention in a function type.
-      <ul>
-        <li>See also {#link|Functions#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}catch{#endsyntax#}</pre>
-    </th>
-    <td>
-      {#syntax#}catch{#endsyntax#} can be used to evaluate an expression if the expression before it evaluates to an error.
-      The expression after the {#syntax#}catch{#endsyntax#} can optionally capture the error value.
-      <ul>
-        <li>See also {#link|catch#}, {#link|Operators#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}comptime{#endsyntax#}</pre>
-    </th>
-    <td>
-      {#syntax#}comptime{#endsyntax#} before a declaration can be used to label variables or function parameters as known at compile time.
-      It can also be used to guarantee an expression is run at compile time.
-      <ul>
-        <li>See also {#link|comptime#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}const{#endsyntax#}</pre>
-    </th>
-    <td>
-      {#syntax#}const{#endsyntax#} declares a variable that can not be modified.
-      Used as a pointer attribute, it denotes the value referenced by the pointer cannot be modified.
-      <ul>
-        <li>See also {#link|Variables#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}continue{#endsyntax#}</pre>
-    </th>
-    <td>
-      {#syntax#}continue{#endsyntax#} can be used in a loop to jump back to the beginning of the loop.
-      {#see_also|while|for|Labeled switch#}
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}defer{#endsyntax#}</pre>
-    </th>
-    <td>
-      {#syntax#}defer{#endsyntax#} will execute an expression when control flow leaves the current block.
-      <ul>
-        <li>See also {#link|defer#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}else{#endsyntax#}</pre>
-    </th>
-    <td>
-      {#syntax#}else{#endsyntax#} can be used to provide an alternate branch for {#syntax#}if{#endsyntax#}, {#syntax#}switch{#endsyntax#},
-      {#syntax#}while{#endsyntax#}, and {#syntax#}for{#endsyntax#} expressions.
-      <ul>
-        <li>If used after an if expression, the else branch will be executed if the test value returns false, null, or an error.</li>
-        <li>If used within a switch expression, the else branch will be executed if the test value matches no other cases.</li>
-        <li>If used after a loop expression, the else branch will be executed if the loop finishes without breaking.</li>
-        <li>See also {#link|if#}, {#link|switch#}, {#link|while#}, {#link|for#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}enum{#endsyntax#}</pre>
-    </th>
-    <td>
-      {#syntax#}enum{#endsyntax#} defines an enum type.
-      <ul>
-        <li>See also {#link|enum#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}errdefer{#endsyntax#}</pre>
-    </th>
-    <td>
-      {#syntax#}errdefer{#endsyntax#} will execute an expression when control flow leaves the current block if the function returns an error.
-      <ul>
-        <li>See also {#link|errdefer#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}error{#endsyntax#}</pre>
-    </th>
-    <td>
-      {#syntax#}error{#endsyntax#} defines an error type.
-      <ul>
-        <li>See also {#link|Errors#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}export{#endsyntax#}</pre>
-    </th>
-    <td>
-      {#syntax#}export{#endsyntax#} makes a function or variable externally visible in the generated object file.
-      Exported functions default to the C calling convention.
-      <ul>
-        <li>See also {#link|Functions#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}extern{#endsyntax#}</pre>
-    </th>
-    <td>
-      {#syntax#}extern{#endsyntax#} can be used to declare a function or variable that will be resolved at link time, when linking statically
-      or at runtime, when linking dynamically.
-      <ul>
-        <li>See also {#link|Functions#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}fn{#endsyntax#}</pre>
-    </th>
-    <td>
-      {#syntax#}fn{#endsyntax#} declares a function.
-      <ul>
-        <li>See also {#link|Functions#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}for{#endsyntax#}</pre>
-    </th>
-    <td>
-      A {#syntax#}for{#endsyntax#} expression can be used to iterate over the elements of a slice, array, or tuple.
-      <ul>
-        <li>See also {#link|for#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}if{#endsyntax#}</pre>
-    </th>
-    <td>
-      An {#syntax#}if{#endsyntax#} expression can test boolean expressions, optional values, or error unions.
-      For optional values or error unions, the if expression can capture the unwrapped value.
-      <ul>
-        <li>See also {#link|if#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}inline{#endsyntax#}</pre>
-    </th>
-    <td>
-      {#syntax#}inline{#endsyntax#} can be used to label a loop expression such that it will be unrolled at compile time.
-      It can also be used to force a function to be inlined at all call sites.
-      <ul>
-        <li>See also {#link|inline while#}, {#link|inline for#}, {#link|Functions#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}linksection{#endsyntax#}</pre>
-    </th>
-    <td>
-      The {#syntax#}linksection{#endsyntax#} keyword can be used to specify what section the function or global variable will be put into (e.g. <code>.text</code>).
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}noalias{#endsyntax#}</pre>
-    </th>
-    <td>
-      The {#syntax#}noalias{#endsyntax#} keyword.
-      <ul>
-        <li>TODO add documentation for noalias</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}noinline{#endsyntax#}</pre>
-    </th>
-    <td>
-      {#syntax#}noinline{#endsyntax#} disallows function to be inlined in all call sites.
-      <ul>
-        <li>See also {#link|Functions#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}nosuspend{#endsyntax#}</pre>
-    </th>
-    <td>
-      The {#syntax#}nosuspend{#endsyntax#} keyword can be used in front of a block, statement or expression, to mark a scope where no suspension points are reached.
-      In particular, inside a {#syntax#}nosuspend{#endsyntax#} scope:
-      <ul>
-        <li>Using the {#syntax#}suspend{#endsyntax#} keyword results in a compile error.</li>
-        <li>Using {#syntax#}await{#endsyntax#} on a function frame which hasn't completed yet results in safety-checked {#link|Illegal Behavior#}.</li>
-        <li>Calling an async function may result in safety-checked {#link|Illegal Behavior#}, because it's equivalent to <code>await async some_async_fn()</code>, which contains an {#syntax#}await{#endsyntax#}.</li>
-      </ul>
-      Code inside a {#syntax#}nosuspend{#endsyntax#} scope does not cause the enclosing function to become an {#link|async function|Async Functions#}.
-      <ul>
-        <li>See also {#link|Async Functions#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}opaque{#endsyntax#}</pre>
-    </th>
-    <td>
-      {#syntax#}opaque{#endsyntax#} defines an opaque type.
-      <ul>
-        <li>See also {#link|opaque#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}or{#endsyntax#}</pre>
-    </th>
-    <td>
-      The boolean operator {#syntax#}or{#endsyntax#}.
-      <ul>
-        <li>See also {#link|Operators#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}orelse{#endsyntax#}</pre>
-    </th>
-    <td>
-      {#syntax#}orelse{#endsyntax#} can be used to evaluate an expression if the expression before it evaluates to null.
-      <ul>
-        <li>See also {#link|Optionals#}, {#link|Operators#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}pub{#endsyntax#}</pre>
-    </th>
-    <td>
-      The {#syntax#}pub{#endsyntax#} in front of a top level declaration makes the declaration available
-      to reference from a different file than the one it is declared in.
-      <ul>
-        <li>See also {#link|import#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}resume{#endsyntax#}</pre>
-    </th>
-    <td>
-      {#syntax#}resume{#endsyntax#} will continue execution of a function frame after the point the function was suspended.
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}return{#endsyntax#}</pre>
-    </th>
-    <td>
-      {#syntax#}return{#endsyntax#} exits a function with a value.
-      <ul>
-        <li>See also {#link|Functions#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}struct{#endsyntax#}</pre>
-    </th>
-    <td>
-      {#syntax#}struct{#endsyntax#} defines a struct.
-      <ul>
-        <li>See also {#link|struct#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}suspend{#endsyntax#}</pre>
-    </th>
-    <td>
-      {#syntax#}suspend{#endsyntax#} will cause control flow to return to the call site or resumer of the function.
-      {#syntax#}suspend{#endsyntax#} can also be used before a block within a function,
-      to allow the function access to its frame before control flow returns to the call site.
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}switch{#endsyntax#}</pre>
-    </th>
-    <td>
-      A {#syntax#}switch{#endsyntax#} expression can be used to test values of a common type.
-      {#syntax#}switch{#endsyntax#} cases can capture field values of a {#link|Tagged union#}.
-      <ul>
-        <li>See also {#link|switch#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}test{#endsyntax#}</pre>
-    </th>
-    <td>
-      The {#syntax#}test{#endsyntax#} keyword can be used to denote a top-level block of code
-      used to make sure behavior meets expectations.
-      <ul>
-        <li>See also {#link|Zig Test#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}threadlocal{#endsyntax#}</pre>
-    </th>
-    <td>
-      {#syntax#}threadlocal{#endsyntax#} can be used to specify a variable as thread-local.
-      <ul>
-        <li>See also {#link|Thread Local Variables#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}try{#endsyntax#}</pre>
-    </th>
-    <td>
-      {#syntax#}try{#endsyntax#} evaluates an error union expression.
-      If it is an error, it returns from the current function with the same error.
-      Otherwise, the expression results in the unwrapped value.
-      <ul>
-        <li>See also {#link|try#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}union{#endsyntax#}</pre>
-    </th>
-    <td>
-      {#syntax#}union{#endsyntax#} defines a union.
-      <ul>
-        <li>See also {#link|union#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}unreachable{#endsyntax#}</pre>
-    </th>
-    <td>
-      {#syntax#}unreachable{#endsyntax#} can be used to assert that control flow will never happen upon a particular location.
-      Depending on the build mode, {#syntax#}unreachable{#endsyntax#} may emit a panic.
-      <ul>
-        <li>Emits a panic in {#link|debug#} and {#link|safe#} mode, or when using <kbd>zig test</kbd>.</li>
-        <li>Does not emit a panic in {#link|fast#} and {#link|small#} mode.</li>
-        <li>See also {#link|unreachable#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}var{#endsyntax#}</pre>
-    </th>
-    <td>
-      {#syntax#}var{#endsyntax#} declares a variable that may be modified.
-      <ul>
-        <li>See also {#link|Variables#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}volatile{#endsyntax#}</pre>
-    </th>
-    <td>
-      {#syntax#}volatile{#endsyntax#} can be used to denote loads or stores of a pointer have side effects.
-      It can also modify an inline assembly expression to denote it has side effects.
-      <ul>
-        <li>See also {#link|volatile#}, {#link|Assembly#}</li>
-      </ul>
-    </td>
-  </tr>
-  <tr>
-    <th scope="row">
-      <pre>{#syntax#}while{#endsyntax#}</pre>
-    </th>
-    <td>
-      A {#syntax#}while{#endsyntax#} expression can be used to repeatedly test a boolean, optional, or error union expression,
-      and cease looping when that expression evaluates to false, null, or an error, respectively.
-      <ul>
-        <li>See also {#link|while#}</li>
-      </ul>
-    </td>
-  </tr>
-  </tbody>
+<thead>
+<tr>
+<th scope="col">Keyword</th>
+<th scope="col">Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th scope="row">
+<pre>{#syntax#}addrspace{#endsyntax#}</pre>
+</th>
+<td>
+{#link|Address Spaces#}
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}align{#endsyntax#}</pre>
+</th>
+<td>
+{#syntax#}align{#endsyntax#} can be used to specify the alignment of a pointer.
+It can also be used after a variable or function declaration to specify the alignment of pointers to that variable or function.
+<ul>
+<li>See also {#link|Alignment#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}allowzero{#endsyntax#}</pre>
+</th>
+<td>
+The pointer attribute {#syntax#}allowzero{#endsyntax#} allows a pointer to have address zero.
+<ul>
+<li>See also {#link|allowzero#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}and{#endsyntax#}</pre>
+</th>
+<td>
+The boolean operator {#syntax#}and{#endsyntax#}.
+<ul>
+<li>See also {#link|Operators#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}anyframe{#endsyntax#}</pre>
+</th>
+<td>
+{#syntax#}anyframe{#endsyntax#} can be used as a type for variables which hold pointers to function frames.
+<ul>
+<li>See also {#link|Async Functions#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}anytype{#endsyntax#}</pre>
+</th>
+<td>
+Function parameters can be declared with {#syntax#}anytype{#endsyntax#} in place of the type.
+The type will be inferred where the function is called.
+<ul>
+<li>See also {#link|Function Parameter Type Inference#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}asm{#endsyntax#}</pre>
+</th>
+<td>
+{#syntax#}asm{#endsyntax#} begins an inline assembly expression. This allows for directly controlling the machine code generated on compilation.
+<ul>
+<li>See also {#link|Assembly#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}bitpack{#endsyntax#}</pre>
+</th>
+<td>
+The {#syntax#}bitpack{#endsyntax#} keyword before a struct definition changes the struct's in-memory layout
+to the guaranteed {#syntax#}bitpack{#endsyntax#} layout.
+<ul>
+<li>See also {#link|bitpack struct#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}break{#endsyntax#}</pre>
+</th>
+<td>
+{#syntax#}break{#endsyntax#} can be used with a block label to return a value from the block.
+It can also be used to exit a loop before iteration completes naturally.
+<ul>
+<li>See also {#link|Blocks#}, {#link|while#}, {#link|for#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}callconv{#endsyntax#}</pre>
+</th>
+<td>
+{#syntax#}callconv{#endsyntax#} can be used to specify the calling convention in a function type.
+<ul>
+<li>See also {#link|Functions#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}catch{#endsyntax#}</pre>
+</th>
+<td>
+{#syntax#}catch{#endsyntax#} can be used to evaluate an expression if the expression before it evaluates to an error.
+The expression after the {#syntax#}catch{#endsyntax#} can optionally capture the error value.
+<ul>
+<li>See also {#link|catch#}, {#link|Operators#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}comptime{#endsyntax#}</pre>
+</th>
+<td>
+{#syntax#}comptime{#endsyntax#} before a declaration can be used to label variables or function parameters as known at compile time.
+It can also be used to guarantee an expression is run at compile time.
+<ul>
+<li>See also {#link|comptime#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}const{#endsyntax#}</pre>
+</th>
+<td>
+{#syntax#}const{#endsyntax#} declares a variable that can not be modified.
+Used as a pointer attribute, it denotes the value referenced by the pointer cannot be modified.
+<ul>
+<li>See also {#link|Variables#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}continue{#endsyntax#}</pre>
+</th>
+<td>
+{#syntax#}continue{#endsyntax#} can be used in a loop to jump back to the beginning of the loop.
+{#see_also|while|for|Labeled switch#}
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}defer{#endsyntax#}</pre>
+</th>
+<td>
+{#syntax#}defer{#endsyntax#} will execute an expression when control flow leaves the current block.
+<ul>
+<li>See also {#link|defer#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}else{#endsyntax#}</pre>
+</th>
+<td>
+{#syntax#}else{#endsyntax#} can be used to provide an alternate branch for {#syntax#}if{#endsyntax#}, {#syntax#}switch{#endsyntax#},
+{#syntax#}while{#endsyntax#}, and {#syntax#}for{#endsyntax#} expressions.
+<ul>
+<li>If used after an if expression, the else branch will be executed if the test value returns false, null, or an error.</li>
+<li>If used within a switch expression, the else branch will be executed if the test value matches no other cases.</li>
+<li>If used after a loop expression, the else branch will be executed if the loop finishes without breaking.</li>
+<li>See also {#link|if#}, {#link|switch#}, {#link|while#}, {#link|for#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}enum{#endsyntax#}</pre>
+</th>
+<td>
+{#syntax#}enum{#endsyntax#} defines an enum type.
+<ul>
+<li>See also {#link|enum#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}errdefer{#endsyntax#}</pre>
+</th>
+<td>
+{#syntax#}errdefer{#endsyntax#} will execute an expression when control flow leaves the current block if the function returns an error.
+<ul>
+<li>See also {#link|errdefer#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}error{#endsyntax#}</pre>
+</th>
+<td>
+{#syntax#}error{#endsyntax#} defines an error type.
+<ul>
+<li>See also {#link|Errors#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}export{#endsyntax#}</pre>
+</th>
+<td>
+{#syntax#}export{#endsyntax#} makes a function or variable externally visible in the generated object file.
+Exported functions default to the C calling convention.
+<ul>
+<li>See also {#link|Functions#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}extern{#endsyntax#}</pre>
+</th>
+<td>
+{#syntax#}extern{#endsyntax#} can be used to declare a function or variable that will be resolved at link time, when linking statically
+or at runtime, when linking dynamically.
+<ul>
+<li>See also {#link|Functions#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}fn{#endsyntax#}</pre>
+</th>
+<td>
+{#syntax#}fn{#endsyntax#} declares a function.
+<ul>
+<li>See also {#link|Functions#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}for{#endsyntax#}</pre>
+</th>
+<td>
+A {#syntax#}for{#endsyntax#} expression can be used to iterate over the elements of a slice, array, or tuple.
+<ul>
+<li>See also {#link|for#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}if{#endsyntax#}</pre>
+</th>
+<td>
+An {#syntax#}if{#endsyntax#} expression can test boolean expressions, optional values, or error unions.
+For optional values or error unions, the if expression can capture the unwrapped value.
+<ul>
+<li>See also {#link|if#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}inline{#endsyntax#}</pre>
+</th>
+<td>
+{#syntax#}inline{#endsyntax#} can be used to label a loop expression such that it will be unrolled at compile time.
+It can also be used to force a function to be inlined at all call sites.
+<ul>
+<li>See also {#link|inline while#}, {#link|inline for#}, {#link|Functions#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}linksection{#endsyntax#}</pre>
+</th>
+<td>
+The {#syntax#}linksection{#endsyntax#} keyword can be used to specify what section the function or global variable will be put into (e.g. <code>.text</code>).
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}noalias{#endsyntax#}</pre>
+</th>
+<td>
+The {#syntax#}noalias{#endsyntax#} keyword.
+<ul>
+<li>TODO add documentation for noalias</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}noinline{#endsyntax#}</pre>
+</th>
+<td>
+{#syntax#}noinline{#endsyntax#} disallows function to be inlined in all call sites.
+<ul>
+<li>See also {#link|Functions#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}nosuspend{#endsyntax#}</pre>
+</th>
+<td>
+The {#syntax#}nosuspend{#endsyntax#} keyword can be used in front of a block, statement or expression, to mark a scope where no suspension points are reached.
+In particular, inside a {#syntax#}nosuspend{#endsyntax#} scope:
+<ul>
+<li>Using the {#syntax#}suspend{#endsyntax#} keyword results in a compile error.</li>
+<li>Using {#syntax#}await{#endsyntax#} on a function frame which hasn't completed yet results in safety-checked {#link|Illegal Behavior#}.</li>
+<li>Calling an async function may result in safety-checked {#link|Illegal Behavior#}, because it's equivalent to <code>await async some_async_fn()</code>, which contains an {#syntax#}await{#endsyntax#}.</li>
+</ul>
+Code inside a {#syntax#}nosuspend{#endsyntax#} scope does not cause the enclosing function to become an {#link|async function|Async Functions#}.
+<ul>
+<li>See also {#link|Async Functions#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}opaque{#endsyntax#}</pre>
+</th>
+<td>
+{#syntax#}opaque{#endsyntax#} defines an opaque type.
+<ul>
+<li>See also {#link|opaque#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}or{#endsyntax#}</pre>
+</th>
+<td>
+The boolean operator {#syntax#}or{#endsyntax#}.
+<ul>
+<li>See also {#link|Operators#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}orelse{#endsyntax#}</pre>
+</th>
+<td>
+{#syntax#}orelse{#endsyntax#} can be used to evaluate an expression if the expression before it evaluates to null.
+<ul>
+<li>See also {#link|Optionals#}, {#link|Operators#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}pub{#endsyntax#}</pre>
+</th>
+<td>
+The {#syntax#}pub{#endsyntax#} in front of a top level declaration makes the declaration available
+to reference from a different file than the one it is declared in.
+<ul>
+<li>See also {#link|import#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}resume{#endsyntax#}</pre>
+</th>
+<td>
+{#syntax#}resume{#endsyntax#} will continue execution of a function frame after the point the function was suspended.
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}return{#endsyntax#}</pre>
+</th>
+<td>
+{#syntax#}return{#endsyntax#} exits a function with a value.
+<ul>
+<li>See also {#link|Functions#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}struct{#endsyntax#}</pre>
+</th>
+<td>
+{#syntax#}struct{#endsyntax#} defines a struct.
+<ul>
+<li>See also {#link|struct#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}suspend{#endsyntax#}</pre>
+</th>
+<td>
+{#syntax#}suspend{#endsyntax#} will cause control flow to return to the call site or resumer of the function.
+{#syntax#}suspend{#endsyntax#} can also be used before a block within a function,
+to allow the function access to its frame before control flow returns to the call site.
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}switch{#endsyntax#}</pre>
+</th>
+<td>
+A {#syntax#}switch{#endsyntax#} expression can be used to test values of a common type.
+{#syntax#}switch{#endsyntax#} cases can capture field values of a {#link|Tagged union#}.
+<ul>
+<li>See also {#link|switch#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}test{#endsyntax#}</pre>
+</th>
+<td>
+The {#syntax#}test{#endsyntax#} keyword can be used to denote a top-level block of code
+used to make sure behavior meets expectations.
+<ul>
+<li>See also {#link|Zig Test#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}threadlocal{#endsyntax#}</pre>
+</th>
+<td>
+{#syntax#}threadlocal{#endsyntax#} can be used to specify a variable as thread-local.
+<ul>
+<li>See also {#link|Thread Local Variables#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}try{#endsyntax#}</pre>
+</th>
+<td>
+{#syntax#}try{#endsyntax#} evaluates an error union expression.
+If it is an error, it returns from the current function with the same error.
+Otherwise, the expression results in the unwrapped value.
+<ul>
+<li>See also {#link|try#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}union{#endsyntax#}</pre>
+</th>
+<td>
+{#syntax#}union{#endsyntax#} defines a union.
+<ul>
+<li>See also {#link|union#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}unreachable{#endsyntax#}</pre>
+</th>
+<td>
+{#syntax#}unreachable{#endsyntax#} can be used to assert that control flow will never happen upon a particular location.
+Depending on the build mode, {#syntax#}unreachable{#endsyntax#} may emit a panic.
+<ul>
+<li>Emits a panic in {#link|debug#} and {#link|safe#} mode, or when using <kbd>zig test</kbd>.</li>
+<li>Does not emit a panic in {#link|fast#} and {#link|small#} mode.</li>
+<li>See also {#link|unreachable#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}var{#endsyntax#}</pre>
+</th>
+<td>
+{#syntax#}var{#endsyntax#} declares a variable that may be modified.
+<ul>
+<li>See also {#link|Variables#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}volatile{#endsyntax#}</pre>
+</th>
+<td>
+{#syntax#}volatile{#endsyntax#} can be used to denote loads or stores of a pointer have side effects.
+It can also modify an inline assembly expression to denote it has side effects.
+<ul>
+<li>See also {#link|volatile#}, {#link|Assembly#}</li>
+</ul>
+</td>
+</tr>
+<tr>
+<th scope="row">
+<pre>{#syntax#}while{#endsyntax#}</pre>
+</th>
+<td>
+A {#syntax#}while{#endsyntax#} expression can be used to repeatedly test a boolean, optional, or error union expression,
+and cease looping when that expression evaluates to false, null, or an error, respectively.
+<ul>
+<li>See also {#link|while#}</li>
+</ul>
+</td>
+</tr>
+</tbody>
 </table>
 {#header_close#}
 
 {#header_open|Appendix#}
 {#header_open|Grammar#}
 {#grammar#}
+
 {#header_open|Operator Precedence Flowchart#}
-<p>
-To help understand the grammar, this flowchart is provided for the operator precedence. 
-The bottom represents any location where an expression may occur and the topmost row represents
-a parenthesized expression. An operator will have a higher precedence (and therefore be the parent) to 
-another node if it is strictly lower on the tree (having a directed path from one to another). This is inverted from classical precedence, but 
-is closer to how a recursive descent parser views the grammar. 
-</p>
+<p>To help understand the grammar, this flowchart is provided for the operator precedence. The
+bottom represents any location where an expression may occur and the topmost row represents a
+parenthesized expression. An operator will have a higher precedence (and therefore be the parent) to
+another node if it is strictly lower on the tree (having a directed path from one to another). This
+is inverted from classical precedence, but is closer to how a recursive descent parser views the
+grammar.</p>
 <pre><code>
                     ┏━━━━━━━━━━━━━━━━━━━┓   
                     ┃(expr)             ┃                  
@@ -7789,20 +7788,21 @@ is closer to how a recursive descent parser views the grammar.
 </code></pre>
 {#header_close#}
 {#header_close#}
+
 {#header_open|Zen#}
 <ul>
-  <li>Communicate intent precisely.</li>
-  <li>Edge cases matter.</li>
-  <li>Favor reading code over writing code.</li>
-  <li>There is an idiomatic way to do it.</li>
-  <li>Runtime crashes are better than bugs.</li>
-  <li>Compile errors are better than runtime crashes.</li>
-  <li>Incremental improvements.</li>
-  <li>Avoid local maximums.</li>
-  <li>Reduce the amount one must remember.</li>
-  <li>Focus on logic, not style.</li>
-  <li>Resource allocation may fail.</li>
-  <li>Resource deallocation must succeed.</li>
+<li>Communicate intent precisely.</li>
+<li>Edge cases matter.</li>
+<li>Favor reading code over writing code.</li>
+<li>There is an idiomatic way to do it.</li>
+<li>Runtime crashes are better than bugs.</li>
+<li>Compile errors are better than runtime crashes.</li>
+<li>Incremental improvements.</li>
+<li>Avoid local maximums.</li>
+<li>Reduce the amount one must remember.</li>
+<li>Focus on logic, not style.</li>
+<li>Resource allocation may fail.</li>
+<li>Resource deallocation must succeed.</li>
 </ul>
 <p>Together, we serve the users!</p>
 {#header_close#}
