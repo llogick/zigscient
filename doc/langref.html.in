@@ -125,11 +125,6 @@ pre > samp {
 kbd {
   font-weight: normal;
 }
-.table-wrapper {
-  width: 100%;
-  margin: 1em auto;
-  overflow-x: auto;
-}
 
 .tok-kw {
   color: #333;
@@ -477,7 +472,6 @@ may be used.
 {#code|values.zig#}
 
 {#header_open|Primitive Types#}
-<div class="table-wrapper">
 <table>
   <caption>Primitive Types</caption>
   <thead>
@@ -662,7 +656,6 @@ may be used.
   </tr>
   </tbody>
 </table>
-</div>
 <p>
 In addition to the integer types above, arbitrary bit-width integers can be referenced by using
 an identifier of <code>i</code> or <code>u</code> followed by digits. For example, the identifier
@@ -672,7 +665,6 @@ integer type is {#syntax#}65535{#endsyntax#}.
 {#see_also|Integers|Floats|void|Errors|@Int|5185#}
 {#header_close#}
 {#header_open|Primitive Values#}
-<div class="table-wrapper">
 <table>
   <caption>Primitive Values</caption>
   <thead>
@@ -696,7 +688,6 @@ integer type is {#syntax#}65535{#endsyntax#}.
   </tr>
   </tbody>
 </table>
-</div>
 {#see_also|Optionals|undefined#}
 {#header_close#}
 {#header_open|String Literals and Unicode Code Point Literals#}
@@ -725,7 +716,6 @@ and Unicode code point literals.
 
 {#see_also|Arrays|Source Encoding#}
 {#header_open|Escape Sequences#}
-<div class="table-wrapper">
 <table>
   <caption>Escape Sequences</caption>
   <thead>
@@ -769,7 +759,6 @@ and Unicode code point literals.
   </tr>
   </tbody>
 </table>
-</div>
 <p>
 Note that the highest Unicode code point is {#syntax#}0x10ffff{#endsyntax#}. Character
 literals are integers ({#syntax#}'A'{#endsyntax#} = {#syntax#}65{#endsyntax#} and 
@@ -1154,7 +1143,6 @@ There is no operator overloading. When you see an operator in Zig, you know that
 it is doing something from this table, and nothing else.
 </p>
 {#header_open|Table of Operators#}
-<div class="table-wrapper">
 <table>
   <thead>
   <tr>
@@ -1900,12 +1888,12 @@ ptr.* == 1234{#endsyntax#}</pre>
           <pre>{#syntax#}const A = error{One};
 const B = error{Two};
 (A || B) == error{One, Two}{#endsyntax#}</pre>
-        </td>
-      </tr>
-      </tbody>
-    </table>
-    </div>
-    {#header_close#}
+</td>
+</tr>
+</tbody>
+</table>
+{#header_close#}
+
     {#header_open|Precedence#}
     <p>
     Zig features partial operator precedence: not every operator has a defined precedence with
@@ -3519,52 +3507,51 @@ void do_a_thing(struct Foo *foo) {
     {#code|test_integer_widening.zig#}
 
     {#header_close#}
-    {#header_open|Type Coercion: Int to Float#}
-    <p>
-    {#link|Integers#} coerce to {#link|Floats#} if every possible integer value can be stored in the float
-    without rounding (i.e. the integer's precision does not exceed the float's significand precision).
-    Larger integer types that cannot be safely coerced must be explicitly casted with {#link|@floatFromInt#}.
-    </p>
-    <div class="table-wrapper">
-    <table>
-      <thead>
-      <tr>
-        <th scope="col">Float Type</th>
-        <th scope="col">Largest Integer Types</th>
-      </tr>
-      </thead>
-      <tbody>
-      <tr>
-          <th scope="row">{#syntax#}f16{#endsyntax#}</th>
-          <td>{#syntax#}i12{#endsyntax#} and {#syntax#}u11{#endsyntax#}</td>
-      </tr>
-      <tr>
-          <th scope="row">{#syntax#}f32{#endsyntax#}</th>
-          <td>{#syntax#}i25{#endsyntax#} and {#syntax#}u24{#endsyntax#}</td>
-      </tr>
-      <tr>
-          <th scope="row">{#syntax#}f64{#endsyntax#}</th>
-          <td>{#syntax#}i54{#endsyntax#} and {#syntax#}u53{#endsyntax#}</td>
-      </tr>
-      <tr>
-          <th scope="row">{#syntax#}f80{#endsyntax#}</th>
-          <td>{#syntax#}i65{#endsyntax#} and {#syntax#}u64{#endsyntax#}</td>
-      </tr>
-      <tr>
-          <th scope="row">{#syntax#}f128{#endsyntax#}</th>
-          <td>{#syntax#}i114{#endsyntax#} and {#syntax#}u113{#endsyntax#}</td>
-      </tr>
-      <tr>
-          <th scope="row">{#syntax#}c_longdouble{#endsyntax#}</th>
-          <td>Varies by target</td>
-      </tr>
-      </tbody>
-    </table>
-    </div>
-    {#code|test_int_to_float_coercion.zig#}
-    {#code|test_failed_int_to_float_coercion.zig#}
 
-    {#header_close#}
+{#header_open|Type Coercion: Int to Float#}
+<p>
+{#link|Integers#} coerce to {#link|Floats#} if every possible integer value can be stored in the float
+without rounding (i.e. the integer's precision does not exceed the float's significand precision).
+Larger integer types that cannot be safely coerced must be explicitly casted with {#link|@floatFromInt#}.
+</p>
+<table>
+<thead>
+<tr>
+<th scope="col">Float Type</th>
+<th scope="col">Largest Integer Types</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th scope="row">{#syntax#}f16{#endsyntax#}</th>
+<td>{#syntax#}i12{#endsyntax#} and {#syntax#}u11{#endsyntax#}</td>
+</tr>
+<tr>
+<th scope="row">{#syntax#}f32{#endsyntax#}</th>
+<td>{#syntax#}i25{#endsyntax#} and {#syntax#}u24{#endsyntax#}</td>
+</tr>
+<tr>
+<th scope="row">{#syntax#}f64{#endsyntax#}</th>
+<td>{#syntax#}i54{#endsyntax#} and {#syntax#}u53{#endsyntax#}</td>
+</tr>
+<tr>
+<th scope="row">{#syntax#}f80{#endsyntax#}</th>
+<td>{#syntax#}i65{#endsyntax#} and {#syntax#}u64{#endsyntax#}</td>
+</tr>
+<tr>
+<th scope="row">{#syntax#}f128{#endsyntax#}</th>
+<td>{#syntax#}i114{#endsyntax#} and {#syntax#}u113{#endsyntax#}</td>
+</tr>
+<tr>
+<th scope="row">{#syntax#}c_longdouble{#endsyntax#}</th>
+<td>Varies by target</td>
+</tr>
+</tbody>
+</table>
+{#code|test_int_to_float_coercion.zig#}
+{#code|test_failed_int_to_float_coercion.zig#}
+{#header_close#}
+
     {#header_open|Type Coercion: Float to Int#}
     <p>
     A compiler error is appropriate because this ambiguous expression leaves the compiler
@@ -3792,7 +3779,6 @@ value, which means the compiler is allowed to:</p>
     cases. The following table details how some common expressions propagate result types, where
     {#syntax#}x{#endsyntax#} and {#syntax#}y{#endsyntax#} are arbitrary sub-expressions.
     </p>
-    <div class="table-wrapper">
     <table>
       <thead>
         <tr>
@@ -3874,125 +3860,123 @@ value, which means the compiler is allowed to:</p>
         </tr>
       </tbody>
     </table>
-    </div>
     {#header_close#}
-    {#header_open|Result Locations#}
-    <p>
-    In addition to result type information, every expression may be optionally assigned a result
-    location: a pointer to which the value must be directly written. This system can be used to prevent
-    intermediate copies when initializing data structures, which can be important for types which must
-    have a fixed memory address ("pinned" types).
-    </p>
-    <p>
-    When compiling the simple assignment expression {#syntax#}x = e{#endsyntax#}, many languages would
-    create the temporary value {#syntax#}e{#endsyntax#} on the stack, and then assign it to
-    {#syntax#}x{#endsyntax#}, potentially performing a type coercion in the process. Zig approaches this
-    differently. The expression {#syntax#}e{#endsyntax#} is given a result type matching the type of
-    {#syntax#}x{#endsyntax#}, and a result location of {#syntax#}&x{#endsyntax#}. For many syntactic
-    forms of {#syntax#}e{#endsyntax#}, this has no practical impact. However, it can have important
-    semantic effects when working with more complex syntax forms.
-    </p>
-    <p>
-    For instance, if the expression {#syntax#}.{ .a = x, .b = y }{#endsyntax#} has a result location of
-    {#syntax#}ptr{#endsyntax#}, then {#syntax#}x{#endsyntax#} is given a result location of
-    {#syntax#}&ptr.a{#endsyntax#}, and {#syntax#}y{#endsyntax#} a result location of {#syntax#}&ptr.b{#endsyntax#}.
-    Without this system, this expression would construct a temporary struct value entirely on the stack, and
-    only then copy it to the destination address. In essence, Zig desugars the assignment
-    {#syntax#}foo = .{ .a = x, .b = y }{#endsyntax#} to the two statements {#syntax#}foo.a = x; foo.b = y;{#endsyntax#}.
-    </p>
-    <p>
-    This can sometimes be important when assigning an aggregate value where the initialization
-    expression depends on the previous value of the aggregate. The easiest way to demonstrate this is by
-    attempting to swap fields of a struct or array - the following logic looks sound, but in fact is not:
-    </p>
-    {#code|result_location_interfering_with_swap.zig#}
 
-    <p>
-    The following table details how some common expressions propagate result locations, where
-    {#syntax#}x{#endsyntax#} and {#syntax#}y{#endsyntax#} are arbitrary sub-expressions. Note that
-    some expressions cannot provide meaningful result locations to sub-expressions, even if they
-    themselves have a result location.
-    </p>
-    <div class="table-wrapper">
-    <table>
-      <thead>
-        <tr>
-          <th scope="col">Expression</th>
-          <th scope="col">Result Location</th>
-          <th scope="col">Sub-expression Result Locations</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr>
-          <th scope="row">{#syntax#}const val: T = x{#endsyntax#}</th>
-          <td>-</td>
-          <td>{#syntax#}x{#endsyntax#} has result location {#syntax#}&val{#endsyntax#}</td>
-        </tr>
-        <tr>
-          <th scope="row">{#syntax#}var val: T = x{#endsyntax#}</th>
-          <td>-</td>
-          <td>{#syntax#}x{#endsyntax#} has result location {#syntax#}&val{#endsyntax#}</td>
-        </tr>
-        <tr>
-          <th scope="row">{#syntax#}val = x{#endsyntax#}</th>
-          <td>-</td>
-          <td>{#syntax#}x{#endsyntax#} has result location {#syntax#}&val{#endsyntax#}</td>
-        </tr>
-        <tr>
-          <th scope="row">{#syntax#}@as(T, x){#endsyntax#}</th>
-          <td>{#syntax#}ptr{#endsyntax#}</td>
-          <td>{#syntax#}x{#endsyntax#} has no result location</td>
-        </tr>
-        <tr>
-          <th scope="row">{#syntax#}&x{#endsyntax#}</th>
-          <td>{#syntax#}ptr{#endsyntax#}</td>
-          <td>{#syntax#}x{#endsyntax#} has no result location</td>
-        </tr>
-        <tr>
-          <th scope="row">{#syntax#}f(x){#endsyntax#}</th>
-          <td>{#syntax#}ptr{#endsyntax#}</td>
-          <td>{#syntax#}x{#endsyntax#} has no result location</td>
-        </tr>
-        <tr>
-          <th scope="row">{#syntax#}.{x}{#endsyntax#}</th>
-          <td>{#syntax#}ptr{#endsyntax#}</td>
-          <td>{#syntax#}x{#endsyntax#} has result location {#syntax#}&ptr[0]{#endsyntax#}</td>
-        </tr>
-        <tr>
-          <th scope="row">{#syntax#}.{ .a = x }{#endsyntax#}</th>
-          <td>{#syntax#}ptr{#endsyntax#}</td>
-          <td>{#syntax#}x{#endsyntax#} has result location {#syntax#}&ptr.a{#endsyntax#}</td>
-        </tr>
-        <tr>
-          <th scope="row">{#syntax#}T{x}{#endsyntax#}</th>
-          <td>{#syntax#}ptr{#endsyntax#}</td>
-          <td>{#syntax#}x{#endsyntax#} has no result location (typed initializers do not propagate result locations)</td>
-        </tr>
-        <tr>
-          <th scope="row">{#syntax#}T{ .a = x }{#endsyntax#}</th>
-          <td>{#syntax#}ptr{#endsyntax#}</td>
-          <td>{#syntax#}x{#endsyntax#} has no result location (typed initializers do not propagate result locations)</td>
-        </tr>
-        <tr>
-          <th scope="row">{#syntax#}@Int(x, y){#endsyntax#}</th>
-          <td>-</td>
-          <td>{#syntax#}x{#endsyntax#} and {#syntax#}y{#endsyntax#} do not have result locations</td>
-        </tr>
-        <tr>
-          <th scope="row">{#syntax#}@typeInfo(x){#endsyntax#}</th>
-          <td>{#syntax#}ptr{#endsyntax#}</td>
-          <td>{#syntax#}x{#endsyntax#} has no result location</td>
-        </tr>
-        <tr>
-          <th scope="row">{#syntax#}x << y{#endsyntax#}</th>
-          <td>{#syntax#}ptr{#endsyntax#}</td>
-          <td>{#syntax#}x{#endsyntax#} and {#syntax#}y{#endsyntax#} do not have result locations</td>
-        </tr>
-      </tbody>
-    </table>
-    </div>
-    {#header_close#}
-    {#header_close#}
+{#header_open|Result Locations#}
+<p>
+In addition to result type information, every expression may be optionally assigned a result
+location: a pointer to which the value must be directly written. This system can be used to prevent
+intermediate copies when initializing data structures, which can be important for types which must
+have a fixed memory address ("pinned" types).
+</p>
+<p>
+When compiling the simple assignment expression {#syntax#}x = e{#endsyntax#}, many languages would
+create the temporary value {#syntax#}e{#endsyntax#} on the stack, and then assign it to
+{#syntax#}x{#endsyntax#}, potentially performing a type coercion in the process. Zig approaches this
+differently. The expression {#syntax#}e{#endsyntax#} is given a result type matching the type of
+{#syntax#}x{#endsyntax#}, and a result location of {#syntax#}&x{#endsyntax#}. For many syntactic
+forms of {#syntax#}e{#endsyntax#}, this has no practical impact. However, it can have important
+semantic effects when working with more complex syntax forms.
+</p>
+<p>
+For instance, if the expression {#syntax#}.{ .a = x, .b = y }{#endsyntax#} has a result location of
+{#syntax#}ptr{#endsyntax#}, then {#syntax#}x{#endsyntax#} is given a result location of
+{#syntax#}&ptr.a{#endsyntax#}, and {#syntax#}y{#endsyntax#} a result location of {#syntax#}&ptr.b{#endsyntax#}.
+Without this system, this expression would construct a temporary struct value entirely on the stack, and
+only then copy it to the destination address. In essence, Zig desugars the assignment
+{#syntax#}foo = .{ .a = x, .b = y }{#endsyntax#} to the two statements {#syntax#}foo.a = x; foo.b = y;{#endsyntax#}.
+</p>
+<p>
+This can sometimes be important when assigning an aggregate value where the initialization
+expression depends on the previous value of the aggregate. The easiest way to demonstrate this is by
+attempting to swap fields of a struct or array - the following logic looks sound, but in fact is not:
+</p>
+{#code|result_location_interfering_with_swap.zig#}
+
+<p>
+The following table details how some common expressions propagate result locations, where
+{#syntax#}x{#endsyntax#} and {#syntax#}y{#endsyntax#} are arbitrary sub-expressions. Note that
+some expressions cannot provide meaningful result locations to sub-expressions, even if they
+themselves have a result location.
+</p>
+<table>
+<thead>
+<tr>
+<th scope="col">Expression</th>
+<th scope="col">Result Location</th>
+<th scope="col">Sub-expression Result Locations</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th scope="row">{#syntax#}const val: T = x{#endsyntax#}</th>
+<td>-</td>
+<td>{#syntax#}x{#endsyntax#} has result location {#syntax#}&val{#endsyntax#}</td>
+</tr>
+<tr>
+<th scope="row">{#syntax#}var val: T = x{#endsyntax#}</th>
+<td>-</td>
+<td>{#syntax#}x{#endsyntax#} has result location {#syntax#}&val{#endsyntax#}</td>
+</tr>
+<tr>
+<th scope="row">{#syntax#}val = x{#endsyntax#}</th>
+<td>-</td>
+<td>{#syntax#}x{#endsyntax#} has result location {#syntax#}&val{#endsyntax#}</td>
+</tr>
+<tr>
+<th scope="row">{#syntax#}@as(T, x){#endsyntax#}</th>
+<td>{#syntax#}ptr{#endsyntax#}</td>
+<td>{#syntax#}x{#endsyntax#} has no result location</td>
+</tr>
+<tr>
+<th scope="row">{#syntax#}&x{#endsyntax#}</th>
+<td>{#syntax#}ptr{#endsyntax#}</td>
+<td>{#syntax#}x{#endsyntax#} has no result location</td>
+</tr>
+<tr>
+<th scope="row">{#syntax#}f(x){#endsyntax#}</th>
+<td>{#syntax#}ptr{#endsyntax#}</td>
+<td>{#syntax#}x{#endsyntax#} has no result location</td>
+</tr>
+<tr>
+<th scope="row">{#syntax#}.{x}{#endsyntax#}</th>
+<td>{#syntax#}ptr{#endsyntax#}</td>
+<td>{#syntax#}x{#endsyntax#} has result location {#syntax#}&ptr[0]{#endsyntax#}</td>
+</tr>
+<tr>
+<th scope="row">{#syntax#}.{ .a = x }{#endsyntax#}</th>
+<td>{#syntax#}ptr{#endsyntax#}</td>
+<td>{#syntax#}x{#endsyntax#} has result location {#syntax#}&ptr.a{#endsyntax#}</td>
+</tr>
+<tr>
+<th scope="row">{#syntax#}T{x}{#endsyntax#}</th>
+<td>{#syntax#}ptr{#endsyntax#}</td>
+<td>{#syntax#}x{#endsyntax#} has no result location (typed initializers do not propagate result locations)</td>
+</tr>
+<tr>
+<th scope="row">{#syntax#}T{ .a = x }{#endsyntax#}</th>
+<td>{#syntax#}ptr{#endsyntax#}</td>
+<td>{#syntax#}x{#endsyntax#} has no result location (typed initializers do not propagate result locations)</td>
+</tr>
+<tr>
+<th scope="row">{#syntax#}@Int(x, y){#endsyntax#}</th>
+<td>-</td>
+<td>{#syntax#}x{#endsyntax#} and {#syntax#}y{#endsyntax#} do not have result locations</td>
+</tr>
+<tr>
+<th scope="row">{#syntax#}@typeInfo(x){#endsyntax#}</th>
+<td>{#syntax#}ptr{#endsyntax#}</td>
+<td>{#syntax#}x{#endsyntax#} has no result location</td>
+</tr>
+<tr>
+<th scope="row">{#syntax#}x << y{#endsyntax#}</th>
+<td>{#syntax#}ptr{#endsyntax#}</td>
+<td>{#syntax#}x{#endsyntax#} and {#syntax#}y{#endsyntax#} do not have result locations</td>
+</tr>
+</tbody>
+</table>
+{#header_close#}
+{#header_close#}
 
     {#header_open|comptime#}
     <p>
@@ -5952,59 +5936,57 @@ only rounds once, and is thus more accurate.</p>
     <p>Returns an {#link|enum#} type with the properties specified by the arguments.</p>
     {#header_close#}
 
-    {#header_open|@SpirvType#}
-    <pre>{#syntax#}@SpirvType(comptime options: std.lang.Type.Spirv) type{#endsyntax#}</pre>
-    <p>
-    Returns a SPIR-V type with the properties specified by the arguments.
-    </p>
-    <div class="table-wrapper">
-    <table>
-      <thead>
-        <tr>
-          <th scope="col">Tag</th>
-          <th scope="col">SPIR-V Equivalent</th>
-          <th scope="col">Description</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr>
-          <th scope="row"><code>.sampler</code></th>
-          <td><code>OpTypeSampler</code></td>
-          <td>An opaque sampler</td>
-        </tr>
-        <tr>
-          <th scope="row"><code>.image</code></th>
-          <td><code>OpTypeImage</code></td>
-          <td>An opaque image</td>
-        </tr>
-        <tr>
-          <th scope="row"><code>.sampled_image</code></th>
-          <td><code>OpTypeSampledImage</code></td>
-          <td>An opaque image combined with a sampler</td>
-        </tr>
-        <tr>
-          <th scope="row"><code>.runtime_array</code></th>
-          <td><code>OpTypeRuntimeArray</code></td>
-          <td>
-              An array whose length is determined at runtime.
-              The resulting type supports indexing and exposes a {#syntax#}.len{#endsyntax#} field.
-              It may only appear as the last field of an {#link|extern struct#}.
-          </td>
-        </tr>
-        <tr>
-          <th scope="row"><code>.acceleration_structure</code></th>
-          <td><code>OpTypeAccelerationStructureKHR</code></td>
-          <td>An opaque ray tracing acceleration structure</td>
-        </tr>
-        <tr>
-          <th scope="row"><code>.ray_query</code></th>
-          <td><code>OpTypeRayQueryKHR</code></td>
-          <td>An opaque ray query object</td>
-        </tr>
-      </tbody>
-    </table>
-    </div>
-    {#header_close#}
+{#header_open|@SpirvType#}
+<pre>{#syntax#}@SpirvType(comptime options: std.lang.Type.Spirv) type{#endsyntax#}</pre>
+<p>
+Returns a SPIR-V type with the properties specified by the arguments.
+</p>
+<table>
+<thead>
+<tr>
+<th scope="col">Tag</th>
+<th scope="col">SPIR-V Equivalent</th>
+<th scope="col">Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<th scope="row"><code>.sampler</code></th>
+<td><code>OpTypeSampler</code></td>
+<td>An opaque sampler</td>
+</tr>
+<tr>
+<th scope="row"><code>.image</code></th>
+<td><code>OpTypeImage</code></td>
+<td>An opaque image</td>
+</tr>
+<tr>
+<th scope="row"><code>.sampled_image</code></th>
+<td><code>OpTypeSampledImage</code></td>
+<td>An opaque image combined with a sampler</td>
+</tr>
+<tr>
+<th scope="row"><code>.runtime_array</code></th>
+<td><code>OpTypeRuntimeArray</code></td>
+<td>
+An array whose length is determined at runtime.
+The resulting type supports indexing and exposes a {#syntax#}.len{#endsyntax#} field.
+It may only appear as the last field of an {#link|extern struct#}.
+</td>
+</tr>
+<tr>
+<th scope="row"><code>.acceleration_structure</code></th>
+<td><code>OpTypeAccelerationStructureKHR</code></td>
+<td>An opaque ray tracing acceleration structure</td>
+</tr>
+<tr>
+<th scope="row"><code>.ray_query</code></th>
+<td><code>OpTypeRayQueryKHR</code></td>
+<td>An opaque ray query object</td>
+</tr>
+</tbody>
+</table>
+{#header_close#}
 
     {#header_open|@typeInfo#}
     <pre>{#syntax#}@typeInfo(comptime T: type) std.lang.Type{#endsyntax#}</pre>
@@ -7226,7 +7208,6 @@ returns.</p>
 {#header_close#}
 
 {#header_open|Keyword Reference#}
-<div class="table-wrapper">
 <table>
   <thead>
   <tr>
@@ -7391,9 +7372,7 @@ returns.</p>
     </th>
     <td>
       {#syntax#}continue{#endsyntax#} can be used in a loop to jump back to the beginning of the loop.
-      <ul>
-        <li>See also {#link|while#}, {#link|for#}</li>
-      </ul>
+      {#see_also|while|for|Labeled switch#}
     </td>
   </tr>
   <tr>
@@ -7768,7 +7747,6 @@ returns.</p>
   </tr>
   </tbody>
 </table>
-</div>
 {#header_close#}
 
 {#header_open|Appendix#}
