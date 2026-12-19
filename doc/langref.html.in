@@ -2011,53 +2011,40 @@ and or{#endsyntax#}</pre>
     {#header_close#}
     {#header_close#}
 
-    {#header_open|Vectors#}
-    <p>
-    A vector is a group of booleans, {#link|Integers#}, {#link|Floats#}, or
-    {#link|Pointers#} which are operated on in parallel, using SIMD instructions if possible.
-    Vector types are created with the builtin function {#link|@Vector#}.
-    </p>
-    <p>
-    Vectors generally support the same builtin operators as their underlying base types.
-    The only exception to this is the keywords {#syntax#}and{#endsyntax#} and {#syntax#}or{#endsyntax#} on vectors of bools, since
-    these operators affect control flow, which is not allowed for vectors.
-    All other operations are performed element-wise, and return a vector of the same length
-    as the input vectors. This includes:
-    </p>
-    <ul>
-        <li>Arithmetic ({#syntax#}+{#endsyntax#}, {#syntax#}-{#endsyntax#}, {#syntax#}/{#endsyntax#}, {#syntax#}*{#endsyntax#},
-                        {#syntax#}@divFloor{#endsyntax#}, {#syntax#}@sqrt{#endsyntax#}, {#syntax#}@ceil{#endsyntax#},
-                        {#syntax#}@log{#endsyntax#}, etc.)</li>
-        <li>Bitwise operators ({#syntax#}>>{#endsyntax#}, {#syntax#}<<{#endsyntax#}, {#syntax#}&{#endsyntax#},
-                                {#syntax#}|{#endsyntax#}, {#syntax#}~{#endsyntax#}, etc.)</li>
-        <li>Comparison operators ({#syntax#}<{#endsyntax#}, {#syntax#}>{#endsyntax#}, {#syntax#}=={#endsyntax#}, etc.)</li>
-        <li>Boolean not ({#syntax#}!{#endsyntax#})</li>
-    </ul>
-    <p>
-    It is prohibited to use a math operator on a mixture of scalars (individual numbers)
-    and vectors. Zig provides the {#link|@splat#} builtin to easily convert from scalars
-    to vectors, and it supports {#link|@reduce#} and array indexing syntax to convert
-    from vectors to scalars. Vectors also support assignment to and from fixed-length
-    arrays with comptime-known length.
-    </p>
-    <p>
-    For rearranging elements within and between vectors, Zig provides the {#link|@shuffle#} and {#link|@select#} functions.
-    </p>
-    <p>
-    Operations on vectors shorter than the target machine's native SIMD size will typically compile to single SIMD
-    instructions, while vectors longer than the target machine's native SIMD size will compile to multiple SIMD
-    instructions. If a given operation doesn't have SIMD support on the target architecture, the compiler will default
-    to operating on each vector element one at a time. Zig supports any comptime-known vector length up to 2^32-1,
-    although small powers of two (2-64) are most typical. Note that excessively long vector lengths (e.g. 2^20) may
-    result in compiler crashes on current versions of Zig.
-    </p>
-    {#code|test_vector.zig#}
-
-    <p>
-    TODO talk about C ABI interop<br>
-    TODO consider suggesting std.MultiArrayList
-    </p>
-    {#see_also|@splat|@shuffle|@select|@reduce|Slicing by Length#}
+{#header_open|Vectors#}
+<p> A vector is a group of booleans, {#link|Integers#}, {#link|Floats#}, or {#link|Pointers#} which
+are operated on in parallel, using SIMD instructions if possible. Vector types are created with the
+builtin function {#link|@Vector#}. </p>
+<p> Vectors generally support the same builtin operators as their underlying base types. The only
+exception to this is the keywords {#syntax#}and{#endsyntax#} and {#syntax#}or{#endsyntax#} on
+vectors of bools, since these operators affect control flow, which is not allowed for vectors. All
+other operations are performed element-wise, and return a vector of the same length as the input
+vectors. This includes: </p>
+<ul>
+<li>Arithmetic ({#syntax#}+{#endsyntax#}, {#syntax#}-{#endsyntax#}, {#syntax#}/{#endsyntax#},
+{#syntax#}*{#endsyntax#}, {#link|@divFloor#}, {#link|@sqrt#}, {#link|@ceil#}, {#link|@log#},
+etc.)</li>
+<li>Bitwise operators ({#syntax#}>>{#endsyntax#}, {#syntax#}<<{#endsyntax#},
+{#syntax#}&{#endsyntax#}, {#syntax#}|{#endsyntax#}, {#syntax#}~{#endsyntax#}, etc.)</li>
+<li>Comparison operators ({#syntax#}<{#endsyntax#}, {#syntax#}>{#endsyntax#},
+{#syntax#}=={#endsyntax#}, etc.)</li>
+<li>Boolean not ({#syntax#}!{#endsyntax#})</li>
+</ul>
+<p> It is prohibited to use a math operator on a mixture of scalars (individual numbers) and
+vectors. {#link|@splat#} converts from scalars to vectors, while {#link|@reduce#} and
+array indexing syntax convert from vectors to scalars. Vectors also support assignment to and
+from fixed-length arrays with comptime-known length.</p>
+<p> For rearranging elements within and between vectors, Zig provides the {#link|@shuffle#} and
+{#link|@select#} functions. </p>
+<p>Operations on vectors shorter than the target machine's native SIMD size will typically compile
+to single SIMD instructions, while vectors longer than the target machine's native SIMD size will
+compile to multiple SIMD instructions. If a given operation lacks SIMD instructions on the target
+architecture, the compiler will emit instructions to operate on each vector element one at a time.
+Vector lengths up to 2^32-1 are allowed, although small powers of two (2-64) are most typical.</p>
+{#code|test_vector.zig#}
+<p>Vectors do not have {#link|Well-Defined Memory Layout#}. For this, take advantage of
+{#link|Type Coercion#} to and from {#link|Arrays#}.</p>
+{#see_also|@splat|@shuffle|@select|@reduce|Slicing by Length|35376|36082#}
 
     {#header_open|Relationship with Arrays#}
     <p>Vectors and {#link|Arrays#} each have a well-defined <strong>bit layout</strong>
@@ -2134,13 +2121,13 @@ and or{#endsyntax#}</pre>
     </p>
     <p>
       Slices have bounds checking and are therefore protected
-      against this kind of Illegal Behavior. This is one reason
+      against this kind of {#link|Illegal Behavior#}. This is one reason
       we prefer slices to pointers.
     </p>
     {#code|test_slice_bounds.zig#}
 
-    <p>Pointers work at compile-time too, as long as the code does not depend on
-    an undefined memory layout:</p>
+    <p>Pointers work at compile-time too, as long as the code uses only types with
+    {#link|Well-Defined Memory Layout#}:</p>
     {#code|test_comptime_pointers.zig#}
 
     <p>To convert an integer address into a pointer, use {#syntax#}@ptrFromInt{#endsyntax#}.
@@ -2153,7 +2140,7 @@ and or{#endsyntax#}</pre>
 
     <p>
     {#link|@ptrCast#} converts a pointer's element type to another. This
-    creates a new pointer that can cause undetectable Illegal Behavior
+    creates a new pointer that can cause undetectable {#link|Illegal Behavior#}
     depending on the loads and stores that pass through it. Generally, other
     kinds of type conversions are preferable to
     {#syntax#}@ptrCast{#endsyntax#} if possible.
@@ -2335,310 +2322,256 @@ and or{#endsyntax#}</pre>
     {#header_close#}
     {#header_close#}
 
-    {#header_open|extern struct#}
-    <p>An {#syntax#}extern struct{#endsyntax#} has in-memory layout matching
-    the C ABI for the target.</p>
-    <p>If well-defined in-memory layout is not required, {#link|struct#} is a better choice
-    because it places fewer restrictions on the compiler.</p>
-    <p>See {#link|bitpack struct#} for a struct that has the ABI of its backing integer,
-    which can be useful for modeling flags.</p>
-    {#see_also|extern union|extern enum#}
-    {#header_close#}
+{#header_open|extern struct#}
+<p>An {#syntax#}extern struct{#endsyntax#} has {#link|Well-Defined Memory Layout#} - matching the C
+ABI for the target.</p>
+<p>If well-defined memory layout is not required, {#link|struct#} is a better choice because it
+places fewer restrictions on the compiler.</p>
+<p>See {#link|bitpack struct#} for a struct that has the ABI of its backing integer, which can be
+useful for modeling flags.</p>
+{#see_also|extern union|extern enum#}
+{#header_close#}
 
-    {#header_open|bitpack struct#}
-    <p>
-    {#syntax#}bitpack{#endsyntax#} structs, like {#syntax#}enum{#endsyntax#}, are based on the concept
-    of interpreting integers differently. All bitpack structs have a <strong>backing integer</strong>,
-    which is implicitly determined by the total bit count of fields, or explicitly specified.
-    Bitpack structs have well-defined memory layout - exactly the same ABI as their backing integer.
-    </p>
-    <p>
-    Each field of a bitpack struct is interpreted as a logical sequence of bits, arranged from
-    least to most significant. Allowed field types:
-    </p>
-    <ul>
-      <li>An {#link|integer|Integers#} field uses exactly as many bits as its
-      bit width. For example, a {#syntax#}u5{#endsyntax#} will use 5 bits of
-      the backing integer.</li>
-      <li>A {#link|bool|Primitive Types#} field uses exactly 1 bit.</li>
-      <li>An {#link|enum#} field uses exactly the bit width of its integer tag type.</li>
-      <li>A {#link|bitpack union#} field uses exactly the bit width of the union field with
-      the largest bit width.</li>
-      <li>A {#syntax#}bitpack struct{#endsyntax#} field uses the bits of its backing integer.</li>
-    </ul>
-    <p>
-    This means that a {#syntax#}bitpack struct{#endsyntax#} can participate
-    in a {#link|@bitCast#} or a {#link|@ptrCast#} to reinterpret memory.
-    This even works at {#link|comptime#}:
-    </p>
-    {#code|test_bitpack_structs.zig#}
+{#header_open|bitpack struct#}
+<p>{#syntax#}bitpack{#endsyntax#} structs, like {#syntax#}enum{#endsyntax#}, are based on the
+concept of interpreting integers differently. All bitpack structs have a <strong>backing
+integer</strong>, which is implicitly determined by the total bit count of fields, or explicitly
+specified. Bitpack structs have exactly the same ABI as their backing integer, including
+{#link|Well-Defined Memory Layout#} status.</p>
+<p>Each field of a bitpack struct is interpreted as a logical sequence of bits, arranged from least
+to most significant. Allowed field types:</p>
+<ul>
+<li>An {#link|integer|Integers#} field uses exactly as many bits as its
+bit width. For example, a {#syntax#}u5{#endsyntax#} will use 5 bits of
+the backing integer.</li>
+<li>A {#link|bool|Primitive Types#} field uses exactly 1 bit.</li>
+<li>An {#link|enum#} field uses exactly the bit width of its integer tag type.</li>
+<li>A {#link|bitpack union#} field uses exactly the bit width of the union field with
+the largest bit width.</li>
+<li>A {#syntax#}bitpack struct{#endsyntax#} field uses the bits of its backing integer.</li>
+</ul>
+<p>This means that a {#syntax#}bitpack struct{#endsyntax#} can participate in a {#link|@bitCast#} or
+a {#link|@ptrCast#} to reinterpret memory. This even works at {#link|comptime#}:</p>
+{#code|test_bitpack_structs.zig#}
+<p>The backing integer can be inferred or explicitly provided. When inferred, it will be unsigned.
+When explicitly provided, its bit width will be enforced at compile time to exactly match the total
+bit width of the fields:</p>
+{#code|test_missized_bitpack_struct.zig#}
+<p>A {#syntax#}bitpack struct{#endsyntax#} can be converted to and from its backing integer using
+{#link|@backingInt#} and {#link|@fromBackingInt#}:</p>
+{#code|test_bitpack_struct_backing_int.zig#}
+<p>Zig allows the address to be taken of a non-byte-aligned field:</p>
+{#code|test_pointer_to_non-byte_aligned_field.zig#}
+<p>However, the pointer to a non-byte-aligned field has special properties and cannot be passed when
+a normal pointer is expected:</p>
+{#code|test_misaligned_pointer.zig#}
+<p>In this case, the function {#syntax#}bar{#endsyntax#} cannot be called because the pointer to the
+non-ABI-aligned field mentions the bit offset, but the function expects an ABI-aligned pointer.</p>
+<p>Pointers to non-ABI-aligned fields share the same address as the other fields within their host integer:</p>
+{#code|test_bitpack_struct_field_address.zig#}
+<p>This can be observed with {#link|@bitOffsetOf#} and {#link|offsetOf#}:</p>
+{#code|test_bitOffsetOf_offsetOf.zig#}
+<p>Bitpack structs have the same alignment as their backing integer, however, overaligned
+pointers to bitpack structs can override this:</p>
+{#code|test_overaligned_bitpack_struct.zig#}
+<p>It's also possible to set alignment of struct fields:</p>
+{#code|test_aligned_struct_fields.zig#}
+<p>Equating bitpack structs results in a comparison of the backing integer, and only works for the
+{#syntax#}=={#endsyntax#} and {#syntax#}!={#endsyntax#} {#link|Operators#}.</p>
+{#code|test_bitpack_struct_equality.zig#}
+<p>Field access and assignment can be understood as shorthand for bitshifts on the backing integer.
+These operations are not {#link|atomic|Atomics#}, so beware using field access syntax when combined
+with memory-mapped input-output (MMIO). Instead of field access on {#link|volatile#}
+{#link|Pointers#}, construct a fully-formed new value first, then write that value to the volatile
+pointer.</p>
+{#code|bitpack_struct_mmio.zig#}
+{#header_close#}
 
-    <p>
-    The backing integer can be inferred or explicitly provided. When
-    inferred, it will be unsigned. When explicitly provided, its bit width
-    will be enforced at compile time to exactly match the total bit width of
-    the fields:
-    </p>
-    {#code|test_missized_bitpack_struct.zig#}
+{#header_open|Struct Naming#}
+<p>Since all structs are anonymous, Zig infers the type name based on a few rules.</p>
+<ul>
+    <li>If the struct is in the initialization expression of a variable, it gets named after
+    that variable.</li>
+    <li>If the struct is in the {#syntax#}return{#endsyntax#} expression, it gets named after
+    the function it is returning from, with the parameter values serialized.</li>
+    <li>Otherwise, the struct gets a name such as <code>(filename.funcname__struct_ID)</code>.</li>
+    <li>If the struct is declared inside another struct, it gets named after both the parent
+    struct and the name inferred by the previous rules, separated by a dot.</li>
+</ul>
+{#code|struct_name.zig#}
 
-    <p>
-    A {#syntax#}bitpack struct{#endsyntax#} can be converted to and from its backing
-    integer using {#link|@backingInt#} and {#link|@fromBackingInt#}:
-    </p>
-    {#code|test_bitpack_struct_backing_int.zig#}
+{#header_close#}
 
-    <p>
-    Zig allows the address to be taken of a non-byte-aligned field:
-    </p>
-    {#code|test_pointer_to_non-byte_aligned_field.zig#}
+{#header_open|Anonymous Struct Literals#}
+<p>
+Zig allows omitting the struct type of a literal. When the result is {#link|coerced|Type Coercion#},
+the struct literal will directly instantiate the {#link|result location|Result Location Semantics#},
+with no copy:
+</p>
+{#code|test_struct_result.zig#}
 
-    <p>
-    However, the pointer to a non-byte-aligned field has special properties and cannot
-    be passed when a normal pointer is expected:
-    </p>
-    {#code|test_misaligned_pointer.zig#}
+<p>
+The struct type can be inferred. Here the {#link|result location|Result Location Semantics#}
+does not include a type, and so Zig infers the type:
+</p>
+{#code|test_anonymous_struct.zig#}
 
-    <p>
-    In this case, the function {#syntax#}bar{#endsyntax#} cannot be called because the pointer
-    to the non-ABI-aligned field mentions the bit offset, but the function expects an ABI-aligned pointer.
-    </p>
-    <p>
-    Pointers to non-ABI-aligned fields share the same address as the other fields within their host integer:
-    </p>
-    {#code|test_bitpack_struct_field_address.zig#}
+{#header_close#}
 
-    <p>
-    This can be observed with {#link|@bitOffsetOf#} and {#link|offsetOf#}:
-    </p>
-    {#code|test_bitOffsetOf_offsetOf.zig#}
+{#header_open|Tuples#}
+<p>
+Anonymous structs can be created without specifying field names, and are referred to as "tuples". An empty tuple looks like <code>.{}</code> and can be seen in one of the {#link|Hello World examples|Hello World#}.
+</p>
+<p>
+The fields are implicitly named using numbers starting from 0. Because their names are integers,
+they cannot be accessed with {#syntax#}.{#endsyntax#} syntax without also wrapping them in
+{#syntax#}@""{#endsyntax#}. Names inside {#syntax#}@""{#endsyntax#} are always recognised as
+{#link|identifiers|Identifiers#}.
+</p>
+<p>
+Like arrays, tuples have a .len field, can be indexed (provided the index is comptime-known)
+and work with the ++ operator. They can also be iterated over with {#link|inline for#}.
+</p>
+{#code|test_tuples.zig#}
 
-    <p>
-    Bitpack structs have the same alignment as their backing integer, however, overaligned
-    pointers to bitpack structs can override this:
-    </p>
-    {#code|test_overaligned_bitpack_struct.zig#}
+{#header_open|Destructuring Tuples#}
+<p>
+  Tuples can be {#link|destructured|Destructuring#}.
+</p>
+<p>
+  Tuple destructuring is helpful for returning multiple values from a block:
+</p>
+{#code|destructuring_block.zig#}
 
-    <p>
-    It's also possible to set alignment of struct fields:
-    </p>
-    {#code|test_aligned_struct_fields.zig#}
+<p>
+  Tuple destructuring is helpful for dealing with functions and built-ins that return multiple values
+  as a tuple:
+</p>
+{#code|destructuring_return_value.zig#}
 
-    <p>
-    Equating bitpack structs results in a comparison of the backing integer,
-    and only works for the {#syntax#}=={#endsyntax#} and {#syntax#}!={#endsyntax#} {#link|Operators#}.
-    </p>
-    {#code|test_bitpack_struct_equality.zig#}
+{#see_also|Destructuring|Destructuring Arrays|Destructuring Vectors#}
+{#header_close#}
+{#header_close#}
+{#see_also|comptime|@fieldParentPtr#}
+{#header_close#}
+{#header_open|enum#}
+{#code|test_enums.zig#}
 
-    <p>
-    Field access and assignment can be understood as shorthand for bitshifts
-    on the backing integer. These operations are not {#link|atomic|Atomics#},
-    so beware using field access syntax when combined with memory-mapped
-    input-output (MMIO). Instead of field access on {#link|volatile#} {#link|Pointers#},
-    construct a fully-formed new value first, then write that value to the volatile pointer.
-    </p>
-    {#code|bitpack_struct_mmio.zig#}
-    {#header_close#}
+{#see_also|@backingInt|@fromBackingInt|@typeInfo|@tagName|@sizeOf|noreturn#}
 
-    {#header_open|Struct Naming#}
-    <p>Since all structs are anonymous, Zig infers the type name based on a few rules.</p>
-    <ul>
-        <li>If the struct is in the initialization expression of a variable, it gets named after
-        that variable.</li>
-        <li>If the struct is in the {#syntax#}return{#endsyntax#} expression, it gets named after
-        the function it is returning from, with the parameter values serialized.</li>
-        <li>Otherwise, the struct gets a name such as <code>(filename.funcname__struct_ID)</code>.</li>
-        <li>If the struct is declared inside another struct, it gets named after both the parent
-        struct and the name inferred by the previous rules, separated by a dot.</li>
-    </ul>
-    {#code|struct_name.zig#}
+{#header_open|extern enum#}
+<p>
+By default, enums are not guaranteed to be compatible with the C ABI:
+</p>
+{#code|enum_export_error.zig#}
 
-    {#header_close#}
+<p>
+For a C-ABI-compatible enum, provide an explicit tag type to
+the enum:
+</p>
+{#code|enum_export.zig#}
 
-    {#header_open|Anonymous Struct Literals#}
-    <p>
-    Zig allows omitting the struct type of a literal. When the result is {#link|coerced|Type Coercion#},
-    the struct literal will directly instantiate the {#link|result location|Result Location Semantics#},
-    with no copy:
-    </p>
-    {#code|test_struct_result.zig#}
+{#header_close#}
 
-    <p>
-    The struct type can be inferred. Here the {#link|result location|Result Location Semantics#}
-    does not include a type, and so Zig infers the type:
-    </p>
-    {#code|test_anonymous_struct.zig#}
+{#header_open|Enum Literals#}
+<p>
+Enum literals allow specifying the name of an enum field without specifying the enum type:
+</p>
+{#code|test_enum_literals.zig#}
 
-    {#header_close#}
+{#header_close#}
 
-    {#header_open|Tuples#}
-    <p>
-    Anonymous structs can be created without specifying field names, and are referred to as "tuples". An empty tuple looks like <code>.{}</code> and can be seen in one of the {#link|Hello World examples|Hello World#}.
-    </p>
-    <p>
-    The fields are implicitly named using numbers starting from 0. Because their names are integers,
-    they cannot be accessed with {#syntax#}.{#endsyntax#} syntax without also wrapping them in
-    {#syntax#}@""{#endsyntax#}. Names inside {#syntax#}@""{#endsyntax#} are always recognised as
-    {#link|identifiers|Identifiers#}.
-    </p>
-    <p>
-    Like arrays, tuples have a .len field, can be indexed (provided the index is comptime-known)
-    and work with the ++ operator. They can also be iterated over with {#link|inline for#}.
-    </p>
-    {#code|test_tuples.zig#}
+{#header_open|Non-exhaustive enum#}
+<p>
+A non-exhaustive enum can be created by adding a trailing {#syntax#}_{#endsyntax#} field.
+The enum must specify a tag type and cannot consume every enumeration value.
+</p>
+<p>
+{#link|@fromBackingInt#} on a non-exhaustive enum always results in a valid enum value.
+</p>
+<p>
+A switch on a non-exhaustive enum can include a {#syntax#}_{#endsyntax#} prong as an alternative to an {#syntax#}else{#endsyntax#} prong.
+With a {#syntax#}_{#endsyntax#} prong the compiler errors if all the known tag names are not handled by the switch.
+</p>
+{#code|test_switch_non-exhaustive.zig#}
 
-    {#header_open|Destructuring Tuples#}
-    <p>
-      Tuples can be {#link|destructured|Destructuring#}.
-    </p>
-    <p>
-      Tuple destructuring is helpful for returning multiple values from a block:
-    </p>
-    {#code|destructuring_block.zig#}
+{#header_close#}
+{#header_close#}
 
-    <p>
-      Tuple destructuring is helpful for dealing with functions and built-ins that return multiple values
-      as a tuple:
-    </p>
-    {#code|destructuring_return_value.zig#}
+{#header_open|union#}
+<p>A bare {#syntax#}union{#endsyntax#} defines a set of possible types that a value can be as a list
+of fields. Only one field can be active at a time. Bare unions do not have
+{#link|Well-Defined Memory Layout#}, so they cannot be used to reinterpret memory. For that, use
+{#link|@ptrCast#}, or use an {#link|extern union#} or a {#link|bitpack union#}.
+{#link|Accessing the non-active field|Wrong Union Field Access#} is safety-checked
+{#link|Illegal Behavior#}:</p>
+{#code|test_wrong_union_access.zig#}
+<p>You can activate another field by assigning the entire union:</p>
+{#code|test_simple_union.zig#}
+<p>In order to use {#link|switch#} with a union, it must be a {#link|tagged union|Tagged union#} or
+a {#link|bitpack union#}.</p>
+<p>To initialize a union when the tag is a {#link|comptime#}-known name, see
+{#link|@unionInit#}.</p>
 
-    {#see_also|Destructuring|Destructuring Arrays|Destructuring Vectors#}
-    {#header_close#}
-    {#header_close#}
-    {#see_also|comptime|@fieldParentPtr#}
-    {#header_close#}
-    {#header_open|enum#}
-    {#code|test_enums.zig#}
+{#header_open|Tagged union#}
+<p>Unions can be declared with an enum tag type.
+This turns the union into a <em>tagged</em> union, which makes it eligible
+to use with {#link|switch#} expressions. When switching on tagged unions,
+the tag value can be obtained using an additional capture.
+Tagged unions coerce to their tag type: {#link|Type Coercion: Unions and Enums#}.
+</p>
+{#code|test_tagged_union.zig#}
 
-    {#see_also|@backingInt|@fromBackingInt|@typeInfo|@tagName|@sizeOf|noreturn#}
+<p>In order to modify the payload of a tagged union in a switch expression,
+place a {#syntax#}*{#endsyntax#} before the variable name to make it a pointer:
+</p>
+{#code|test_switch_modify_tagged_union.zig#}
 
-    {#header_open|extern enum#}
-    <p>
-    By default, enums are not guaranteed to be compatible with the C ABI:
-    </p>
-    {#code|enum_export_error.zig#}
+<p>
+Unions can be made to infer the enum tag type.
+Further, unions can have methods just like structs and enums.
+</p>
+{#code|test_union_method.zig#}
 
-    <p>
-    For a C-ABI-compatible enum, provide an explicit tag type to
-    the enum:
-    </p>
-    {#code|enum_export.zig#}
+<p>
+Unions with inferred enum tag types can also assign ordinal values to their inferred tag.
+This requires the tag to specify an explicit integer type.
+{#link|@backingInt#} can be used to access the ordinal value corresponding to the active field.
+</p>
+{#code|test_tagged_union_with_tag_values.zig#}
 
-    {#header_close#}
+<p>
+{#link|@tagName#} can be used to return a {#link|comptime#}
+{#syntax#}[:0]const u8{#endsyntax#} value representing the field name:
+</p>
+{#code|test_tagName.zig#}
 
-    {#header_open|Enum Literals#}
-    <p>
-    Enum literals allow specifying the name of an enum field without specifying the enum type:
-    </p>
-    {#code|test_enum_literals.zig#}
+{#header_close#}
 
-    {#header_close#}
+{#header_open|extern union#}
+<p>An {#syntax#}extern union{#endsyntax#} has {#link|Well-Defined Memory Layout#} matching the
+target C ABI.</p>
+{#see_also|extern struct#}
+{#header_close#}
 
-    {#header_open|Non-exhaustive enum#}
-    <p>
-    A non-exhaustive enum can be created by adding a trailing {#syntax#}_{#endsyntax#} field.
-    The enum must specify a tag type and cannot consume every enumeration value.
-    </p>
-    <p>
-    {#link|@fromBackingInt#} on a non-exhaustive enum always results in a valid enum value.
-    </p>
-    <p>
-    A switch on a non-exhaustive enum can include a {#syntax#}_{#endsyntax#} prong as an alternative to an {#syntax#}else{#endsyntax#} prong.
-    With a {#syntax#}_{#endsyntax#} prong the compiler errors if all the known tag names are not handled by the switch.
-    </p>
-    {#code|test_switch_non-exhaustive.zig#}
+{#header_open|bitpack union#}
+<p>A {#syntax#}bitpack union{#endsyntax#} has {#link|Well-Defined Memory Layout#} and is eligible to
+be in a {#link|bitpack struct#}.</p>
+<p>All fields in a bitpack union must have the same {#link|@bitSizeOf#}.</p>
+<p>Equating bitpack unions results in a comparison of the backing integer, and only works for the
+{#syntax#}=={#endsyntax#} and {#syntax#}!={#endsyntax#} {#link|Operators#}.</p>
+{#code|test_bitpack_union_equality.zig#}
+{#see_also|@backingInt|@fromBackingInt#}
+{#header_close#}
 
-    {#header_close#}
-    {#header_close#}
+{#header_open|Anonymous Union Literals#}
+<p>{#link|Anonymous Struct Literals#} syntax can be used to initialize unions without specifying
+the type:</p>
+{#code|test_anonymous_union.zig#}
 
-    {#header_open|union#}
-    <p>
-    A bare {#syntax#}union{#endsyntax#} defines a set of possible types that a value
-    can be as a list of fields. Only one field can be active at a time.
-    The in-memory representation of bare unions is not guaranteed.
-    Bare unions cannot be used to reinterpret memory. For that, use {#link|@ptrCast#},
-    or use an {#link|extern union#} or a {#link|bitpack union#} which have
-    guaranteed in-memory layout.
-    {#link|Accessing the non-active field|Wrong Union Field Access#} is
-    safety-checked {#link|Illegal Behavior#}:
-    </p>
-    {#code|test_wrong_union_access.zig#}
+{#header_close#}
 
-    <p>You can activate another field by assigning the entire union:</p>
-    {#code|test_simple_union.zig#}
-
-    <p>
-    In order to use {#link|switch#} with a union, it must be a {#link|tagged union|Tagged union#}
-    or a {#link|bitpack union#}.
-    </p>
-    <p>
-    To initialize a union when the tag is a {#link|comptime#}-known name, see {#link|@unionInit#}.
-    </p>
-
-    {#header_open|Tagged union#}
-    <p>Unions can be declared with an enum tag type.
-    This turns the union into a <em>tagged</em> union, which makes it eligible
-    to use with {#link|switch#} expressions. When switching on tagged unions,
-    the tag value can be obtained using an additional capture.
-    Tagged unions coerce to their tag type: {#link|Type Coercion: Unions and Enums#}.
-    </p>
-    {#code|test_tagged_union.zig#}
-
-    <p>In order to modify the payload of a tagged union in a switch expression,
-    place a {#syntax#}*{#endsyntax#} before the variable name to make it a pointer:
-    </p>
-    {#code|test_switch_modify_tagged_union.zig#}
-
-    <p>
-    Unions can be made to infer the enum tag type.
-    Further, unions can have methods just like structs and enums.
-    </p>
-    {#code|test_union_method.zig#}
-
-    <p>
-    Unions with inferred enum tag types can also assign ordinal values to their inferred tag.
-    This requires the tag to specify an explicit integer type.
-    {#link|@backingInt#} can be used to access the ordinal value corresponding to the active field.
-    </p>
-    {#code|test_tagged_union_with_tag_values.zig#}
-
-    <p>
-    {#link|@tagName#} can be used to return a {#link|comptime#}
-    {#syntax#}[:0]const u8{#endsyntax#} value representing the field name:
-    </p>
-    {#code|test_tagName.zig#}
-
-    {#header_close#}
-
-    {#header_open|extern union#}
-    <p>
-    An {#syntax#}extern union{#endsyntax#} has memory layout guaranteed to be compatible with
-    the target C ABI.
-    </p>
-    {#see_also|extern struct#}
-    {#header_close#}
-
-    {#header_open|bitpack union#}
-    <p>A {#syntax#}bitpack union{#endsyntax#} has well-defined in-memory layout and is eligible
-        to be in a {#link|bitpack struct#}.</p>
-    <p>All fields in a bitpack union must have the same {#link|@bitSizeOf#}.</p>
-
-    <p>
-    Equating bitpack unions results in a comparison of the backing integer,
-    and only works for the {#syntax#}=={#endsyntax#} and {#syntax#}!={#endsyntax#} {#link|Operators#}.
-    </p>
-    {#code|test_bitpack_union_equality.zig#}
-
-    {#see_also|@backingInt|@fromBackingInt#}
-    {#header_close#}
-
-    {#header_open|Anonymous Union Literals#}
-    <p>{#link|Anonymous Struct Literals#} syntax can be used to initialize unions without specifying
-    the type:</p>
-    {#code|test_anonymous_union.zig#}
-
-    {#header_close#}
-
-    {#header_close#}
+{#header_close#}
 
 {#header_open|opaque#}
 <p>{#syntax#}opaque {}{#endsyntax#} declares a new type with an unknown, but non-zero, size and
@@ -3712,24 +3645,46 @@ void do_a_thing(struct Foo *foo) {
     </ul>
     {#header_close#}
 
-    {#header_open|Peer Type Resolution#}
-    <p>Peer Type Resolution occurs in these places:</p>
-    <ul>
-      <li>{#link|switch#} expressions</li>
-      <li>{#link|if#} expressions</li>
-      <li>{#link|while#} expressions</li>
-      <li>{#link|for#} expressions</li>
-      <li>Multiple break statements in a block</li>
-      <li>Some {#link|binary operations|Table of Operators#}</li>
-    </ul>
-    <p>
-    This kind of type resolution chooses a type that all peer types can coerce into. Here are
-    some examples:
-    </p>
-    {#code|test_peer_type_resolution.zig#}
+{#header_open|Peer Type Resolution#}
+<p>Peer Type Resolution occurs in these places:</p>
+<ul>
+<li>{#link|switch#} expressions</li>
+<li>{#link|if#} expressions</li>
+<li>{#link|while#} expressions</li>
+<li>{#link|for#} expressions</li>
+<li>Multiple break statements in a block</li>
+<li>Some {#link|binary operations|Table of Operators#}</li>
+</ul>
+<p>This kind of type resolution chooses a type that all peer types can coerce into. Here are some
+examples:</p>
+{#code|test_peer_type_resolution.zig#}
+{#header_close#}
 
-    {#header_close#}
-    {#header_close#}
+{#header_open|Well-Defined Memory Layout#}
+<p>Types that have <strong>well-defined memory layout</strong> are eligible for
+{#link|@ptrCast#}; they can be freely reinterpreted as one another without causing
+{#link|Illegal Behavior#}. These include:</p>
+<ul>
+<li>Power-of-two {#link|Integers#}</li>
+<li>Power-of-two {#link|Floats#}</li>
+<li>{#link|extern struct#}</li>
+<li>{#link|extern union#}</li>
+<li>{#link|extern enum#}</li>
+<li>{#link|bitpack struct#}, {#link|bitpack union#}, and {#link|enum#} whose
+{#link|backing integer|@backingInt#} has well-defined memory layout.</li>
+</ul>
+<p>Even types which do not have well-defined memory layout may have a
+<strong>well-defined bit layout</strong> and therefore be eligible for
+{#link|@bitCast#}.</p>
+<p>Types which do not have well-defined memory layout do not have a guaranteed {#link|@sizeOf#}
+value, which means the compiler is allowed to:</p>
+<ul>
+<li>Re-order fields for performance or safety.</li>
+<li>Insert a secret field for detecting {#link|Illegal Behavior#}.</li>
+</ul>
+{#header_close#}
+
+{#header_close#}
 
     {#header_open|Zero Bit Types#}
     <p>For some types, {#link|@sizeOf#} is 0:</p>
@@ -4402,13 +4357,12 @@ documentation</a> must be used to understand the semantics.</p>
     {#header_close#}
     {#header_close#}
 
-    {#header_open|Atomics#}
-    <p>TODO: @atomic rmw</p>
-    <p>TODO: builtin atomic memory ordering enum</p>
+{#header_open|Atomics#}
+<p>TODO: @atomic rmw</p>
+<p>TODO: builtin atomic memory ordering enum</p>
 
-    {#see_also|@atomicLoad|@atomicStore|@atomicRmw|@cmpxchgWeak|@cmpxchgStrong#}
-
-    {#header_close#}
+{#see_also|@atomicLoad|@atomicStore|@atomicRmw|@cmpxchgWeak|@cmpxchgStrong#}
+{#header_close#}
 
 {#header_open|Async Functions#}
 <p>Async functions were removed from the language with the release of 0.11.0. The current plan is to
@@ -4551,7 +4505,7 @@ comptime {
     It's a compile error to bitcast a value of undefined layout; this means that,
     besides the restriction from types which possess dedicated casting builtins
     (pointers, error sets), bare structs, error unions, slices, optionals, and any
-    other type without a well-defined memory layout, also cannot be used in this
+    other type without a {#link|Well-Defined Memory Layout#}, also cannot be used in this
     operation.
     </p>
     <p>

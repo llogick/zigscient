@@ -11,6 +11,7 @@
     .{ "16961", "unable to export a C var args function on x86_64-windows" },
     .{ "21350", "llvm backend fails to build multiple var args behavior tests on s390x-linux" },
     .{ "23446", "Proposal: stackless coroutines as low-level primitives" },
+    .{ "35376", "Extend @Vector for SPIR-V" },
     .{ "36082", "replace c_* types with new @C builtin" },
     .{ "38064", "No compile error when using @alignCast with comptime ptr" },
 }
