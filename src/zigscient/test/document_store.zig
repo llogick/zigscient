@@ -2,6 +2,7 @@
 //! mutex discipline (map access under lock) and handle lifetime (retire, don't free).
 
 const std = @import("std");
+const builtin = @import("builtin");
 const ls_kit = @import("ls-kit");
 
 const context = @import("harness/context.zig");
@@ -242,6 +243,10 @@ test "DocumentStore - nearest build trigger does not depend on group concurrency
 }
 
 test "DocumentStore - refresh replaces non-synced source, AST, and mtime in place" {
+    // Dir.setTimestamps is unimplemented on Windows (std panics there), and the
+    // test needs deterministic backdated mtimes to observe a refresh.
+    if (builtin.target.os.tag == .windows) return error.SkipZigTest;
+
     const server = try context.createServer(null);
     defer server.destroy();
     const store = &server.document_store;
