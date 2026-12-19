@@ -847,7 +847,7 @@ pub fn resolveSettings(server: *Server) error{ Canceled, OutOfMemory }!void {
     //         new_enable_build_on_save or
     //         new_build_on_save_args;
 
-    //     for (server.workspaces.items) |*workspace| {
+    //     for (server.workspaces.values()) |workspace| {
     //         try workspace.refreshBuildOnSave(.{
     //             .server = server,
     //             .restart = should_restart,
@@ -864,14 +864,14 @@ pub fn resolveSettings(server: *Server) error{ Canceled, OutOfMemory }!void {
             for (build_file_uris.items) |build_file_uri| {
                 server.document_store.invalidateBuildFile(build_file_uri);
             }
-            // for (server.workspaces.items) |*wrkspc| {
+            // for (server.workspaces.values()) |wrkspc| {
             //     wrkspc.configuration.reload(server, wrkspc) catch |err| {
             //         std.log.err("Failed to reload configuration for workspace {q} : {t}", .{ wrkspc.uri, err });
             //     };
             // }
         }
         if (disable_compilations_did_change) {
-            for (server.workspaces.items) |*wrkspc| {
+            for (server.workspaces.values()) |wrkspc| {
                 const bld_doc_uri = wrkspc.build_file_uri orelse continue;
                 const bld_doc = server.document_store.getBuildFile(bld_doc_uri) orelse continue;
                 try bld_doc.triggerRedoCompilation(&server.document_store);

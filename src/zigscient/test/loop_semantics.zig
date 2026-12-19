@@ -781,12 +781,14 @@ test "loop - initialized_observed is published at handler exit, not before the c
     try std.testing.expect(harness.server.initializedObserved());
 }
 
-// Forces `initializedHandler` to fail after it has set `.initialized`, at its
-// first registration allocation: a failing allocator swapped in for the
-// server, which `registerCapability` allocates from. The `defer` publication
-// must still run — that is the point of the defer. Transport write errors are
-// swallowed by `sendToClientInternal`, so they cannot force this; the
-// allocator seam can.
+// Forces `initializedHandler` to fail after it has set `.initialized`, at
+// the first allocation of workspace activation: a failing allocator swapped
+// in for the server, which `Workspace.activate` allocates its path-
+// conversion arena from (the registered workspace folder makes activation
+// the handler's first work). The `defer` publication must still run — that
+// is the point of the defer. Transport write errors are swallowed by
+// `sendToClientInternal`, so they cannot force this; the allocator seam
+// can.
 test "initialized - handler failure still publishes initialized_observed" {
     const harness = try LoopHarness.init();
     defer harness.deinit();
@@ -794,7 +796,7 @@ test "initialized - handler failure still publishes initialized_observed" {
     const arena = harness.arena.allocator();
 
     const init_params_json =
-        \\{"capabilities":{"workspace":{"configuration":true,"didChangeConfiguration":{"dynamicRegistration":true}}}}
+        \\{"capabilities":{"workspace":{"configuration":true,"didChangeConfiguration":{"dynamicRegistration":true}}},"workspaceFolders":[{"uri":"file:///does-not-exist","name":"does-not-exist"}]}
     ;
     const init_params = try std.json.parseFromSliceLeaky(
         ls_kit.lsp.types.InitializeParams,
@@ -806,7 +808,7 @@ test "initialized - handler failure still publishes initialized_observed" {
     // Drive `initialize` directly (no loop): the status becomes `.initializing`.
     _ = try server.sendRequestSync(arena, "initialize", init_params);
 
-    // Fail the handler's first registration allocation.
+    // Fail the handler's first activation allocation.
     const saved_allocator = server.allocator;
     server.allocator = std.testing.failing_allocator;
     const result = server.sendNotificationSync(arena, "initialized", .{});

@@ -1,39 +1,74 @@
+pub const WorkspaceId = enum(u32) { _ };
+
+id: WorkspaceId,
 uri: types.URI,
 build_file_uri: ?types.URI = null,
 build_on_save: if (BuildOnSaveSupport.isSupportedComptime()) ?BuildOnSave else void,
 build_on_save_mode: if (BuildOnSaveSupport.isSupportedComptime()) ?enum { watch, manual } else void,
 
-pub fn init(
+/// Performs the side-effecting half of workspace setup: probe the directory
+/// for a `build.zig`, load it (or a plain handle when build-system support is
+/// compiled out), and start the workspace's preopen walk. The build file link
+/// is committed only after the walk is enqueued, so a failed activation
+/// leaves no partial link behind; the walk's URI copy is made by `enqueue`.
+/// A URI that cannot be converted to a path is treated as having no build
+/// root — only allocation failure propagates. A workspace without a
+/// `build.zig` still gets its walk. A `BldDoc` loaded here stays owned by the
+/// `DocumentStore` even when activation later fails.
+pub fn activate(
+    workspace: *Workspace,
     server: *Server,
-    uri: types.URI,
-) error{ OutOfMemory, Canceled }!Workspace {
-    var w: Workspace = .{
-        .uri = try server.allocator.dupe(u8, uri),
-        .build_on_save = if (BuildOnSaveSupport.isSupportedComptime()) null else {},
-        .build_on_save_mode = if (BuildOnSaveSupport.isSupportedComptime()) null else {},
+) error{ OutOfMemory, Canceled }!void {
+    var arena_state = std.heap.ArenaAllocator.init(server.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const dir_path = uri_util.toFsPath(arena, workspace.uri) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return,
     };
 
-    blk: {
-        var arena_state = std.heap.ArenaAllocator.init(server.allocator);
-        defer arena_state.deinit();
-        const arena = arena_state.allocator();
-        const dir_path = uri_util.toFsPath(arena, uri) catch break :blk;
-        if (try DocumentStore.buildDotZigExists(server.io, dir_path)) {
-            const bf_path = try std.fs.path.join(arena, &.{ dir_path, "build.zig" });
-            const bf_uri = try uri_util.fromPath(server.allocator, bf_path);
-            w.build_file_uri = bf_uri;
-            // Load the workspace build file's configuration directly. With the
-            // config-load triggers gated on lsp_synced, loading the build.zig
-            // handle alone no longer cascades into a config load.
-            if (DocumentStore.supports_build_system) {
-                _ = try server.document_store.getOrLoadBuildFile(bf_uri);
-            } else {
-                _ = try server.document_store.getOrLoadHandle(bf_uri);
-            }
+    // The build file link is owned here until it is committed to the
+    // record; a failed activation frees it instead of leaving a dangling
+    // or uncommitted link behind.
+    var pending_uri: ?types.URI = null;
+    errdefer if (pending_uri) |uri| server.allocator.free(uri);
+
+    if (try DocumentStore.buildDotZigExists(server.io, dir_path)) {
+        const bf_path = try std.fs.path.join(arena, &.{ dir_path, "build.zig" });
+        const bf_uri = try uri_util.fromPath(server.allocator, bf_path);
+        pending_uri = bf_uri;
+        // Load the workspace build file's configuration directly. With the
+        // config-load triggers gated on lsp_synced, loading the build.zig
+        // handle alone no longer cascades into a config load.
+        if (DocumentStore.supports_build_system) {
+            _ = try server.document_store.getOrLoadBuildFile(bf_uri);
+        } else {
+            _ = try server.document_store.getOrLoadHandle(bf_uri);
         }
     }
 
-    return w;
+    try server.preopen.enqueue(server.allocator, workspace.id, workspace.uri);
+
+    workspace.build_file_uri = pending_uri;
+    pending_uri = null;
+}
+
+/// Allocates a record that owns only its copy of `uri`. Registration performs
+/// no filesystem probing and loads no build files; activation is the only
+/// side-effecting step.
+pub fn register(
+    allocator: std.mem.Allocator,
+    id: WorkspaceId,
+    uri: types.URI,
+) error{OutOfMemory}!Workspace {
+    return .{
+        .id = id,
+        .uri = try allocator.dupe(u8, uri),
+        .build_file_uri = null,
+        .build_on_save = if (BuildOnSaveSupport.isSupportedComptime()) null else {},
+        .build_on_save_mode = if (BuildOnSaveSupport.isSupportedComptime()) null else {},
+    };
 }
 
 pub fn deinit(workspace: *Workspace, allocator: std.mem.Allocator) void {

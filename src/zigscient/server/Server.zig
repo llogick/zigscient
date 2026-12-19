@@ -29,6 +29,8 @@ const jsonrpc = @import("transport.zig");
 const diagnostics_gen = ls_kit.diagnostics;
 
 pub const Workspace = @import("Workspace.zig");
+const WorkspaceStore = @import("WorkspaceStore.zig");
+const Preopen = @import("Preopen.zig");
 
 const log = std.log.scoped(.ls_server);
 
@@ -101,7 +103,10 @@ ip: InternPool = undefined,
 pending_show_messages: std.ArrayList(types.window.ShowMessageParams) = .empty,
 client_capabilities: capabilities.ClientCapabilities = .{},
 diagnostics_collection: DiagnosticsCollection,
-workspaces: std.ArrayList(Workspace) = .empty,
+workspaces: WorkspaceStore = .{},
+/// One cancellable background walk per registered workspace. Loop-owned like
+/// `workspaces`; `destroy` cancels and waits for it before the store deinits.
+preopen: Preopen,
 
 pub const Error = FeatureContext.Error;
 
@@ -341,6 +346,7 @@ pub fn create(options: CreateOptions) std.mem.Allocator.Error!*Server {
             .write_gate = &server.client_writes_closed,
         },
         .cancel_table = cancel.Table.init(io, allocator),
+        .preopen = Preopen.init(io, allocator),
     };
     server.document_store.settings = createResolvedSettings(server.settings_manager);
 
@@ -362,9 +368,9 @@ pub fn destroy(server: *Server) void {
     // count here is a forgotten deregistration.
     std.debug.assert(server.cancel_table.count() == 0);
     server.cancel_table.deinit();
+    server.preopen.deinit();
     server.document_store.deinit();
     server.ip.deinit(server.allocator);
-    for (server.workspaces.items) |*workspace| workspace.deinit(server.allocator);
     server.workspaces.deinit(server.allocator);
     server.diagnostics_collection.deinit();
     server.client_capabilities.deinit(server.allocator);

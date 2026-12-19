@@ -7,7 +7,6 @@ const ls_kit = @import("ls-kit");
 const types = ls_kit.lsp.types;
 const Server = @import("Server.zig");
 const Error = Server.Error;
-const Workspace = @import("Workspace.zig");
 const capabilities = @import("capabilities.zig");
 const settings = ls_kit.settings;
 const request_ids = @import("../util/request_ids.zig");
@@ -33,8 +32,22 @@ pub fn initializeHandler(server: *Server, arena: std.mem.Allocator, request: typ
     server.document_store.lsp_capabilities.supports_inlay_hints_refresh = parsed.inlay_hints_refresh;
 
     if (request.workspaceFolders) |workspace_folders| {
+        // Registration is alloc-only: no filesystem I/O, build loads, or
+        // walks happen until `initialized` arrives. `initialize` is the
+        // only rollback point, so a failed folder registration undoes the
+        // partial registrations made here.
+        try server.workspaces.ensureUnusedCapacity(server.allocator, workspace_folders.len);
+        var registered: usize = 0;
+        errdefer {
+            while (registered > 0) {
+                registered -= 1;
+                server.workspaces.removeLast(server.allocator);
+            }
+        }
         for (workspace_folders) |folder| {
-            try addWorkspace(server, folder.uri);
+            const is_new = server.workspaces.find(folder.uri) == null;
+            _ = try server.workspaces.registerAssumeCapacity(server.allocator, folder.uri);
+            if (is_new) registered += 1;
         }
     }
 
@@ -86,6 +99,20 @@ pub fn initializedHandler(server: *Server, arena: std.mem.Allocator, notificatio
     // path would leave the lane's fast path off after a registration or
     // configuration OOM.
     defer server.publishInitializedObserved();
+
+    // Activation happens here rather than in `initialize` so that
+    // initialization stays free of filesystem I/O and walk starts. One
+    // workspace failing must not keep the others from activating: log each
+    // failure with its URI, keep going, and return the first error after
+    // the loop.
+    var first_error: ?Error = null;
+    for (server.workspaces.values()) |workspace| {
+        workspace.activate(server) catch |err| {
+            log.warn("failed to activate workspace {s}: {}", .{ workspace.uri, err });
+            if (first_error == null) first_error = err;
+        };
+    }
+    if (first_error) |err| return err;
 
     if (server.client_capabilities.supports_configuration and
         server.client_capabilities.supports_workspace_did_change_configuration_dynamic_registration)
@@ -197,7 +224,7 @@ pub fn requestConfiguration(server: *Server, reason: ConfigurationRequestReason)
     const configuration_items: [1]types.workspace.configuration.Item = .{
         .{
             .section = "zls",
-            .scopeUri = if (server.workspaces.items.len == 1) server.workspaces.items[0].uri else null,
+            .scopeUri = if (server.workspaces.single()) |workspace| workspace.uri else null,
         },
     };
 
@@ -261,10 +288,10 @@ pub fn handleConfiguration(server: *Server, json: std.json.Value) error{ Cancele
     };
 
     const maybe_root_dir: ?[]const u8 = dir: {
-        if (server.workspaces.items.len != 1) break :dir null;
-        break :dir uri_util.toFsPath(arena, server.workspaces.items[0].uri) catch |err| {
+        const workspace = server.workspaces.single() orelse break :dir null;
+        break :dir uri_util.toFsPath(arena, workspace.uri) catch |err| {
             log.err("failed to parse root uri for workspace {s}: {}", .{
-                server.workspaces.items[0].uri, err,
+                workspace.uri, err,
             });
             break :dir null;
         };
@@ -297,11 +324,19 @@ pub fn addWorkspace(
     server: *Server,
     uri: types.URI,
 ) error{ OutOfMemory, Canceled }!void {
-    try server.workspaces.ensureUnusedCapacity(server.allocator, 1);
-    server.workspaces.appendAssumeCapacity(try Workspace.init(
-        server,
-        uri,
-    ));
+    // The store is keyed by URI: a live record for `uri` is already
+    // registered, and re-activating it would re-enqueue a duplicate walk
+    // and leak the committed build file link.
+    if (server.workspaces.find(uri) != null) {
+        log.debug("workspace already registered: {q}", .{uri});
+        return;
+    }
+
+    // No rollback here: the folder-change caller keeps a record whose
+    // activation failed, because the client already changed folder state.
+    const workspace = try server.workspaces.register(server.allocator, uri);
+
+    try workspace.activate(server);
 
     log.info("added workspace: {q}", .{uri});
 
@@ -311,7 +346,7 @@ pub fn addWorkspace(
     //     // until we have received workspace configuration from the server.
     //     (server.status == .initialized and !server.client_capabilities.supports_configuration))
     // {
-    //     try server.workspaces.items[server.workspaces.items.len - 1].refreshBuildOnSave(.{
+    //     try server.workspaces.values()[server.workspaces.len() - 1].refreshBuildOnSave(.{
     //         .server = server,
     //         .restart = false,
     //     });
@@ -319,13 +354,13 @@ pub fn addWorkspace(
 }
 
 pub fn removeWorkspace(server: *Server, uri: types.URI) void {
-    for (server.workspaces.items, 0..) |workspace, i| {
-        if (std.mem.eql(u8, workspace.uri, uri)) {
-            var removed_workspace = server.workspaces.swapRemove(i);
-            removed_workspace.deinit(server.allocator);
-            log.info("removed workspace: {q}", .{uri});
-            break;
-        }
+    if (server.workspaces.find(uri)) |workspace| {
+        // Cancel before removal: the walk task carries only the ID and a
+        // URI copy, so it stays safe across the record's removal, and
+        // cancelling first means no walk outlives its workspace.
+        server.preopen.cancel(workspace.id);
+        _ = server.workspaces.remove(server.allocator, uri);
+        log.info("removed workspace: {q}", .{uri});
     } else {
         log.warn("failed to remove workspace: {q}: not found", .{uri});
     }
@@ -365,13 +400,22 @@ pub fn didChangeWorkspaceFoldersHandler(server: *Server, arena: std.mem.Allocato
     const old_cancel_protect = server.io.swapCancelProtection(.blocked);
     defer _ = server.io.swapCancelProtection(old_cancel_protect);
 
+    // The client already changed folder state, so an addition whose
+    // activation fails keeps its record: log it, continue with the rest,
+    // process the removals, and return the first error afterwards.
+    var first_error: ?Error = null;
     for (notification.event.added) |folder| {
-        try addWorkspace(server, folder.uri);
+        addWorkspace(server, folder.uri) catch |err| {
+            log.warn("failed to add workspace {s}: {}", .{ folder.uri, err });
+            if (first_error == null) first_error = err;
+        };
     }
 
     for (notification.event.removed) |folder| {
         removeWorkspace(server, folder.uri);
     }
+
+    if (first_error) |err| return err;
 }
 
 pub fn didChangeConfigurationHandler(server: *Server, arena: std.mem.Allocator, notification: types.workspace.configuration.did_change.Params) Error!void {

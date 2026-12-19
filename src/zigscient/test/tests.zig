@@ -10,6 +10,8 @@ comptime {
     _ = @import("lifecycle.zig");
     _ = @import("loop_semantics.zig");
     _ = @import("document_store.zig");
+    _ = @import("preopen.zig");
+    _ = @import("workspace_store.zig");
     _ = @import("compilation_identity.zig");
     _ = @import("settings_manager.zig");
 

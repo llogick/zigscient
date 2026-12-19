@@ -15,7 +15,7 @@ const BuildSystemConfig = @import("../build_system_support/protocol.zig").BuildS
 const tracy = @import("tracy");
 const DocumentScope = @import("../analysis/DocumentScope.zig");
 const DiagnosticsCollection = @import("DiagnosticsCollection.zig");
-const Server = @import("../server/Server.zig");
+const WorkspaceStore = @import("../server/WorkspaceStore.zig");
 pub const Handle = @import("ZigDoc.zig");
 pub const BldDoc = @import("BldDoc.zig");
 /// window/workDoneProgress Notification Data
@@ -29,7 +29,7 @@ const DocumentStore = @This();
 
 io: std.Io,
 allocator: std.mem.Allocator,
-workspaces: *std.ArrayList(Server.Workspace),
+workspaces: *WorkspaceStore,
 /// the DocumentStore assumes that `settings` is not modified while calling one of its functions.
 settings: ResolvedSettings,
 mutex: std.Io.Mutex = .init,
@@ -1673,8 +1673,9 @@ pub fn collectDependencies(
 /// **Thread safe** `getBuildFile` takes a shared lock, and every
 /// `configuration.roots.index` read/write happens under the `BldDoc`
 /// configuration mutex held via `getConfiguration`. The `workspaces`
-/// iteration is lock-free, relying on workspaces being static after server
-/// setup.
+/// iteration is lock-free: `WorkspaceStore` is loop-owned, mutated only in
+/// serialized lifecycle handlers, and the loop drains the background groups
+/// that reach this function through analysis before any mutation.
 pub fn uriFromImportStr(self: *DocumentStore, allocator: std.mem.Allocator, handle: *Handle, import_str: []const u8) error{ Canceled, OutOfMemory }!?Uri {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
@@ -1786,7 +1787,7 @@ pub fn uriFromImportStr(self: *DocumentStore, allocator: std.mem.Allocator, hand
             }
 
             // gamba
-            for (self.workspaces.items) |wrkspc| search_wrkspc: {
+            for (self.workspaces.values()) |wrkspc| search_wrkspc: {
                 const wrkspc_bld_fl_uri = wrkspc.build_file_uri orelse break :search_wrkspc;
                 const build_file = self.getBuildFile(wrkspc_bld_fl_uri) orelse break :search_wrkspc;
                 const build_cfg = build_file.getConfiguration(self.io);

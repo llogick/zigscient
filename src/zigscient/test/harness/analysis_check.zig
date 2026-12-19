@@ -126,7 +126,7 @@ pub fn main(init: std.process.Init) Error!void {
         settings.zig_lib_dir = .{ .handle = zig_lib_dir_fd.dir, .path = "/lib" };
     }
 
-    var workspaces: std.ArrayList(ls_kit.Server.Workspace) = .empty;
+    var workspaces: ls_kit.WorkspaceStore = .{};
     var document_store: ls_kit.DocumentStore = .{
         .io = io,
         .allocator = gpa,
@@ -134,6 +134,7 @@ pub fn main(init: std.process.Init) Error!void {
         .diagnostics_collection = &diagnostics_collection,
         .workspaces = &workspaces,
     };
+    defer workspaces.deinit(gpa);
     defer document_store.deinit();
 
     const file_path = opt_file_path orelse {

@@ -116,7 +116,7 @@ pub fn saveDocumentHandler(server: *Server, arena: std.mem.Allocator, notificati
     }
 
     if (BuildOnSaveSupport.isSupportedComptime()) {
-        for (server.workspaces.items) |*workspace| {
+        for (server.workspaces.values()) |workspace| {
             workspace.sendManualWatchUpdate();
         }
     }
