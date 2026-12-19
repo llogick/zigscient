@@ -3,6 +3,7 @@
     .{ "690", "tail call codegen for error returns" },
     .{ "978", "replace @setRuntimeSafety with @optimizeFor" },
     .{ "1108", "noalias on all parameters by default (with debug safety); ability to specify mayalias" },
+    .{ "1516", "add documentation for atomics" },
     .{ "2057", "slightly stricter casting rules for C pointers" },
     .{ "5185", "Proposal: usize definition should be refined" },
     .{ "5581", "Cannot safely slice a c pointer without a branch" },

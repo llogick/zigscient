@@ -945,13 +945,11 @@ order-independent and can be written before or after the code under test.</p>
 {#see_also|defer|Memory#}
 {#header_close#}
 {#header_open|Detecting Test Build#}
-<p>
-  Use the {#link|compile variable|Compile Variables#} {#syntax#}@import("builtin").is_test{#endsyntax#}
-  to detect a test build:
-</p>
+<p>Use {#link|Conditional Compilation#} via {#syntax#}@import("builtin").is_test{#endsyntax#} to
+detect a test build:</p>
 {#code|testing_detect_test.zig#}
-
 {#header_close#}
+
 {#header_open|Test Output and Logging#}
 <p>
   The default test runner and the {#link|Standard Module#}'s testing namespace output messages to standard error.
@@ -1018,14 +1016,13 @@ using {#link|namespaces|Namespace#} inside functions.</p>
 
 {#header_open|Thread Local Variables#}
 <p>A variable may be specified to be a thread-local variable using the
-{#syntax#}threadlocal{#endsyntax#} keyword,
-which makes each thread work with a separate instance of the variable:</p>
+{#syntax#}threadlocal{#endsyntax#} keyword, which makes each thread work with a separate instance of
+the variable:</p>
 {#code|test_thread_local_variables.zig#}
-<p>For {#link|Single Threaded Builds#}, all thread local variables are
-treated as regular {#link|Namespace Level Variables#}.</p>
-<p>
-Thread local variables may not be {#syntax#}const{#endsyntax#}.
-</p>
+<p>For {#link|Single Threaded Builds#}, all thread local variables are treated as regular
+{#link|Namespace Level Variables#}.</p>
+<p>Thread local variables may not be {#syntax#}const{#endsyntax#}.</p>
+{#see_also|Concurrency#}
 {#header_close#}
 
 {#header_open|Local Variables#}
@@ -2132,7 +2129,7 @@ Vector lengths up to 2^32-1 are allowed, although small powers of two (2-64) are
     {#code|test_volatile.zig#}
 
     <p>
-    Note that {#syntax#}volatile{#endsyntax#} is unrelated to concurrency and {#link|Atomics#}.
+    Note that {#syntax#}volatile{#endsyntax#} is unrelated to {#link|Concurrency#} and {#link|Atomics#}.
     If you see code that is using {#syntax#}volatile{#endsyntax#} for something other than Memory Mapped
     Input/Output, it is probably a bug.
     </p>
@@ -2614,7 +2611,7 @@ a function.</p>
     </p>
     {#code|test_switch_tagged_union.zig#}
 
-    {#see_also|comptime|enum|@compileError|Compile Variables#}
+    {#see_also|comptime|enum|@compileError|Conditional Compilation#}
 
     {#header_open|Exhaustive Switching#}
     <p>
@@ -2849,27 +2846,24 @@ and iterator value of inlined for loops are compile-time known.</p>
 
     {#see_also|Zig Test|Optimization Mode|comptime#}
     {#header_close#}
-    {#header_close#}
-    {#header_open|noreturn#}
-    <p>
-    {#syntax#}noreturn{#endsyntax#} is the type of:
-    </p>
-    <ul>
-        <li>{#syntax#}break{#endsyntax#}</li>
-        <li>{#syntax#}continue{#endsyntax#}</li>
-        <li>{#syntax#}return{#endsyntax#}</li>
-        <li>{#syntax#}unreachable{#endsyntax#}</li>
-        <li>{#syntax#}while (true) {}{#endsyntax#}</li>
-    </ul>
-    <p>When resolving types together, such as {#syntax#}if{#endsyntax#} clauses or {#syntax#}switch{#endsyntax#} prongs,
-            the {#syntax#}noreturn{#endsyntax#} type is compatible with every other type. Consider:
-    </p>
-    {#code|test_noreturn.zig#}
 
-    <p>Another use case for {#syntax#}noreturn{#endsyntax#} is the {#syntax#}exit{#endsyntax#} function:</p>
-    {#code|test_noreturn_from_exit.zig#}
-
-    {#header_close#}
+{#header_open|noreturn#}
+<p>{#syntax#}noreturn{#endsyntax#} is the type of:</p>
+<ul>
+<li>{#syntax#}break{#endsyntax#}</li>
+<li>{#syntax#}continue{#endsyntax#}</li>
+<li>{#syntax#}return{#endsyntax#}</li>
+<li>{#syntax#}unreachable{#endsyntax#}</li>
+<li>{#syntax#}while (true) {}{#endsyntax#}</li>
+</ul>
+<p>When resolving types together, such as {#syntax#}if{#endsyntax#} clauses or {#syntax#}switch{#endsyntax#} prongs,
+the {#syntax#}noreturn{#endsyntax#} type is compatible with every other type. Consider:
+</p>
+{#code|test_noreturn.zig#}
+<p>Another use case for {#syntax#}noreturn{#endsyntax#} is the {#syntax#}exit{#endsyntax#} function:</p>
+{#code|test_noreturn_from_exit.zig#}
+{#header_close#}
+{#header_close#}
 
 {#header_open|Functions#}
 {#code|test_functions.zig#}
@@ -3300,10 +3294,13 @@ pub const StackTrace = struct {
     When generating the code for a function that returns an error, just before the {#syntax#}return{#endsyntax#} statement (only for the {#syntax#}return{#endsyntax#} statements that return errors), Zig generates a call to this function:
     </p>
     {#syntax_block|zig|zig_return_error_fn.zig#}
-// marked as "no-inline" in LLVM IR
-fn __zig_return_error(stack_trace: *StackTrace) void {
-  stack_trace.instruction_addresses[stack_trace.index] = @returnAddress();
-  stack_trace.index = (stack_trace.index + 1) % N;
+pub noinline fn returnError() void {
+    @branchHint(.unlikely);
+    @setRuntimeSafety(false);
+    const st = @errorReturnTrace().?;
+    if (st.index < st.instruction_addresses.len)
+        st.instruction_addresses[st.index] = @returnAddress();
+    st.index += 1;
 }
     {#end_syntax_block#}
 <p>The cost is 2 math operations plus some memory reads and writes. The memory accessed is
@@ -4314,17 +4311,32 @@ documentation</a> must be used to understand the semantics.</p>
     {#header_close#}
     {#header_close#}
 
+{#header_open|Concurrency#}
 {#header_open|Atomics#}
-<p>TODO: @atomic rmw</p>
-<p>TODO: builtin atomic memory ordering enum</p>
-
-{#see_also|@atomicLoad|@atomicStore|@atomicRmw|@cmpxchgWeak|@cmpxchgStrong#}
+<p>Most operations, including loading and storing from {#link|Memory#}, assume no other operations
+occur simultaneously.</p>
+<p>Atomic operations are the exception. They have well-defined semantics even when other threads or
+processes operate on the same memory locations simultaneously.</p>
+{#see_also|@atomicLoad|@atomicStore|@atomicRmw|@cmpxchgWeak|@cmpxchgStrong|1516#}
 {#header_close#}
 
 {#header_open|Async Functions#}
 <p>Async functions were removed from the language with the release of 0.11.0. The current plan is to
 reintroduce them as a lower level primitive that powers I/O implementations.</p>
 {#see_also|23446#}
+{#header_close#}
+
+{#header_open|Single Threaded Builds#}
+<p>Zig has a compile option <kbd>-fsingle-threaded</kbd> which has the following effects:</p>
+<ul>
+<li>All {#link|Thread Local Variables#} are treated as regular {#link|Namespace Level Variables#}.</li>
+<li>The overhead of {#link|Async Functions#} becomes equivalent to function call overhead.</li>
+<li>The {#syntax#}@import("builtin").single_threaded{#endsyntax#} becomes
+{#syntax#}true{#endsyntax#} and therefore various userland APIs which read this variable become more
+efficient. For example {#syntax#}std.Mutex{#endsyntax#} becomes an empty data structure and all of
+its functions become no-ops.</li>
+</ul>
+{#header_close#}
 {#header_close#}
 
     {#header_open|Builtin Functions|2col#}
@@ -5073,7 +5085,7 @@ are allowed. Vectors are frozen element-wise.</p>
         <li>{#syntax#}@import("root"){#endsyntax#} - Alias for the root module. In typical project structures, this means it refers back to <code>src/main.zig</code>.
         </li>
     </ul>
-    {#see_also|Compile Variables|@embedFile#}
+    {#see_also|Conditional Compilation|@embedFile#}
     {#header_close#}
 
     {#header_open|@inComptime#}
@@ -6107,19 +6119,7 @@ It may only appear as the last field of an {#link|extern struct#}.
       <li>Reproducible build</li>
     </ul>
     {#header_close#}
-    {#see_also|Compile Variables|Illegal Behavior#}
-    {#header_close#}
-
-    {#header_open|Single Threaded Builds#}
-    <p>Zig has a compile option <kbd>-fsingle-threaded</kbd> which has the following effects:</p>
-    <ul>
-      <li>All {#link|Thread Local Variables#} are treated as regular {#link|Namespace Level Variables#}.</li>
-      <li>The overhead of {#link|Async Functions#} becomes equivalent to function call overhead.</li>
-      <li>The {#syntax#}@import("builtin").single_threaded{#endsyntax#} becomes {#syntax#}true{#endsyntax#}
-        and therefore various userland APIs which read this variable become more efficient.
-        For example {#syntax#}std.Mutex{#endsyntax#} becomes
-        an empty data structure and all of its functions become no-ops.</li>
-    </ul>
+    {#see_also|Conditional Compilation|Illegal Behavior#}
     {#header_close#}
 
     {#header_open|Illegal Behavior#}
@@ -6578,41 +6578,32 @@ stored in the global data section.</p>
     </p>
     {#header_close#}
 
-    {#header_open|Lifetime and Ownership#}
-    <p>
-    It is the Zig programmer's responsibility to ensure that a {#link|pointer|Pointers#} is not
-    accessed when the memory pointed to is no longer available. Note that a {#link|slice|Slices#}
-    is a form of pointer, in that it references other memory.
-    </p>
-    <p>
-    In order to prevent bugs, there are some helpful conventions to follow when dealing with pointers.
-    In general, when a function returns a pointer, the documentation for the function should explain
-    who "owns" the pointer. This concept helps the programmer decide when it is appropriate, if ever,
-    to free the pointer.
-    </p>
-    <p>
-    For example, the function's documentation may say "caller owns the returned memory", in which case
-    the code that calls the function must have a plan for when to free that memory. Probably in this situation,
-    the function will accept an {#syntax#}Allocator{#endsyntax#} parameter.
-    </p>
-    <p>
-    Sometimes the lifetime of a pointer may be more complicated. For example, the
-    {#syntax#}std.ArrayList(T).items{#endsyntax#} slice has a lifetime that remains
-    valid until the next time the list is resized, such as by appending new elements.
-    </p>
-    <p>
-    The API documentation for functions and data structures should take great care to explain
-    the ownership and lifetime semantics of pointers. Ownership determines whose responsibility it
-    is to free the memory referenced by the pointer, and lifetime determines the point at which
-    the memory becomes inaccessible (lest {#link|Illegal Behavior#} occur).
-    </p>
-    {#header_close#}
-    {#header_close#}
+{#header_open|Lifetime and Ownership#}
+<p>It is the Zig programmer's responsibility to ensure that a {#link|pointer|Pointers#} is not
+accessed when the memory pointed to is no longer available. Note that a {#link|slice|Slices#} is a
+form of pointer, in that it references other memory.</p>
+<p>In order to prevent bugs, there are some helpful conventions to follow when dealing with
+pointers. In general, when a function returns a pointer, the documentation for the function should
+explain who "owns" the pointer. This concept helps the programmer decide when it is appropriate, if
+ever, to free the pointer.</p>
+<p>For example, the function's documentation may say "caller owns the returned memory", in which
+case the code that calls the function must have a plan for when to free that memory. Probably in
+this situation, the function will accept an {#syntax#}Allocator{#endsyntax#} parameter.</p>
+<p>Sometimes the lifetime of a pointer may be more complicated. For example, the
+{#syntax#}std.ArrayList(T).items{#endsyntax#} slice has a lifetime that remains valid until the next
+time the list is resized, such as by appending new elements.</p>
+<p>The API documentation for functions and data structures should take great care to explain the
+ownership and lifetime semantics of pointers. Ownership determines whose responsibility it is to
+free the memory referenced by the pointer, and lifetime determines the point at which the memory
+becomes inaccessible (lest {#link|Illegal Behavior#} occur).</p>
+{#see_also|Concurrency#}
+{#header_close#}
+{#header_close#}
 
-    {#header_open|Compile Variables#}
-<p>Compile variables are accessible by importing the {#syntax#}"builtin"{#endsyntax#}
-{#link|module|Modules#}, which the compiler makes available to every Zig source file. It contains
-compile-time constants such as the current target, endianness, and release mode.</p>
+    {#header_open|Conditional Compilation#}
+<p>Zig autogenerates a {#syntax#}"builtin"{#endsyntax#} {#link|module|Modules#} and makes it available to every Zig
+source file via {#link|@import#}. It contains compile-time constants such as the target computer,
+{#link|Optimization Mode#}, and whether it is a {#link|single-threaded build|Single Threaded Builds#}.</p>
 {#code|compile_variables.zig#}
 <p>Example of what is imported with {#syntax#}@import("builtin"){#endsyntax#}:</p>
 {#builtin#}
