@@ -15263,8 +15263,11 @@ fn analyzeArithmetic(
                 try sema.checkLogicalPtrOperation(block, src, rhs_ty);
                 const lhs_int = try block.addTyOp(.int_from_ptr, .usize, lhs);
                 const rhs_int = try block.addTyOp(.int_from_ptr, .usize, rhs);
-                const address = try block.addBinOp(.sub_wrap, lhs_int, rhs_int);
-                return try block.addBinOp(.div_exact, address, try pt.intRef(.usize, elem_size));
+                const diff = if (block.wantSafety() and want_safety) diff: {
+                    try sema.preparePanicId(src, .integer_overflow);
+                    break :diff try block.addBinOp(.sub_safe, lhs_int, rhs_int);
+                } else try block.addBinOp(.sub, lhs_int, rhs_int);
+                return try block.addBinOp(.div_exact, diff, try pt.intRef(.usize, elem_size));
             }
         } else {
             switch (lhs_ty.ptrSize(zcu)) {
