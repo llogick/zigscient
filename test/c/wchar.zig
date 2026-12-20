@@ -41,3 +41,31 @@ test "wcsnlen" {
     try testing.expectEqual(5, c.wcsnlen(wcs, 6));
     try testing.expectEqual(5, c.wcsnlen(wcs, 7));
 }
+
+test "wctype" {
+    // this is testing specifically for musl behaviour. most other libcs
+    // would require a locale(3) call and disagree on some classifications
+    if (!builtin.target.isMuslLibC()) return error.SkipZigTest;
+
+    try testing.expect(0 != c.iswalnum('a'));
+    try testing.expect(0 != c.iswalnum('á'));
+
+    try testing.expect(0 != c.iswblank(' '));
+    try testing.expect(0 == c.iswblank('\n'));
+    try testing.expect(0 == c.iswblank('\u{2000}'));
+
+    try testing.expect(0 != c.iswdigit('0'));
+    try testing.expect(0 == c.iswdigit('零'));
+
+    try testing.expect(0 != c.iswgraph('a'));
+    try testing.expect(0 != c.iswgraph('á'));
+
+    try testing.expect(0 != c.iswprint('a'));
+    try testing.expect(0 != c.iswprint('á'));
+
+    try testing.expect(0 != c.iswspace(' '));
+    try testing.expect(0 != c.iswspace('\n'));
+    try testing.expect(0 != c.iswspace('\u{2000}'));
+
+    try testing.expect(0 != c.iswxdigit('a'));
+}

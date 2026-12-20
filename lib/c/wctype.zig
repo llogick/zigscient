@@ -34,8 +34,8 @@ comptime {
 }
 
 fn iswalnum(wc: wint_t) callconv(.c) c_int {
-    const c = std.math.cast(u8, wc) orelse return 0;
-    return @intFromBool(std.ascii.isAlphanumeric(c));
+    if (0 != iswdigit(wc)) return 1;
+    return std.c.iswalpha(wc);
 }
 
 fn __iswalnum_l(wc: wint_t, locale: *anyopaque) callconv(.c) c_int {
