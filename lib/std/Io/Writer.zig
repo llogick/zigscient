@@ -21,9 +21,9 @@ pub const VTable = struct {
     /// Sends bytes to the logical sink. A write will only be sent here if it
     /// could not fit into `buffer`, or during a `flush` operation.
     ///
-    /// `buffer[0..end]` is consumed first, followed by each slice of `data` in
-    /// order. Elements of `data` may alias each other but may not alias
-    /// `buffer`.
+    /// This function consumes `buffer[0..end]` first, followed by each slice
+    /// of `data` in order. Elements of `data` may alias each other but may not
+    /// alias `buffer`.
     ///
     /// This function modifies `Writer.end` and `Writer.buffer` in an
     /// implementation-defined manner.
@@ -37,8 +37,8 @@ pub const VTable = struct {
     /// been stored in `buffer` instead, including when the amount of data to
     /// be written is zero and the buffer capacity is zero.
     ///
-    /// Number of bytes consumed from `data` is returned, excluding bytes from
-    /// `buffer`.
+    /// Number of bytes consumed from `data` is returned. The number of bytes
+    /// consumed from `buffer` is not reflected in the return value.
     ///
     /// Number of bytes returned may be zero, which does not indicate stream
     /// end. A subsequent call may return nonzero, or signal end of stream via
