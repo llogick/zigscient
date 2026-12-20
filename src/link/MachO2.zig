@@ -53,6 +53,14 @@ dirty_fixup_chain_pages: std.array_hash_map.Auto(struct { seg: Segment, page: u1
 
 input_atoms: std.ArrayList(InputAtom),
 
+/// Interned atom literals for deduplication.
+literals_4: std.array_hash_map.Auto(u32, InputAtom.Index),
+literals_8: std.array_hash_map.Auto(u64, InputAtom.Index),
+literals_16: std.array_hash_map.Auto(u128, InputAtom.Index),
+
+/// Accessed with `InputAtom.StringAdapter` using `[]const u8` keys.
+literals_strings: std.array_hash_map.Custom(InputAtom.Index, void, void, true),
+
 /// Accessed with `String.Adapter` using `[]const u8` keys.
 strtab: std.array_hash_map.Custom(String, void, void, true),
 
@@ -69,7 +77,16 @@ relocs: std.ArrayList(Reloc),
 overflowed_reloc_count: u32,
 misaligned_reloc_count: u32,
 
-imports: std.array_hash_map.Auto(Symbol.Index, void),
+/// Map of all imports. The value here serves as an intrusive linked list `next` pointer
+/// (really, an index into the map), and allows us to find all the imports referring to a given symbol
+/// easily, by essentially going head -> values[head] -> values[values[head]] -> ... -> `.none`,
+/// where the head is stored in the symbol's `first_import` field.
+///
+/// MachO allows 8 bits addends to be stored inside the fixup itself (see `Import.Addend` below),
+/// so this is keyed only by the high 56 bits of the addend. This has the nice side effect that
+/// we only keep track of fixups that fall outside of a given range, i.e `A` and `A+0x10`
+/// both will map to the same entry, but `A+0x1000` would not.
+imports: std.array_hash_map.Auto(Import, Import.Index.Optional),
 fixup_chain_symbol_names_len: u32,
 got: std.array_hash_map.Auto(Symbol.Index, void),
 stubs: std.array_hash_map.Auto(Symbol.Index, void),
@@ -279,11 +296,54 @@ const InputAtom = struct {
             return iai.ptrConst(macho).node;
         }
     };
+
+    const StringAdapter = struct {
+        macho: *const MachO,
+        pub fn hash(_: @This(), s: []const u8) u32 {
+            return std.array_hash_map.hashString(s);
+        }
+        pub fn eql(ctx: @This(), lhs: []const u8, rhs: InputAtom.Index, _: usize) bool {
+            const node = rhs.node(ctx.macho);
+            return std.mem.eql(u8, lhs, std.mem.sliceTo(node.sliceConst(&ctx.macho.mf), 0));
+        }
+    };
+};
+
+const Import = struct {
+    symbol: Symbol.Index,
+    addend_bits: u56,
+
+    const Addend = bitpack struct(u64) {
+        /// Stored directly in the bind fixup.
+        fixup_bits: u8,
+        /// Stored in the `Import`.
+        import_bits: u56,
+    };
+
+    const Index = enum(u32) {
+        _,
+
+        const Optional = enum(u32) {
+            none = std.math.maxInt(u32),
+            _,
+
+            fn unwrap(o: Optional) ?Index {
+                return switch (o) {
+                    .none => null,
+                    _ => @fromBackingInt(@backingInt(o)),
+                };
+            }
+            fn wrap(i: Index) Optional {
+                return @bitCast(i);
+            }
+        };
+    };
 };
 
 const Symbol = struct {
     node: MappedFile.Node.Index.Optional,
     first_target_reloc: Reloc.Index.Optional,
+    first_import: Import.Index.Optional,
     prev_in_node: Symbol.Index.Optional,
     next_in_node: Symbol.Index.Optional,
 
@@ -768,6 +828,10 @@ fn create(
         .dirty_fixup_chain_pages = .empty,
 
         .input_atoms = .empty,
+        .literals_4 = .empty,
+        .literals_8 = .empty,
+        .literals_16 = .empty,
+        .literals_strings = .empty,
 
         .strtab = .empty,
         .symtab = .empty,
@@ -805,6 +869,11 @@ fn initInner(macho: *MachO) !void {
 
     macho.node.macho = .root;
     try macho.nodes.append(gpa, .macho);
+    try macho.node.macho.realign(
+        gpa,
+        &macho.mf,
+        macho.mf.flags.block_size.max(macho.targetPageAlign()),
+    );
 
     const arch: enum { aarch64, x86_64 } = switch (comp.getTarget().cpu.arch) {
         .aarch64 => .aarch64,
@@ -1222,6 +1291,7 @@ fn addInternalSymbol(macho: *MachO, opts: struct {
         .prev_in_node = .none,
         .next_in_node = .none,
         .first_target_reloc = .none,
+        .first_import = .none,
     });
     if (sym_index.ptr(macho).node.unwrap()) |node| {
         const head_ptr = macho.nodeFirstSymbolPtr(node);
@@ -1361,6 +1431,7 @@ fn addGlobalSymbol(macho: *MachO, opts: struct {
         .prev_in_node = .none,
         .next_in_node = .none,
         .first_target_reloc = .none,
+        .first_import = .none,
     });
     symbol.nlist(macho).* = .{
         .n_strx = @backingInt(strx),
@@ -1493,8 +1564,11 @@ fn setGlobalSymbolValue(macho: *MachO, symbol: Symbol.Index, opts: struct {
         }
     }
 
-    // If `symbol` has an `imports` entry, it should not exist.
-    if (macho.imports.getIndex(symbol)) |import_index| {
+    // If `symbol` has `imports` entries, they should not exist.
+    var it = symbol.ptr(macho).first_import;
+    while (it.unwrap()) |import| {
+        const import_index = @backingInt(import);
+
         // TODO: delete the import. For now we just mark it as weak so that dyld doesn't complain.
         const imports: []std.macho.dyld_chained_import_addend64 = @ptrCast(@alignCast(
             macho.node.fixup_chains_imports.slice(&macho.mf)[0 .. macho.imports.count() * @sizeOf(std.macho.dyld_chained_import_addend64)],
@@ -1504,6 +1578,8 @@ fn setGlobalSymbolValue(macho: *MachO, symbol: Symbol.Index, opts: struct {
             .name_offset = macho.targetLoad(&imports[import_index].bits).name_offset,
             .weak_import = true,
         });
+
+        it = macho.imports.values()[import_index];
     }
 }
 fn globalByName(macho: *const MachO, name: []const u8) Symbol.Index.Optional {
@@ -1994,6 +2070,10 @@ pub fn deinit(macho: *MachO) void {
     macho.sections_by_name.deinit(gpa);
     macho.dirty_fixup_chain_pages.deinit(gpa);
     macho.input_atoms.deinit(gpa);
+    macho.literals_4.deinit(gpa);
+    macho.literals_8.deinit(gpa);
+    macho.literals_16.deinit(gpa);
+    macho.literals_strings.deinit(gpa);
     macho.strtab.deinit(gpa);
     macho.symtab.deinit(gpa);
     macho.global_symbols.deinit(gpa);
@@ -2002,6 +2082,7 @@ pub fn deinit(macho: *MachO) void {
     macho.got.deinit(gpa);
     macho.stubs.deinit(gpa);
     macho.sections_changed_index.deinit(gpa);
+    macho.lc.offsets.deinit(gpa);
     macho.* = undefined;
 }
 
@@ -2122,7 +2203,29 @@ fn loadInputInner(macho: *MachO, input: link.Input) Error!void {
                 },
             };
         },
-        .dso => @panic("TODO(MachO2): load dso"),
+        .dso => |dso| {
+            var buf: [4096]u8 = undefined;
+            var fr = dso.file.reader(io, &buf);
+            macho.loadDso(dso.path, &fr) catch |err| switch (err) {
+                else => |e| return e,
+                error.EndOfStream => return diags.failParse(
+                    dso.path,
+                    "unexpected eof",
+                    .{},
+                ),
+                error.AccessDenied, error.Unexpected, error.Unseekable => |e| return diags.fail(
+                    "failed to read \"{f}\": {t}",
+                    .{ dso.path.fmtEscapeString(), e },
+                ),
+                error.ReadFailed => switch (fr.err.?) {
+                    error.Canceled => |e| return e,
+                    else => |e| return diags.fail(
+                        "failed to read \"{f}\": {t}",
+                        .{ dso.path.fmtEscapeString(), e },
+                    ),
+                },
+            };
+        },
         .tbd => |tbd| {
             log.debug("load tbd {qf}", .{tbd.path.fmtEscapeString()});
 
@@ -2213,6 +2316,86 @@ fn loadArchive(macho: *MachO, path: std.Build.Cache.Path, fr: *Io.File.Reader) L
         error.EndOfStream => if (!fr.atEnd()) return error.EndOfStream,
     }
 }
+
+fn loadDso(macho: *MachO, path: std.Build.Cache.Path, fr: *Io.File.Reader) LoadParseInputError!void {
+    const comp = macho.base.comp;
+    const diags = &comp.link_diags;
+    const r = &fr.interface;
+
+    // TODO: full support for dylibs!
+    log.debug("loadDso({f})", .{path.fmtEscapeString()});
+
+    const target_endian = macho.targetEndian();
+
+    switch (try r.peekInt(u32, target_endian)) {
+        std.macho.MH_MAGIC_64 => {},
+        std.macho.MH_MAGIC => {
+            return diags.failParse(path, "incorrect pointer bit width (expected 64)", .{});
+        },
+        std.macho.MH_CIGAM_64, std.macho.MH_CIGAM => {
+            return diags.failParse(path, "incorrect endian (expected {t})", .{target_endian});
+        },
+        else => {
+            return diags.failParse(path, "invalid Mach-O dylib", .{});
+        },
+    }
+
+    const header = try r.takeStruct(std.macho.mach_header_64, target_endian);
+    assert(header.magic == std.macho.MH_MAGIC_64); // checked above
+
+    if (header.filetype != std.macho.MH_DYLIB) return diags.failParse(
+        path,
+        "not a dylib",
+        .{},
+    );
+
+    var cmd_offset: u64 = 0;
+    for (0..header.ncmds) |_| {
+        const lc = try fr.interface.peekStruct(std.macho.load_command, target_endian);
+        if (lc.cmdsize < @sizeOf(std.macho.load_command)) return diags.failParse(
+            path,
+            "load command at offset 0x{X} has invalid size",
+            .{cmd_offset + @sizeOf(std.macho.mach_header_64)},
+        );
+        if (cmd_offset + lc.cmdsize > header.sizeofcmds) return diags.failParse(
+            path,
+            "load command at offset 0x{X} exceeds 'sizeofcmds'",
+            .{cmd_offset + @sizeOf(std.macho.mach_header_64)},
+        );
+        switch (lc.cmd) {
+            .ID_DYLIB => {
+                if (lc.cmdsize < @sizeOf(std.macho.dylib_command)) {
+                    return diags.failParse(path, "bad cmdsize in 'LC_ID_DYLIB' load command", .{});
+                }
+                const dylib_id_lc = try r.takeStruct(std.macho.dylib_command, target_endian);
+                const dylib_name_len = dylib_id_lc.cmdsize - @sizeOf(std.macho.dylib_command);
+
+                const cmd = try macho.appendLoadCommand(std.macho.dylib_command, .{
+                    .cmd = .LOAD_DYLIB,
+                    .cmdsize = std.mem.alignForward(
+                        u32,
+                        @sizeOf(std.macho.dylib_command) + dylib_name_len,
+                        8,
+                    ),
+                    .dylib = dylib_id_lc.dylib,
+                });
+
+                // Copy the name from the input. After this we have consumed the full `lc.cmdsize`
+                try r.readSliceAll(cmd.trailing[0..dylib_name_len]);
+                @memset(cmd.trailing[dylib_name_len..], 0);
+
+                cmd_offset += lc.cmdsize;
+                continue;
+            },
+
+            else => {},
+        }
+
+        try r.discardAll(lc.cmdsize);
+        cmd_offset += lc.cmdsize;
+    }
+}
+
 fn loadObject(
     macho: *MachO,
     path: std.Build.Cache.Path,
@@ -2500,6 +2683,9 @@ fn loadObject(
     var atoms: std.ArrayList(Atom) = .empty;
     defer atoms.deinit(gpa);
 
+    var cstring_buf: Io.Writer.Allocating = .init(gpa);
+    defer cstring_buf.deinit();
+
     // This block processes symbols and atoms (populating `symbols` and `atoms` in the process).
     // After the block exits, the only work remining is relocation lowering.
     {
@@ -2708,30 +2894,92 @@ fn loadObject(
                 };
                 assert(target_atom_offset < section.size);
 
+                const LiteralEntry = struct {
+                    found_existing: bool,
+                    value_ptr: *InputAtom.Index,
+                };
+
                 while (cur_atom_end <= target_atom_offset) {
                     // We need to start a new atom at `cur_atom_end`.
                     const atom_offset: u64 = cur_atom_end;
-                    const atom_size: u64 = usage: switch (section.usage) {
-                        // TODO: we should also deduplicate these
-                        .data_const_split_4 => 4,
-                        .data_const_split_8 => 8,
-                        .data_const_split_16 => 16,
+                    const atom_size: u64, const entry: ?LiteralEntry = switch (section.usage) {
+                        .data_const_split_4 => literal: {
+                            const key = try fr.interface.peekInt(u32, macho.targetEndian());
+                            const gop = try macho.literals_4.getOrPut(gpa, key);
+                            break :literal .{
+                                4,
+                                .{ .found_existing = gop.found_existing, .value_ptr = gop.value_ptr },
+                            };
+                        },
+                        .data_const_split_8 => literal: {
+                            const key = try fr.interface.peekInt(u64, macho.targetEndian());
+                            const gop = try macho.literals_8.getOrPut(gpa, key);
+                            break :literal .{
+                                8,
+                                .{ .found_existing = gop.found_existing, .value_ptr = gop.value_ptr },
+                            };
+                        },
+                        .data_const_split_16 => literal: {
+                            const key = try fr.interface.peekInt(u128, macho.targetEndian());
+                            const gop = try macho.literals_16.getOrPut(gpa, key);
+                            break :literal .{
+                                16,
+                                .{ .found_existing = gop.found_existing, .value_ptr = gop.value_ptr },
+                            };
+                        },
 
-                        // TODO: split C string sections (although `MH_SUBSECTIONS_VIA_SYMBOLS` is
-                        // usually sufficient anyway); and deduplicate those too
-                        .data_const_split_c_strings => continue :usage .data_const,
+                        .data_const_split_c_strings => cstring: {
+                            cstring_buf.shrinkRetainingCapacity(0);
+
+                            const remaining = section.size - atom_offset;
+
+                            const len = fr.interface.streamDelimiterLimit(
+                                &cstring_buf.writer,
+                                0,
+                                .limited64(remaining),
+                            ) catch |e| switch (e) {
+                                error.WriteFailed => return error.OutOfMemory,
+                                error.StreamTooLong => return diags.failParse(
+                                    path,
+                                    "unterminated C string in section '{s},{s}'",
+                                    .{
+                                        std.mem.sliceTo(&section.segname, 0),
+                                        std.mem.sliceTo(&section.sectname, 0),
+                                    },
+                                ),
+                                else => |err| return err,
+                            };
+
+                            assert(len == cstring_buf.written().len);
+
+                            // Consume NUL.
+                            fr.interface.toss(1);
+                            cstring_buf.writer.writeByte(0) catch |err| switch (err) {
+                                error.WriteFailed => return error.OutOfMemory,
+                            };
+
+                            try macho.literals_strings.ensureUnusedCapacity(gpa, 1);
+                            const gop = macho.literals_strings.getOrPutAssumeCapacityAdapted(
+                                std.mem.sliceTo(cstring_buf.written(), 0),
+                                InputAtom.StringAdapter{ .macho = macho },
+                            );
+                            break :cstring .{
+                                len + 1,
+                                .{ .found_existing = gop.found_existing, .value_ptr = gop.key_ptr },
+                            };
+                        },
 
                         .text,
                         .data_const,
                         .data_const_fixups,
                         .data_mut,
                         .bss,
-                        => atom_size: {
+                        => atom: {
                             if (header.flags & std.macho.MH_SUBSECTIONS_VIA_SYMBOLS == 0) {
                                 // We aren't splitting the section into multiple atoms, so this must
                                 // mean that we haven't created *any* atom for this section yet.
                                 assert(atom_offset == 0);
-                                break :atom_size section.size;
+                                break :atom .{ section.size, null };
                             }
 
                             // Find the next symbol which splits this section. Usually this is just
@@ -2758,7 +3006,7 @@ fn loadObject(
                                 break :new_atom_end section.size;
                             };
 
-                            break :atom_size new_atom_end - atom_offset;
+                            break :atom .{ new_atom_end - atom_offset, null };
                         },
                     };
                     assert(atom_size > 0);
@@ -2766,27 +3014,64 @@ fn loadObject(
 
                     const atom_align = section.@"align".offset(atom_offset);
 
-                    try macho.nodes.ensureUnusedCapacity(gpa, 1);
-                    try macho.input_atoms.ensureUnusedCapacity(gpa, 1);
-                    const atom_node = try parent_section.node(macho).addFloatingChild(gpa, &macho.mf, .{
-                        .size = atom_align.forward(atom_size),
-                        .alignment = atom_align,
-                        .moved = true, // `flushMoved` will set up vaddrs and apply relocs
-                    });
-                    const iai: InputAtom.Index = @fromBackingInt(@intCast(macho.input_atoms.items.len));
-                    macho.input_atoms.appendAssumeCapacity(.{
-                        .node = atom_node,
-                        .first_symbol = .none,
-                        .first_reloc = @fromBackingInt(0), // populated for real later
-                        .vaddr = 0,
-                        .any_fixups = false,
-                    });
-                    macho.nodes.appendAssumeCapacity(.{ .input_atom = iai });
+                    const iai: InputAtom.Index = atom: {
+                        if (entry) |e| {
+                            if (e.found_existing) {
+                                const index = e.value_ptr.*;
+                                const node = index.node(macho);
 
-                    if (section.usage != .bss) {
-                        const slice = atom_node.slice(&macho.mf);
-                        try fr.interface.readSliceAll(slice[0..@intCast(atom_size)]);
-                    }
+                                // The literal was already interned, satisfy its alignment
+                                // requirements if needed.
+                                try node.realign(
+                                    gpa,
+                                    &macho.mf,
+                                    node.alignment(&macho.mf).max(atom_align),
+                                );
+
+                                // C strings were already read above, while
+                                // integer literals were only peeked.
+                                if (section.usage != .data_const_split_c_strings) {
+                                    fr.interface.toss(@intCast(atom_size));
+                                }
+
+                                break :atom index;
+                            }
+                        }
+
+                        try macho.nodes.ensureUnusedCapacity(gpa, 1);
+                        try macho.input_atoms.ensureUnusedCapacity(gpa, 1);
+
+                        const atom_node = try parent_section.node(macho).addFloatingChild(gpa, &macho.mf, .{
+                            .size = atom_align.forward(atom_size),
+                            .alignment = atom_align,
+                            .moved = true, // `flushMoved` will set up vaddrs and apply relocs
+                        });
+
+                        macho.input_atoms.appendAssumeCapacity(.{
+                            .node = atom_node,
+                            .first_symbol = .none,
+                            .first_reloc = @fromBackingInt(0), // populated for real later
+                            .vaddr = 0,
+                            .any_fixups = false,
+                        });
+
+                        const new_index: InputAtom.Index = @fromBackingInt(@intCast(macho.input_atoms.items.len - 1));
+
+                        if (section.usage != .bss) {
+                            const dest = atom_node.slice(&macho.mf)[0..@intCast(atom_size)];
+
+                            if (section.usage == .data_const_split_c_strings) {
+                                @memcpy(dest, cstring_buf.written());
+                            } else {
+                                try fr.interface.readSliceAll(dest);
+                            }
+                        }
+
+                        macho.nodes.appendAssumeCapacity(.{ .input_atom = new_index });
+
+                        if (entry) |e| e.value_ptr.* = new_index;
+                        break :atom new_index;
+                    };
 
                     try atoms.append(gpa, .{
                         .offset_in_section = atom_offset,
@@ -3154,10 +3439,36 @@ fn loadObject(
             };
             const target_is_undef = macho.targetLoad(&target_symbol.nlist(macho).n_type).bits.type == .undf;
             if (target_is_undef) {
-                const imports_gop = try macho.imports.getOrPut(gpa, target_symbol);
+                var split_addend: Import.Addend = switch (target) {
+                    .symbol => @fromBackingInt(final_addend),
+                    .branch, .got => @fromBackingInt(0),
+                    .tlv => @panic("TODO(MachO2): import addend for tlv"),
+                };
+
+                // Zero the fixup bits, since we only care about the import bits
+                // here. This is essentially the equivalent of doing & ~0xFF,
+                // but in a nicer way.
+                split_addend.fixup_bits = 0;
+
+                const imports_gop = try macho.imports.getOrPut(gpa, .{
+                    .symbol = target_symbol,
+                    .addend_bits = split_addend.import_bits,
+                });
+
                 if (!imports_gop.found_existing) {
                     assert(imports_gop.index == macho.imports.count() - 1);
-                    try macho.appendImportEntry(macho.imports.count() - 1, target_symbol);
+                    const index: Import.Index =
+                        @fromBackingInt(@intCast(imports_gop.index));
+
+                    try macho.appendImportEntry(
+                        imports_gop.index,
+                        target_symbol,
+                        @backingInt(split_addend),
+                    );
+
+                    imports_gop.value_ptr.* =
+                        target_symbol.ptr(macho).first_import;
+                    target_symbol.ptr(macho).first_import = .wrap(index);
                 }
             }
             if (target == .got or (target_is_undef and target == .branch)) {
@@ -3781,7 +4092,7 @@ fn appendGotEntry(macho: *MachO, old_len: u64, target_symbol: Symbol.Index) Erro
     indirect_syms[@intCast(old_len)] = target_symbol;
 }
 
-fn appendImportEntry(macho: *MachO, old_len: u64, symbol_index: Symbol.Index) Error!void {
+fn appendImportEntry(macho: *MachO, old_len: u64, symbol_index: Symbol.Index, addend: u64) Error!void {
     const gpa = macho.base.comp.gpa;
 
     const new_size = @sizeOf(std.macho.dyld_chained_import_addend64) * (old_len + 1);
@@ -3814,7 +4125,7 @@ fn appendImportEntry(macho: *MachO, old_len: u64, symbol_index: Symbol.Index) Er
             .weak_import = false,
             .name_offset = symbol_name_off,
         },
-        .addend = 0,
+        .addend = addend,
     };
     if (macho.targetEndian() != std.lang.Endian.native) {
         std.mem.byteSwap(std.macho.dyld_chained_import_addend64, &imports[@intCast(old_len)]);
@@ -4169,7 +4480,12 @@ fn writeOneFixup(
     ));
     switch (macho.targetLoad(&target.nlist(macho).n_type).bits.type) {
         .undf => {
-            const import_index = macho.imports.getIndex(target).?;
+            const split_addend: Import.Addend = @fromBackingInt(addend);
+            const import_index = macho.imports.getIndex(.{
+                .symbol = target,
+                .addend_bits = split_addend.import_bits,
+            }).?;
+
             macho.targetStore(dest_ptr, .{
                 .kind = .bind,
                 .next = if (next_vaddr.* != 0) @intCast(
@@ -4177,11 +4493,7 @@ fn writeOneFixup(
                 ) else 0,
                 .per_kind = .{ .bind = .{
                     .ordinal = @intCast(import_index),
-                    .addend = std.math.cast(u8, addend) orelse {
-                        std.debug.panic("TODO(MachO2): large fixup addend (target={q}, addend={d})", .{
-                            target.name(macho), addend,
-                        });
-                    },
+                    .addend = split_addend.fixup_bits,
                 } },
             });
             next_vaddr.* = dest_vaddr;
