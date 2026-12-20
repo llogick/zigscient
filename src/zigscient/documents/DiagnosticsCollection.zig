@@ -4,6 +4,7 @@ const tracy = @import("tracy");
 const offsets = @import("../util/offsets.zig");
 const URI = @import("../util/uri.zig");
 const DocumentStore = @import("DocumentStore.zig");
+const hooks_mod = @import("../hooks.zig");
 
 io: std.Io,
 allocator: std.mem.Allocator,
@@ -516,7 +517,7 @@ fn collectLspDiagnosticsForDocument(
     }
 }
 
-pub const collectLspDiagnosticsForDocumentTesting = if (@import("builtin").is_test) collectLspDiagnosticsForDocument else {};
+pub const collectLspDiagnosticsForDocumentTesting = if (hooks_mod.enabled) collectLspDiagnosticsForDocument else {};
 
 fn convertErrorBundleToLSPDiangostics(
     eb: std.zig.ErrorBundle,

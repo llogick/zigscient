@@ -431,6 +431,12 @@ fn initCompilation(self: *BldDoc, ds: *DocumentStore) error{ Canceled, OutOfMemo
         error.Canceled, error.OutOfMemory => |e| return e,
         else => cleanup = true,
     };
+
+    if (hooks_mod.enabled) {
+        if (!cleanup) {
+            if (ds.test_hooks.compilation_attached) |event| event.set(ds.io);
+        }
+    }
 }
 
 pub fn deinit(self: *BldDoc, allocator: std.mem.Allocator) void {
@@ -455,6 +461,7 @@ pub fn deinit(self: *BldDoc, allocator: std.mem.Allocator) void {
 const BldDoc = @This();
 
 const build_options = @import("build_options");
+const hooks_mod = @import("../hooks.zig");
 const ls_kit = @import("ls-kit");
 const std = @import("std");
 const uri_util = @import("../util/uri.zig");

@@ -1,5 +1,6 @@
 pub const build_options = @import("build_options");
 pub const compiler = @import("compiler");
+pub const hooks = @import("hooks.zig");
 
 pub const cli = @import("server/cli.zig");
 pub const Logger = @import("server/Logger.zig");

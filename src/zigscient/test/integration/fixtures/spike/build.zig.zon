@@ -1,0 +1,10 @@
+.{
+    .name = .spike,
+    .version = "0.0.0",
+    .fingerprint = 0xefb81a8a93bf5956,
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+    },
+}

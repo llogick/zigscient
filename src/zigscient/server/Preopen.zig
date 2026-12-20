@@ -14,7 +14,7 @@
 const Preopen = @This();
 
 const std = @import("std");
-const builtin = @import("builtin");
+const hooks_mod = @import("../hooks.zig");
 
 const Workspace = @import("Workspace.zig");
 pub const WorkspaceId = Workspace.WorkspaceId;
@@ -23,7 +23,7 @@ const log = std.log.scoped(.ls_preopen);
 
 /// Comptime-gated test observation hooks. Counters live on the `Preopen`
 /// instance; event pointers are copied into each `Walk` at enqueue.
-pub const TestHooks = if (builtin.is_test) struct {
+pub const TestHooks = if (hooks_mod.enabled) struct {
     walk_starts: std.atomic.Value(usize) = .init(0),
     walk_completions: std.atomic.Value(usize) = .init(0),
     walk_cancellations: std.atomic.Value(usize) = .init(0),
@@ -38,7 +38,7 @@ pub const TestHooks = if (builtin.is_test) struct {
     walk_finished: ?*std.Io.Event = null,
 } else struct {};
 
-const TestWalkHooks = if (builtin.is_test) struct {
+const TestWalkHooks = if (hooks_mod.enabled) struct {
     started: ?*std.Io.Event = null,
     gate: ?*std.Io.Event = null,
     gate_id: ?WorkspaceId = null,
@@ -92,7 +92,7 @@ pub fn enqueue(
         .allocator = allocator,
         .id = id,
         .uri = uri_copy,
-        .test_hooks = if (comptime builtin.is_test) .{
+        .test_hooks = if (comptime hooks_mod.enabled) .{
             .started = self.test_hooks.walk_started,
             .gate = self.test_hooks.walk_gate,
             .gate_id = self.test_hooks.walk_gate_id,
@@ -114,7 +114,7 @@ pub fn enqueue(
 
     if (duplicate) {
         log.warn("preopen walk already active for workspace {d}", .{@backingInt(id)});
-        if (comptime builtin.is_test) _ = self.test_hooks.walk_duplicate_skips.fetchAdd(1, .monotonic);
+        if (comptime hooks_mod.enabled) _ = self.test_hooks.walk_duplicate_skips.fetchAdd(1, .monotonic);
         destroyWalk(walk);
         return;
     }
@@ -128,7 +128,7 @@ pub fn enqueue(
                 if (slot.* == walk) _ = self.active.remove(id);
             }
         }
-        if (comptime builtin.is_test) _ = self.test_hooks.walk_skips.fetchAdd(1, .monotonic);
+        if (comptime hooks_mod.enabled) _ = self.test_hooks.walk_skips.fetchAdd(1, .monotonic);
         log.debug("preopen walk skipped: concurrency unavailable", .{});
         destroyWalk(walk);
     };
@@ -178,7 +178,7 @@ fn walkTask(walk: *Walk) std.Io.Cancelable!void {
     var canceled = false;
     defer finishWalk(walk, canceled);
 
-    if (comptime builtin.is_test) {
+    if (comptime hooks_mod.enabled) {
         _ = preopen.test_hooks.walk_starts.fetchAdd(1, .monotonic);
         if (walk.test_hooks.started) |event| event.set(io);
     }
@@ -188,7 +188,7 @@ fn walkTask(walk: *Walk) std.Io.Cancelable!void {
         return error.Canceled;
     }
 
-    if (comptime builtin.is_test) {
+    if (comptime hooks_mod.enabled) {
         if (walk.test_hooks.gate) |gate| {
             if (walk.test_hooks.gate_id == null or walk.test_hooks.gate_id.? == walk.id) {
                 gate.wait(io) catch |err| switch (err) {
@@ -226,7 +226,7 @@ fn finishWalk(walk: *Walk, canceled: bool) void {
 
     destroyWalk(walk);
 
-    if (comptime builtin.is_test) {
+    if (comptime hooks_mod.enabled) {
         if (canceled) {
             _ = preopen.test_hooks.walk_cancellations.fetchAdd(1, .monotonic);
             if (test_hooks.cancelled_event) |event| event.set(io);

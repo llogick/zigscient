@@ -14,7 +14,7 @@ pub fn configure(
     exe_options_module: *std.Build.Module,
     use_llvm: ?bool,
     pie: ?bool,
-) void {
+) struct { version_data: *std.Build.Module, tracy_mod: *std.Build.Module } {
     const test_options = blk: {
         const test_options = b.addOptions();
         test_options.step.name = "test options";
@@ -68,19 +68,18 @@ pub fn configure(
         // }
     }
 
-    const ls_kit_module = createLsKitModule(b, .{
+    const graph = createGraph(b, .{
         .target = target,
         .optimize = optimize,
-        .build_options = exe_options_module,
+        .options_mod = exe_options_module,
         .version_data = version_data_module,
+        .register = true,
+        .compiler_mod = exe.root_module.import_table.get("compiler").?,
+        .tracy_mod = null,
     });
 
-    exe.root_module.addImport("ls-kit", ls_kit_module);
-    exe.root_module.addImport("tracy", ls_kit_module.import_table.get("tracy").?);
-
-    const compiler_mod = exe.root_module.import_table.get("compiler").?;
-    ls_kit_module.addImport("compiler", compiler_mod);
-    compiler_mod.addImport("ls-kit", ls_kit_module);
+    exe.root_module.addImport("ls-kit", graph.ls_kit_mod);
+    exe.root_module.addImport("tracy", graph.ls_kit_mod.import_table.get("tracy").?);
 
     const tests = b.addTest(.{
         .root_module = b.createModule(.{
@@ -90,7 +89,7 @@ pub fn configure(
             .single_threaded = single_threaded,
             .pic = pie,
             .imports = &.{
-                .{ .name = "ls-kit", .module = ls_kit_module },
+                .{ .name = "ls-kit", .module = graph.ls_kit_mod },
                 .{ .name = "test_options", .module = test_options },
             },
         }),
@@ -101,7 +100,7 @@ pub fn configure(
 
     const src_tests = b.addTest(.{
         .name = "src test",
-        .root_module = ls_kit_module,
+        .root_module = graph.ls_kit_mod,
         .filters = test_filters,
         .use_llvm = use_llvm,
         .use_lld = use_llvm,
@@ -181,6 +180,57 @@ pub fn configure(
         });
         test_step.dependOn(&install_coverage.step);
     }
+
+    // Shared with the integration harness graph so one codegen run and one
+    // tracy module (which declares `enable-tracy-*` build options, and thus
+    // may exist only once) feed both graphs.
+    return .{
+        .version_data = version_data_module,
+        .tracy_mod = graph.ls_kit_mod.import_table.get("tracy").?,
+    };
+}
+
+/// Builds the compiler + ls-kit module graph. `options_mod` is imported as
+/// `"build_options"` by both graphs' modules. `compiler_mod` may be an
+/// existing module (the production exe's, created with exe-specific
+/// modifiers) or null to create one. `register` puts `"ls-kit"` in
+/// `b.package.modules`; only the production graph may do that — a second
+/// registration of the same package name panics.
+fn createGraph(
+    b: *std.Build,
+    options: struct {
+        target: std.Build.ResolvedTarget,
+        optimize: ?std.lang.OptimizeMode,
+        options_mod: *std.Build.Module,
+        version_data: *std.Build.Module,
+        register: bool,
+        compiler_mod: ?*std.Build.Module,
+        tracy_mod: ?*std.Build.Module,
+    },
+) struct { compiler_mod: *std.Build.Module, ls_kit_mod: *std.Build.Module } {
+    const compiler_mod = options.compiler_mod orelse blk: {
+        const mod = b.createModule(.{
+            .root_source_file = b.path("src/main.zig"),
+            .target = options.target,
+            .optimize = options.optimize,
+        });
+        mod.addImport("build_options", options.options_mod);
+        break :blk mod;
+    };
+
+    const ls_kit_mod = createLsKitModule(b, .{
+        .target = options.target,
+        .optimize = options.optimize,
+        .build_options = options.options_mod,
+        .version_data = options.version_data,
+        .register = options.register,
+        .tracy_mod = options.tracy_mod,
+    });
+
+    ls_kit_mod.addImport("compiler", compiler_mod);
+    compiler_mod.addImport("ls-kit", ls_kit_mod);
+
+    return .{ .compiler_mod = compiler_mod, .ls_kit_mod = ls_kit_mod };
 }
 
 /// Returns `MAJOR.MINOR.PATCH-dev` when `git describe` failed.
@@ -308,6 +358,11 @@ fn createLsKitModule(
         // tracy_options: *std.Build.Module,
         build_options: *std.Build.Module,
         version_data: *std.Build.Module,
+        register: bool,
+        /// Existing tracy module to reuse, or null to create one. Creating
+        /// twice panics: `createTracyModule` declares the `enable-tracy-*`
+        /// build options, and `b.option` rejects duplicate declarations.
+        tracy_mod: ?*std.Build.Module,
     },
 ) *std.Build.Module {
     const known_folders_module = b.dependency("known_folders", .{
@@ -325,11 +380,10 @@ fn createLsKitModule(
         .optimize = options.optimize,
     }).module("lsp");
 
-    const tracy_module = createTracyModule(b, .{
+    const tracy_module = options.tracy_mod orelse createTracyModule(b, .{
         .target = options.target,
         .optimize = options.optimize,
         .enable = false,
-        // .tracy_options = options.tracy_options,
     });
 
     const extended_zccs = b.dependency("extended_zccs", .{
@@ -364,7 +418,9 @@ fn createLsKitModule(
         ls_kit_module.linkSystemLibrary("advapi32", .{});
     }
 
-    b.package.modules.put(b.graph.arena, "ls-kit", ls_kit_module) catch @panic("OOM");
+    if (options.register) {
+        b.package.modules.put(b.graph.arena, "ls-kit", ls_kit_module) catch @panic("OOM");
+    }
 
     return ls_kit_module;
 }
@@ -419,6 +475,153 @@ fn createTracyModule(
     }
 
     return tracy_module;
+}
+
+// Option value types shared with build.zig. These are imported, not
+// mirrored: Zig enums are nominal, so a mirrored declaration would be a
+// distinct type that fails at the values-literal assignment instead of
+// tracking upstream enum changes automatically. The build.zig <->
+// zigscient.zig import cycle is fine here: neither top-level access
+// forces evaluation of the other at declaration time (probe-verified).
+const IoMode = @import("build.zig").IoMode;
+const ValueInterpretMode = @import("build.zig").ValueInterpretMode;
+const DevEnv = @import("src/dev.zig").Env;
+
+/// The complete `build_options` field set read by the compiler and ls-kit
+/// graphs. The harness twin is built from these values with `test_hooks`
+/// flipped on; production's instance is wired separately in build.zig from
+/// the same locals, so the two cannot drift in value.
+pub const CompilerBuildOptions = struct {
+    mem_leak_frames: u32,
+    have_llvm: bool,
+    llvm_has_m68k: bool,
+    llvm_has_csky: bool,
+    llvm_has_arc: bool,
+    llvm_has_xtensa: bool,
+    debug_gpa: bool,
+    dev: DevEnv,
+    io_mode: IoMode,
+    value_interpret_mode: ValueInterpretMode,
+    enable_failing_allocator: bool,
+    enable_failing_allocator_likelihood: u32,
+    version: [:0]const u8,
+    semantic_version: std.SemanticVersion,
+    version_string: []const u8,
+    minimum_runtime_zig_version_string: []const u8,
+    test_hooks: bool,
+    semver: std.SemanticVersion,
+    enable_debug_extensions: bool,
+    log_level: std.log.Level,
+    enable_tracy: bool,
+    enable_tracy_callstack: bool,
+    enable_tracy_allocation: bool,
+    tracy_callstack_depth: u32,
+    value_tracing: bool,
+};
+
+fn addCompilerBuildOptions(opts: *std.Build.Step.Options, values: CompilerBuildOptions) void {
+    opts.addOption(u32, "mem_leak_frames", values.mem_leak_frames);
+    opts.addOption(bool, "have_llvm", values.have_llvm);
+    opts.addOption(bool, "llvm_has_m68k", values.llvm_has_m68k);
+    opts.addOption(bool, "llvm_has_csky", values.llvm_has_csky);
+    opts.addOption(bool, "llvm_has_arc", values.llvm_has_arc);
+    opts.addOption(bool, "llvm_has_xtensa", values.llvm_has_xtensa);
+    opts.addOption(bool, "debug_gpa", values.debug_gpa);
+    opts.addOption(DevEnv, "dev", values.dev);
+    opts.addOption(IoMode, "io_mode", values.io_mode);
+    opts.addOption(ValueInterpretMode, "value_interpret_mode", values.value_interpret_mode);
+    opts.addOption(bool, "enable_failing_allocator", values.enable_failing_allocator);
+    opts.addOption(u32, "enable_failing_allocator_likelihood", values.enable_failing_allocator_likelihood);
+    opts.addOption([:0]const u8, "version", values.version);
+    opts.addOption(std.SemanticVersion, "semantic_version", values.semantic_version);
+    opts.addOption([]const u8, "version_string", values.version_string);
+    opts.addOption([]const u8, "minimum_runtime_zig_version_string", values.minimum_runtime_zig_version_string);
+    opts.addOption(bool, "test_hooks", values.test_hooks);
+    opts.addOption(std.SemanticVersion, "semver", values.semver);
+    opts.addOption(bool, "enable_debug_extensions", values.enable_debug_extensions);
+    opts.addOption(std.log.Level, "log_level", values.log_level);
+    opts.addOption(bool, "enable_tracy", values.enable_tracy);
+    opts.addOption(bool, "enable_tracy_callstack", values.enable_tracy_callstack);
+    opts.addOption(bool, "enable_tracy_allocation", values.enable_tracy_allocation);
+    opts.addOption(u32, "tracy_callstack_depth", values.tracy_callstack_depth);
+    opts.addOption(bool, "value_tracing", values.value_tracing);
+}
+
+/// Adds the opt-in `test-integration` step: an in-process integration
+/// harness over the real compilation pipeline. Host-only; skipped silently
+/// for foreign targets.
+///
+/// The harness gets its own module graph (`register = false`): ls-kit and
+/// the compiler types must be shared within one artifact, and a second
+/// hooks-enabled ls-kit beside the production module would break type
+/// identity. `build_options` mirrors the production option values with
+/// `test_hooks` flipped on; they build a private options instance that also
+/// carries the toolchain paths the runner reads as `"integration_options"`.
+pub fn addIntegrationTestStep(
+    b: *std.Build,
+    options: struct {
+        target: std.Build.ResolvedTarget,
+        optimize: ?std.lang.OptimizeMode,
+        build_options: CompilerBuildOptions,
+        version_data: *std.Build.Module,
+        /// The production graph's tracy module, reused so the
+        /// `enable-tracy-*` build options are declared exactly once.
+        tracy_mod: *std.Build.Module,
+        test_filters: []const []const u8,
+    },
+) void {
+    if (!options.target.query.eql(b.graph.host.query)) return;
+
+    const integration_options = b.addOptions();
+    integration_options.step.name = "integration options";
+    addCompilerBuildOptions(integration_options, options.build_options);
+    integration_options.addOptionPath("zig_exe_path", .zig_exe);
+    integration_options.addOptionPathDirectory("zig_lib_path", .zig_lib);
+    integration_options.addOptionPathDirectory("global_cache_path", .{ .relative = .{ .base = .global_cache } });
+    const options_mod = integration_options.createModule();
+
+    const graph = createGraph(b, .{
+        .target = b.graph.host,
+        .optimize = options.optimize,
+        .options_mod = options_mod,
+        .version_data = options.version_data,
+        .register = false,
+        .compiler_mod = null,
+        .tracy_mod = options.tracy_mod,
+    });
+
+    const zigscient_mod = b.createModule(.{
+        .root_source_file = b.path("src/zigscient.zig"),
+        .target = b.graph.host,
+        .optimize = options.optimize,
+    });
+    zigscient_mod.addImport("build_options", options_mod);
+    zigscient_mod.addImport("compiler", graph.compiler_mod);
+    zigscient_mod.addImport("ls-kit", graph.ls_kit_mod);
+
+    const runner_mod = b.createModule(.{
+        .root_source_file = b.path("src/zigscient/test/integration/runner.zig"),
+        .target = b.graph.host,
+        .optimize = options.optimize,
+    });
+    runner_mod.addImport("ls-kit", graph.ls_kit_mod);
+    runner_mod.addImport("compiler", graph.compiler_mod);
+    runner_mod.addImport("zigscient", zigscient_mod);
+    runner_mod.addImport("integration_options", options_mod);
+
+    const exe = b.addExecutable(.{
+        .name = "zigscient-integration",
+        .root_module = runner_mod,
+        .zig_lib_dir = b.path("lib"),
+    });
+
+    const step = b.step("test-integration", "Run the in-process integration harness");
+    const run = b.addRunArtifact(exe);
+    for (options.test_filters) |filter| {
+        run.addArg("--filter");
+        run.addArg(filter);
+    }
+    step.dependOn(&run.step);
 }
 
 /// Remove steps not relevant to the project

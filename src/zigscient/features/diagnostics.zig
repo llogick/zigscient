@@ -2,6 +2,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
+const hooks_mod = @import("../hooks.zig");
 const Ast = std.zig.Ast;
 const log = std.log.scoped(.ls_diagnostics);
 
@@ -205,16 +206,16 @@ pub fn generateProjectDiagnostics(
 }
 
 /// Test hook seam for `generateProjectDiagnostics`; the only reader is
-/// `runUpdate`, gated on `builtin.is_test`, so production builds never reach
+/// `runUpdate`, gated on `hooks_mod.enabled`, so production builds never reach
 /// it. `update` replaces the `comp.update` step so tests can drive each exit
 /// path of the progress-token lifecycle without an internal compiler failure.
-pub const test_hooks = struct {
+pub const test_hooks = if (hooks_mod.enabled) struct {
     var update: ?*const fn (ctx: *anyopaque, comp: *compiler.Compilation) compiler.Compilation.UpdateError!void = null;
     var update_ctx: ?*anyopaque = null;
-};
+} else struct {};
 
 fn runUpdate(comp: *compiler.Compilation) compiler.Compilation.UpdateError!void {
-    if (builtin.is_test) {
+    if (hooks_mod.enabled) {
         if (test_hooks.update) |update| return update(test_hooks.update_ctx.?, comp);
     }
     if (builtin.mode == .debug and comp.environ_map.get(probe_update_fail_var) != null) {

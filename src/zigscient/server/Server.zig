@@ -5,7 +5,7 @@
 const Server = @This();
 
 const std = @import("std");
-const zig_builtin = @import("builtin");
+const hooks_mod = @import("../hooks.zig");
 
 const ls_kit = @import("ls-kit");
 
@@ -230,10 +230,10 @@ pub const DispatchEvent = union(enum) {
 };
 
 /// Comptime-gated test observation hooks, installed by
-/// `test/harness/loop.zig`. Every call site is inside `if (builtin.is_test)`,
+/// `test/harness/loop.zig`. Every call site is inside `if (hooks_mod.enabled)`,
 /// so a production build has no hook branch. Observation only: the hooks may
 /// not change any decision.
-pub const TestHooks = struct {
+pub const TestHooks = if (hooks_mod.enabled) struct {
     /// Loop thread: after validation, before the serialized drain /
     /// `wait_group.async`, and for the `.shutdown` marker when the loop
     /// applies it (both from `nextEntry` and from the shutdown-backlog discard path).
@@ -249,7 +249,7 @@ pub const TestHooks = struct {
     /// observe that the verdict runs after the handler, not before it.
     on_handler: ?*const fn (ctx: *anyopaque, method: []const u8) void = null,
     on_handler_ctx: ?*anyopaque = null,
-};
+} else struct {};
 
 /// Whether client-bound announcements are closed; see `client_writes_closed`.
 pub fn clientWritesClosed(server: *const Server) bool {
@@ -489,7 +489,7 @@ pub fn loop(server: *Server) LoopError!void {
             // Test hook: after validation, before the drain and before any
             // dispatch, so a task a probe spawns here is already in
             // `wait_group` when the drain below awaits it.
-            if (zig_builtin.is_test) server.reportDispatch(inbound.message);
+            if (hooks_mod.enabled) server.reportDispatch(inbound.message);
             switch (dispatchOf(inbound.message)) {
                 .concurrent => {
                     // The loop thread is the only writer. Count the
@@ -639,7 +639,7 @@ fn readerLoop(server: *Server, queue: *std.Io.Queue(Entry)) LoopError!void {
                 // (workspace/settings work, dynamic registration, the
                 // configuration request), not only behind a drain.
                 const fast_path = server.initialized_observed.load(.acquire);
-                if (zig_builtin.is_test) server.reportShutdownDecision(fast_path);
+                if (hooks_mod.enabled) server.reportShutdownDecision(fast_path);
                 if (fast_path) {
                     // Set before the answer on purpose: if `answerShutdown`
                     // fails, the request is queued for the loop. Leaving this
@@ -797,7 +797,7 @@ fn applyObservedShutdown(server: *Server) void {
     server.assertLoopThread();
     // Test hook: the loop taking the marker, whether from `nextEntry`
     // or from the shutdown-backlog discard path.
-    if (zig_builtin.is_test) server.reportShutdownMarker();
+    if (hooks_mod.enabled) server.reportShutdownMarker();
     if (server.status == .initialized) server.status = .shutdown;
 }
 
@@ -920,7 +920,7 @@ fn processMessage(server: *Server, arena: std.mem.Allocator, message: Message, t
             .other => return try jsonrpc.sendToClientResponse(server, request.id, @as(?void, null)),
             inline else => |params, method| {
                 const result = try server.sendRequestSync(arena, @tagName(method), params);
-                if (zig_builtin.is_test) server.reportHandler(@tagName(method));
+                if (hooks_mod.enabled) server.reportHandler(@tagName(method));
                 // Read the verdict after the handler returned and before
                 // the response write; a cancel that arrives during or after the
                 // write is deliberately ignored. The result is arena-allocated,

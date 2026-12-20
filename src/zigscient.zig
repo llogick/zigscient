@@ -41,7 +41,7 @@ fn logFn(
 
 const log = std.log.scoped(.ls_main);
 
-const RuntimeContext = struct {
+pub const RuntimeContext = struct {
     gpa_name: []const u8,
     root_gpa: Allocator,
     gpa: Allocator,

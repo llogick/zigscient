@@ -6,6 +6,7 @@ const ls_kit = @import("ls-kit");
 const URI = @import("../util/uri.zig");
 const request_ids = @import("../util/request_ids.zig");
 const offsets = @import("../util/offsets.zig");
+const hooks_mod = @import("../hooks.zig");
 const log = std.log.scoped(.ls_store);
 const lsp = @import("lsp");
 const Ast = std.zig.Ast;
@@ -51,7 +52,7 @@ retired_handles: std.ArrayList(*Handle) = .empty,
 /// an existing one; the loader publishes the handle and removes this entry
 /// under the store mutex. Keys and cells are owned by the store.
 loads: std.StringHashMapUnmanaged(*InFlightLoad) = .empty,
-/// Test-only observation hooks; production code checks `builtin.is_test`
+/// Test-only observation hooks; call sites check `hooks_mod.enabled`
 /// before reading any of these.
 test_hooks: TestHooks = .{},
 build_files: if (supports_build_system) std.array_hash_map.String(*BldDoc) else void = if (supports_build_system) .empty else {},
@@ -103,7 +104,7 @@ const InFlightLoad = struct {
 };
 
 /// Comptime-gated test observation hooks for document and build-file loads.
-pub const TestHooks = if (builtin.is_test) struct {
+pub const TestHooks = if (hooks_mod.enabled) struct {
     /// Successful non-synced parses performed by `createAndStoreDocument`.
     parse_count: std.atomic.Value(usize) = .init(0),
     /// Set when a load owner has claimed its in-flight entry and is about to
@@ -127,6 +128,10 @@ pub const TestHooks = if (builtin.is_test) struct {
     /// When true, `invalidateBuildFileWorker` records its start and returns
     /// before loading a configuration.
     config_worker_stop: bool = false,
+    /// Set when `initCompilation` has fully attached a compilation to the
+    /// build slot: compilation, compilation_id, and state are all published.
+    /// Lets a test wait for the slot instead of racing the async attach.
+    compilation_attached: ?*std.Io.Event = null,
 } else struct {};
 
 // TODO this shouldn't be a thing -- just take a pointer to the Server's settings
@@ -376,7 +381,7 @@ fn claimLoad(self: *DocumentStore, uri: Uri) error{ Canceled, OutOfMemory }!Load
     if (self.handles.get(uri)) |handle| return .{ .materialized = handle };
     if (self.loads.get(uri)) |load| {
         load.waiters += 1;
-        if (builtin.is_test) {
+        if (hooks_mod.enabled) {
             if (self.test_hooks.waiter_joined) |event| event.set(self.io);
         }
         return .{ .joined = load };
@@ -431,7 +436,7 @@ fn loadOwned(self: *DocumentStore, uri: Uri, load: *InFlightLoad) error{ Cancele
         self.mutex.unlock(self.io);
     }
 
-    if (builtin.is_test) {
+    if (hooks_mod.enabled) {
         if (self.test_hooks.load_started) |event| event.set(self.io);
         if (self.test_hooks.load_gate) |gate| {
             self.test_hooks.load_gate = null;
@@ -496,7 +501,7 @@ pub fn getOrLoadBuildFile(self: *DocumentStore, uri: Uri) error{ Canceled, OutOf
 
     // A test can hold one loader after construction and before insertion so a
     // second loader inserts first and exercises the loser path.
-    if (builtin.is_test) {
+    if (hooks_mod.enabled) {
         const gate = self.test_hooks.build_construct_gate;
         self.test_hooks.build_construct_gate = null;
         if (self.test_hooks.build_constructed) |event| event.set(self.io);
@@ -838,7 +843,7 @@ pub fn notifyProgressEnd(
 /// blocked, re-runs the build file's root-comment handle and asks the client
 /// to refresh semantic tokens and inlay hints.
 fn invalidateBuildFileWorker(self: *DocumentStore, build_file: *BldDoc) std.Io.Cancelable!void {
-    if (builtin.is_test) {
+    if (hooks_mod.enabled) {
         _ = self.test_hooks.config_worker_starts.fetchAdd(1, .monotonic);
         if (self.test_hooks.config_worker_stop) return;
     }
@@ -1555,7 +1560,7 @@ fn createAndStoreDocument(
         new_handle.closest_build_file_uri = try self.allocator.dupe(u8, cbfuri);
     }
 
-    if (builtin.is_test and !lsp_synced) {
+    if (hooks_mod.enabled and !lsp_synced) {
         _ = self.test_hooks.parse_count.fetchAdd(1, .monotonic);
     }
 

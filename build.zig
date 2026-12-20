@@ -10,8 +10,8 @@ const DevEnv = @import("src/dev.zig").Env;
 const zig_version: std.SemanticVersion = .{ .major = 0, .minor = 18, .patch = 0 };
 const stack_size = 46 * 1024 * 1024;
 
-const IoMode = enum { threaded, evented };
-const ValueInterpretMode = enum { direct, by_name };
+pub const IoMode = enum { threaded, evented };
+pub const ValueInterpretMode = enum { direct, by_name };
 
 const bzz = @import("build.zig.zon");
 const zigscient = @import("zigscient.zig");
@@ -292,8 +292,10 @@ pub fn build(b: *std.Build) !void {
     exe_options.addOption(IoMode, "io_mode", io_mode);
     exe_options.addOption(ValueInterpretMode, "value_interpret_mode", value_interpret_mode);
 
-    exe_options.addOption(bool, "enable_failing_allocator", b.option(bool, "enable-failing-allocator", "Whether to use a randomly failing allocator.") orelse false);
-    exe_options.addOption(u32, "enable_failing_allocator_likelihood", b.option(u32, "enable-failing-allocator-likelihood", "The chance that an allocation will fail is `1/likelihood`") orelse 256);
+    const enable_failing_allocator = b.option(bool, "enable-failing-allocator", "Whether to use a randomly failing allocator.") orelse false;
+    const enable_failing_allocator_likelihood = b.option(u32, "enable-failing-allocator-likelihood", "The chance that an allocation will fail is `1/likelihood`") orelse 256;
+    exe_options.addOption(bool, "enable_failing_allocator", enable_failing_allocator);
+    exe_options.addOption(u32, "enable_failing_allocator_likelihood", enable_failing_allocator_likelihood);
 
     if (link_libc) {
         exe.root_module.link_libc = true;
@@ -318,6 +320,7 @@ pub fn build(b: *std.Build) !void {
     exe_options.addOption(std.SemanticVersion, "semantic_version", resolved_proj_version);
     exe_options.addOption([]const u8, "version_string", b.fmt("{f}", .{resolved_proj_version}));
     exe_options.addOption([]const u8, "minimum_runtime_zig_version_string", bzz.minimum_runtime_zig_version);
+    exe_options.addOption(bool, "test_hooks", false);
 
     if (enable_llvm) {
         const cmake_cfg = if (static_llvm) null else blk: {
@@ -406,7 +409,7 @@ pub fn build(b: *std.Build) !void {
     const test_target_filters = b.option([]const []const u8, "test-target-filter", "Skip tests whose target triple do not match any filter") orelse &[0][]const u8{};
     const test_extra_targets = b.option(bool, "test-extra-targets", "Enable running module tests for additional targets") orelse false;
 
-    zigscient.configure(
+    const harness_inputs = zigscient.configure(
         b,
         exe,
         target,
@@ -417,6 +420,41 @@ pub fn build(b: *std.Build) !void {
         use_llvm,
         pie,
     );
+
+    zigscient.addIntegrationTestStep(b, .{
+        .target = target,
+        .optimize = optimize,
+        .build_options = .{
+            .mem_leak_frames = mem_leak_frames,
+            .have_llvm = enable_llvm,
+            .llvm_has_m68k = llvm_has_m68k,
+            .llvm_has_csky = llvm_has_csky,
+            .llvm_has_arc = llvm_has_arc,
+            .llvm_has_xtensa = llvm_has_xtensa,
+            .debug_gpa = debug_gpa,
+            .dev = dev_env,
+            .io_mode = io_mode,
+            .value_interpret_mode = value_interpret_mode,
+            .enable_failing_allocator = enable_failing_allocator,
+            .enable_failing_allocator_likelihood = enable_failing_allocator_likelihood,
+            .version = version,
+            .semantic_version = resolved_proj_version,
+            .version_string = b.fmt("{f}", .{resolved_proj_version}),
+            .minimum_runtime_zig_version_string = bzz.minimum_runtime_zig_version,
+            .test_hooks = true,
+            .semver = semver,
+            .enable_debug_extensions = enable_debug_extensions,
+            .log_level = log_level,
+            .enable_tracy = tracy != null,
+            .enable_tracy_callstack = tracy_callstack,
+            .enable_tracy_allocation = tracy_allocation,
+            .tracy_callstack_depth = tracy_callstack_depth,
+            .value_tracing = value_tracing,
+        },
+        .version_data = harness_inputs.version_data,
+        .tracy_mod = harness_inputs.tracy_mod,
+        .test_filters = test_filters,
+    });
 
     var chosen_opt_modes_buf: [4]std.lang.Optimize = undefined;
     var chosen_mode_index: usize = 0;
