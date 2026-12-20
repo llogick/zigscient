@@ -217,8 +217,18 @@ fn runUpdate(comp: *compiler.Compilation) compiler.Compilation.UpdateError!void 
     if (builtin.is_test) {
         if (test_hooks.update) |update| return update(test_hooks.update_ctx.?, comp);
     }
+    if (builtin.mode == .debug and comp.environ_map.get(probe_update_fail_var) != null) {
+        return error.Unexpected;
+    }
     return comp.update(.none);
 }
+
+/// Debug-build-only seam for end-to-end probes: with this environment variable
+/// set, the update fails with the same `error.Unexpected` internal compiler
+/// failures produce, so a probe can observe the failure's logging and
+/// progress-token behavior over a real wire without an actual internal
+/// failure. Release builds compile the branch away entirely.
+const probe_update_fail_var = "ZIGSCIENT_PROBE_UPDATE_FAIL";
 
 fn collectParseDiagnostics(tree: *const Ast, eb: *std.zig.ErrorBundle.Wip) error{OutOfMemory}!void {
     const tracy_zone = tracy.trace(@src());
