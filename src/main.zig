@@ -1119,6 +1119,30 @@ pub const CompilationState = struct {
 
     file_system_inputs: std.ArrayList(u8) = .empty,
 
+    /// Initializes the io implementation this state owns and binds `io` to
+    /// it. The two assignments must stay together: `Io.io()` returns
+    /// `userdata = receiver`, so `io` has to alias `io_impl` for the state's
+    /// lifetime. Wiring `io` to a receiver that dies with the wiring call
+    /// (say, a stack local) leaves every `io` user holding a dangling pointer
+    /// into reused memory.
+    pub fn initIo(self: *CompilationState) error{ Canceled, OutOfMemory }!void {
+        self.io_impl = switch (build_options.io_mode) {
+            .threaded => .init(globals.root_gpa, .{
+                .stack_size = thread_stack_size,
+
+                .argv0 = .init(globals.init.args),
+                .environ = globals.init.environ,
+            }),
+            .evented => try .init(globals.root_gpa, .{
+                .argv0 = .init(globals.init.args),
+                .environ = globals.init.environ,
+
+                .backing_allocator_needs_mutex = false,
+            }),
+        };
+        self.io = self.io_impl.?.io();
+    }
+
     pub fn deinit(self: *CompilationState, gpa: std.mem.Allocator) void {
         self.dirs.deinit(self.io);
         self.file_system_inputs.deinit(gpa);

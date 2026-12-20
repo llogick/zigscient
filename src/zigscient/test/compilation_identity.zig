@@ -6,6 +6,7 @@
 //! currently has a compilation.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const ls_kit = @import("ls-kit");
 
 const context = @import("harness/context.zig");
@@ -154,4 +155,39 @@ test "Aira - a missing compilation is a cache miss" {
     handle.computed_data.build = &build;
 
     try std.testing.expect(try Aira.init(store, handle, fn_decl) == null);
+}
+
+test "CompilationState io aliases the state-owned io impl" {
+    // The fixture (empty args vector) and `Threaded`'s Argv0 handling are
+    // only valid on zigscient's supported targets; elsewhere `Args.Vector`
+    // and `Argv0.init` differ, so skip explicitly instead of risking silent
+    // misbehavior when someone adapts the test to another platform.
+    switch (builtin.os.tag) {
+        .linux, .macos, .windows => {},
+        else => return error.SkipZigTest,
+    }
+
+    // `Io.io()` returns `userdata = receiver`, so `state.io` must point at
+    // the state-owned impl. Wiring it from a receiver that dies with the
+    // wiring call (a stack local) leaves every `io` user holding a dangling
+    // pointer into reused memory once that frame is gone.
+    ls_kit.compiler.globals.root_gpa = std.testing.allocator;
+    ls_kit.compiler.globals.init = .{
+        .environ = .empty,
+        .args = .{ .vector = &.{} },
+    };
+
+    var state: ls_kit.compiler.CompilationState = .{};
+    // `CompilationState.deinit` also closes the `dirs` handles, which only
+    // the full compilation-init path initializes; this test wires only io,
+    // so it tears down only the io impl.
+    defer if (state.io_impl) |*impl| impl.deinit();
+
+    try state.initIo();
+
+    try std.testing.expect(state.io_impl != null);
+    try std.testing.expectEqual(
+        @intFromPtr(state.io.userdata.?),
+        @intFromPtr(&state.io_impl.?),
+    );
 }
