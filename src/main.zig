@@ -5068,7 +5068,7 @@ fn jitCmd(
     );
     try setThreadLimit(arena, thread_limit, globals.io_impl_ptr);
 
-    return jitCmdInner(gpa, arena, io, args, environ_map, root_prog_node, thread_limit, null, options);
+    return jitCmdInner(gpa, arena, io, args, environ_map, root_prog_node, thread_limit, options);
 }
 
 fn jitCmdInner(
@@ -5079,7 +5079,6 @@ fn jitCmdInner(
     environ_map: *const process.Environ.Map,
     root_prog_node: std.Progress.Node,
     thread_limit: usize,
-    lsp_doc_store: ?*ls_kit.DocumentStore,
     options: JitCmdOptions,
 ) !void {
     if (!std.process.can_spawn) {
@@ -5137,7 +5136,7 @@ fn jitCmdInner(
 
     // We want to release all the locks before executing the child process, so we make a nice
     // big block here to ensure the cleanup gets run when we extract out our argv.
-    if (lsp_doc_store == null) {
+    {
         const main_mod_paths: Module.CreateOptions.Paths = .{
             .root = try .fromRoot(arena, &dirs, .zig_lib, "compiler"),
             .root_src_path = options.root_src_path,
@@ -5213,9 +5212,6 @@ fn jitCmdInner(
             comp.emit_bin.?,
         });
         child_argv.appendAssumeCapacity(exe_path);
-    } else {
-        child_argv.appendAssumeCapacity(self_exe_path);
-        child_argv.appendAssumeCapacity("aro");
     }
 
     if (options.prepend_cmd) |cmd|
