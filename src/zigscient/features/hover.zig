@@ -735,7 +735,9 @@ fn lookupNav(
 
     for (ip.locals, 0..) |_, tid| {
         const navs = ip.getLocalShared(@fromBackingInt(@intCast(tid))).navs.acquire();
-        const nav_reprs = navs.view();
+        // Allow-empty: most tids never allocate a `navs` local, and the
+        // loop below skips empty views.
+        const nav_reprs = navs.viewAllowEmpty();
         if (nav_reprs.len == 0) continue;
         for (
             nav_reprs.items(.analysis_zir_index),

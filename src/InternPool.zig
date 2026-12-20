@@ -170,7 +170,12 @@ pub const TrackedInst = extern struct {
         pub fn resolveFull(tracked_inst_index: TrackedInst.Index, ip: *const InternPool) ?TrackedInst {
             const tracked_inst_unwrapped = tracked_inst_index.unwrap(ip);
             const tracked_insts = ip.getLocalShared(tracked_inst_unwrapped.tid).tracked_insts.acquire();
-            const items = tracked_insts.view().items(.@"0");
+            // Allow-empty view: analysis readers (LSP hover) follow
+            // NAV-derived indices, and a tid whose list was never allocated
+            // yields capacity 0; the bounds check below turns stale indices
+            // into null. Compiler-internal readers use `view` (asserts
+            // non-empty) because their indices come from live analyses.
+            const items = tracked_insts.viewAllowEmpty().items(.@"0");
             if (!(tracked_inst_unwrapped.index < items.len)) return null;
             const maybe_lost = items[tracked_inst_unwrapped.index];
             return .{
@@ -1244,7 +1249,7 @@ const Local = struct {
                 }
                 pub fn view(mutable: Mutable) View {
                     const capacity = mutable.list.header().capacity;
-                    // assert(capacity > 0); // optimizes `MultiArrayList.Slice.items`
+                    assert(capacity > 0); // optimizes `MultiArrayList.Slice.items`
                     return .{
                         .bytes = mutable.list.bytes,
                         .len = mutable.mutate.len,
@@ -1279,9 +1284,17 @@ const Local = struct {
             fn header(list: ListSelf) *Header {
                 return @ptrCast(@alignCast(list.bytes - bytes_offset));
             }
+            pub fn viewAllowEmpty(list: ListSelf) View {
+                const capacity = list.header().capacity;
+                return .{
+                    .bytes = list.bytes,
+                    .len = capacity,
+                    .capacity = capacity,
+                };
+            }
             pub fn view(list: ListSelf) View {
                 const capacity = list.header().capacity;
-                // assert(capacity > 0); // optimizes `MultiArrayList.Slice.items`
+                assert(capacity > 0); // optimizes `MultiArrayList.Slice.items`
                 return .{
                     .bytes = list.bytes,
                     .len = capacity,
