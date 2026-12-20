@@ -786,7 +786,7 @@ pub fn notifyProgressStart(
     return token;
 }
 
-const EndStatus = enum { success, failure };
+pub const EndStatus = enum { success, failure };
 
 /// Announces the end of a work-done progress notification and takes ownership
 /// of the token, freeing its string on every path past the early returns. The

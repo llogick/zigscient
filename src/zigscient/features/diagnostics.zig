@@ -134,26 +134,29 @@ pub fn generateProjectDiagnostics(
         };
 
         const token = ctx.document_store.notifyProgressStart(.compilation_progress, project_root_path);
-        errdefer if (token) |t| ctx.document_store.notifyProgressEnd(t, .failure);
+        // Ending the progress token is this defer's single responsibility:
+        // every exit after `notifyProgressStart` ends the token exactly once.
+        // The status defaults to failure, so a missing success marker ends the
+        // token as a failure instead of leaving it dangling.
+        var progress_status = DocumentStore.EndStatus.failure;
+        defer if (token) |t| ctx.document_store.notifyProgressEnd(t, progress_status);
 
         comp.file_system_inputs.?.clearRetainingCapacity();
         compiler.Compilation.Zcu.PerThread.Id.recursive_depth = 1;
         compiler.Compilation.Zcu.PerThread.Id.recursive_tid = .main;
-        comp.update(.none) catch |err| switch (err) {
-            error.Canceled => return error.Canceled,
-            error.OutOfMemory => {
-                log.err("generateDiagnostics: out of memory updating compilation", .{});
-                if (token) |t| ctx.document_store.notifyProgressEnd(t, .failure);
-                break :proj_diags;
-            },
-            else => break :proj_diags,
+        runUpdate(comp) catch |err| {
+            switch (err) {
+                error.Canceled => return error.Canceled,
+                error.OutOfMemory => log.err("generateDiagnostics: out of memory updating compilation", .{}),
+                error.Unexpected => |e| log.err("generateDiagnostics: compilation update failed: {}", .{e}),
+            }
+            break :proj_diags;
         };
 
         build.has_completed_once = true;
 
         var error_bundle = comp.getAllErrorsAlloc() catch {
             log.err("generateDiagnostics: out of memory collecting errors", .{});
-            if (token) |t| ctx.document_store.notifyProgressEnd(t, .failure);
             break :proj_diags;
         };
         defer error_bundle.deinit(ctx.document_store.allocator);
@@ -169,7 +172,6 @@ pub fn generateProjectDiagnostics(
             error_bundle,
         ) catch {
             log.err("generateDiagnostics: out of memory pushing error bundle", .{});
-            if (token) |t| ctx.document_store.notifyProgressEnd(t, .failure);
             break :proj_diags;
         };
         ctx.diagnostics_collection.collectNotVisibleErrMessages(
@@ -180,18 +182,16 @@ pub fn generateProjectDiagnostics(
             error_bundle,
         ) catch {
             log.err("generateDiagnostics: out of memory collecting not-visible error messages", .{});
-            if (token) |t| ctx.document_store.notifyProgressEnd(t, .failure);
             break :proj_diags;
         };
         generateOptionalDiagnostics(ctx, handle) catch |err| switch (err) {
             error.Canceled => return error.Canceled,
             error.OutOfMemory => {
                 log.err("generateDiagnostics: out of memory generating optional diagnostics", .{});
-                if (token) |t| ctx.document_store.notifyProgressEnd(t, .failure);
                 return;
             },
         };
-        if (token) |t| ctx.document_store.notifyProgressEnd(t, .success);
+        progress_status = .success;
         return;
     }
 
@@ -202,6 +202,22 @@ pub fn generateProjectDiagnostics(
             return;
         },
     };
+}
+
+/// Test hook seam for `generateProjectDiagnostics`; the only reader is
+/// `runUpdate`, gated on `builtin.is_test`, so production builds never reach
+/// it. `update` replaces the `comp.update` step so tests can drive each exit
+/// path of the progress-token lifecycle without an internal compiler failure.
+pub const test_hooks = struct {
+    var update: ?*const fn (ctx: *anyopaque, comp: *compiler.Compilation) compiler.Compilation.UpdateError!void = null;
+    var update_ctx: ?*anyopaque = null;
+};
+
+fn runUpdate(comp: *compiler.Compilation) compiler.Compilation.UpdateError!void {
+    if (builtin.is_test) {
+        if (test_hooks.update) |update| return update(test_hooks.update_ctx.?, comp);
+    }
+    return comp.update(.none);
 }
 
 fn collectParseDiagnostics(tree: *const Ast, eb: *std.zig.ErrorBundle.Wip) error{OutOfMemory}!void {
