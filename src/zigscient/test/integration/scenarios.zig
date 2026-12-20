@@ -46,6 +46,7 @@ pub const Scenario = struct {
 pub const scenarios: []const Scenario = &.{
     @import("scenarios/spike_compile.zig").scenario,
     @import("scenarios/basic_compile.zig").scenario,
+    @import("scenarios/multimod_features.zig").scenario,
 };
 
 /// Builds a settings manager wired to the harness toolchain paths (already

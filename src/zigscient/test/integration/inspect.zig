@@ -68,6 +68,49 @@ pub fn airEntryForBuild(
     return doc.computed_data.airForBuild(build, node);
 }
 
+// --- update-failure injection ---
+//
+// The diagnostics pipeline's update seam (`ls_kit.diagnostics.test_hooks.update`)
+// replaces the `comp.update` step when installed. This module owns the only
+// install site and the armed flag, so scenarios never touch the seam itself.
+// While disarmed the hook forwards to the real `comp.update`, so the installed
+// state behaves exactly like no hook; while armed it returns `error.Unexpected`
+// — the same error real internal compiler failures produce — so a scenario can
+// drive the failure exit path of the progress-token lifecycle without an
+// actual compiler failure.
+//
+// Access protocol: the armed flag and the hook install are written by the
+// scenario's drive thread ONLY (arm before the `didChange` that must fail,
+// disarm before the `didChange` that must succeed); the server thread reads
+// the flag only inside an update round, which can only start after the
+// matching `didChange` was delivered — the transport inbound queue's mutex
+// orders the write before the read. One scenario runs per child process, so
+// no other writer exists.
+//
+// These are free functions because they hold no server state (the seam is a
+// module-global of the diagnostics module), matching the other free queries
+// above.
+
+var update_failure_armed = std.atomic.Value(bool).init(false);
+
+fn updateHook(comp: *ls_kit.compiler.Compilation) ls_kit.compiler.Compilation.UpdateError!void {
+    if (update_failure_armed.load(.acquire)) return error.Unexpected;
+    return comp.update(.none);
+}
+
+/// Arm the update-failure seam: the next update round fails with
+/// `error.Unexpected` instead of running the real compilation update. The
+/// hook stays installed after `disarmUpdateFailure` and forwards to the real
+/// update, so no retraction of the install is needed.
+pub fn armUpdateFailure() void {
+    ls_kit.diagnostics.test_hooks.update = updateHook;
+    update_failure_armed.store(true, .release);
+}
+
+pub fn disarmUpdateFailure() void {
+    update_failure_armed.store(false, .release);
+}
+
 pub const Adapter = struct {
     server: *Server,
 

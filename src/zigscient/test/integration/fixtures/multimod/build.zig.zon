@@ -1,0 +1,10 @@
+.{
+    .name = .multimod,
+    .version = "0.0.0",
+    .fingerprint = 0x4d632e728dc84de4,
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+    },
+}

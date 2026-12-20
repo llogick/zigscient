@@ -1,7 +1,6 @@
 //! Implementation of [`textDocument/publishDiagnostics`](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#textDocument_publishDiagnostics)
 
 const std = @import("std");
-const builtin = @import("builtin");
 const hooks_mod = @import("../hooks.zig");
 const Ast = std.zig.Ast;
 const log = std.log.scoped(.ls_diagnostics);
@@ -210,26 +209,15 @@ pub fn generateProjectDiagnostics(
 /// it. `update` replaces the `comp.update` step so tests can drive each exit
 /// path of the progress-token lifecycle without an internal compiler failure.
 pub const test_hooks = if (hooks_mod.enabled) struct {
-    var update: ?*const fn (ctx: *anyopaque, comp: *compiler.Compilation) compiler.Compilation.UpdateError!void = null;
-    var update_ctx: ?*anyopaque = null;
+    pub var update: ?*const fn (comp: *compiler.Compilation) compiler.Compilation.UpdateError!void = null;
 } else struct {};
 
 fn runUpdate(comp: *compiler.Compilation) compiler.Compilation.UpdateError!void {
     if (hooks_mod.enabled) {
-        if (test_hooks.update) |update| return update(test_hooks.update_ctx.?, comp);
-    }
-    if (builtin.mode == .debug and comp.environ_map.get(probe_update_fail_var) != null) {
-        return error.Unexpected;
+        if (test_hooks.update) |update| return update(comp);
     }
     return comp.update(.none);
 }
-
-/// Debug-build-only seam for end-to-end probes: with this environment variable
-/// set, the update fails with the same `error.Unexpected` internal compiler
-/// failures produce, so a probe can observe the failure's logging and
-/// progress-token behavior over a real wire without an actual internal
-/// failure. Release builds compile the branch away entirely.
-const probe_update_fail_var = "ZIGSCIENT_PROBE_UPDATE_FAIL";
 
 fn collectParseDiagnostics(tree: *const Ast, eb: *std.zig.ErrorBundle.Wip) error{OutOfMemory}!void {
     const tracy_zone = tracy.trace(@src());
