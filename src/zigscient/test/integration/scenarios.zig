@@ -45,6 +45,7 @@ pub const Scenario = struct {
 /// Registry consumed by the runner.
 pub const scenarios: []const Scenario = &.{
     @import("scenarios/spike_compile.zig").scenario,
+    @import("scenarios/basic_compile.zig").scenario,
 };
 
 /// Builds a settings manager wired to the harness toolchain paths (already

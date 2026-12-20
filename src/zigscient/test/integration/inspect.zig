@@ -132,6 +132,29 @@ pub const Adapter = struct {
         );
     }
 
+    // --- compiled-view query ---
+
+    /// Resolve a declaration through the compiled Aira view: `true` only
+    /// when the live compilation's AIR for the declaration's enclosing
+    /// function contains a debug-variable instruction for it. An AST-only
+    /// fallback never touches compiled AIR, so a `true` result proves the
+    /// compiled view is live and was consulted for this declaration.
+    /// `false` means an Aira precondition failed (Aira disabled, node not in
+    /// fn scope, no cached AIR for the function, workers busy) or no
+    /// instruction matched the declaration.
+    pub fn compiledViewResolvesDecl(
+        self: Adapter,
+        doc: *ZigDoc,
+        node: std.zig.Ast.Node.Index,
+    ) error{OutOfMemory}!bool {
+        var aira_opt = try ls_kit.Aira.init(&self.server.document_store, doc, node);
+        if (aira_opt) |*aira| {
+            defer aira.deinit();
+            return (try aira.resolveNode(node)) != null;
+        }
+        return false;
+    }
+
     // --- test hooks ---
 
     /// Arm the compilation-attach hook: `initCompilation` signals the event

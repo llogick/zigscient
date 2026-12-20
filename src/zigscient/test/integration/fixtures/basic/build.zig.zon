@@ -1,0 +1,10 @@
+.{
+    .name = .basic,
+    .version = "0.0.0",
+    .fingerprint = 0x9079755382c124db,
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+    },
+}
