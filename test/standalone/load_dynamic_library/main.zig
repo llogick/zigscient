@@ -10,9 +10,9 @@ pub fn main(init: std.process.Init) !void {
 
     const AddInts = *const fn (i32, i32) callconv(.c) i32;
     const addInts = lib.lookup(AddInts, "addInts").?;
-    std.lang.assert(addInts(12, 34) == 46);
+    std.safety.assert(addInts(12, 34) == 46);
 
     const FortyTwo = *const fn () callconv(.c) i32;
     const fortyTwo = lib.lookup(FortyTwo, "fortyTwo").?;
-    std.lang.assert(fortyTwo() == 42);
+    std.safety.assert(fortyTwo() == 42);
 }

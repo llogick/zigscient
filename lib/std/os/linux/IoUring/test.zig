@@ -3,7 +3,7 @@ const builtin = @import("builtin");
 const std = @import("../../../std.zig");
 const Io = std.Io;
 const mem = std.mem;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const testing = std.testing;
 const linux = std.os.linux;
 

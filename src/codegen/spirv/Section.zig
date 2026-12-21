@@ -368,7 +368,7 @@ pub fn writeOperand(section: *Section, comptime Operand: type, operand: Operand)
             .@"enum" => section.writeWord(@backingInt(operand)),
             .optional => |info| if (operand) |child| section.writeOperand(info.child, child),
             .pointer => |info| {
-                std.lang.assert(info.size == .slice);
+                std.safety.assert(info.size == .slice);
                 for (operand) |item| {
                     section.writeOperand(info.child, item);
                 }

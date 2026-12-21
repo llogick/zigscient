@@ -222,7 +222,7 @@ fn runLinkTasks(q: *Queue, comp: *Compilation) Io.Cancelable!void {
 }
 
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 

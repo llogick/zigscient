@@ -191,7 +191,7 @@
 //!
 //! * `thread ? panic: ` matches a panic message for any thread id.
 //! * `test.zig:` matches a path ending with `test.zig` as the final component followed by a `:`.
-//! * `lib/std/lang.zig:?:?:` matches a path ending with `lib/std/lang.zig` as the final three
+//! * `lib/std/safety.zig:?:?:` matches a path ending with `lib/std/safety.zig` as the final three
 //!   components, followed by any line or column number.
 //! * `0x?` matches any hex address.
 //! * `[__func_?]` matches either ``, or `__func_12345` for some decimal integer `12345`.
@@ -3259,7 +3259,7 @@ const Compiler = struct {
                         } },
                         .{ .literal = "test.zig:" },
                     } },
-                    .{ "lib/std/lang.zig:?:?:", .anon, &.{
+                    .{ "lib/std/safety.zig:?:?:", .anon, &.{
                         .{ .none = &.{
                             .{ '\n', '\n' },
                             .{ '\r', '\r' },
@@ -3290,7 +3290,7 @@ const Compiler = struct {
                             .{ '/', '/' },
                             .{ '\\', '\\' },
                         } },
-                        .{ .literal = "lang.zig:" },
+                        .{ .literal = "safety.zig:" },
                         .{ .@"+" = &.{
                             .{ .any = &.{
                                 .{ '0', '9' },
@@ -4257,7 +4257,7 @@ fn log(
     std.log.defaultLog(level, scope, format, args);
 }
 
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const builtin = @import("builtin");
 const std = @import("std");
 const Pattern = @import("Runner/match.zig").Pattern;

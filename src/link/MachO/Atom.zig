@@ -1143,7 +1143,7 @@ pub const Extra = struct {
 pub const Alignment = @import("../../InternPool.zig").Alignment;
 
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const macho = std.macho;
 const math = std.math;
 const mem = std.mem;

@@ -417,7 +417,7 @@ test "ordering bug" {
     try expectEqualHexStrings(&exp_buffer, trie.buffer.items);
 }
 
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const log = std.log.scoped(.macho);
 const macho = std.macho;
 const mem = std.mem;

@@ -1,5 +1,5 @@
 const std = @import("std.zig");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 pub const archive_signature = "!<arch>\n";
 pub const archive_end_of_header = "`\n";

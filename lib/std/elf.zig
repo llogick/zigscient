@@ -5,7 +5,7 @@ const std = @import("std.zig");
 const Io = std.Io;
 const math = std.math;
 const mem = std.mem;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const Endian = std.builtin.Endian;
 
 const native_endian = builtin.target.cpu.arch.endian();

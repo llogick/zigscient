@@ -9,7 +9,7 @@
 //! - Ascon https://ascon.iaik.tugraz.at/files/asconv12-nist.pdf
 
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const mem = std.mem;
 const Self = @This();
 

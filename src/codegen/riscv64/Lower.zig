@@ -592,7 +592,7 @@ fn hasFeature(lower: *Lower, feature: std.Target.riscv.Feature) bool {
 
 const Lower = @This();
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const log = std.log.scoped(.lower);
 
 const Allocator = std.mem.Allocator;

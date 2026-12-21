@@ -1,5 +1,5 @@
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const crypto = std.crypto;
 const lang = std.lang;
 const Ghash = std.crypto.onetimeauth.Ghash;

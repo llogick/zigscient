@@ -1,5 +1,5 @@
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const abi = std.Build.abi.fuzz;
 const native_endian = @import("builtin").cpu.arch.endian();
 

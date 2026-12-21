@@ -3,7 +3,7 @@ const Certificate = @This();
 const builtin = @import("builtin");
 
 const std = @import("../std.zig");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const crypto = std.crypto;
 const mem = std.mem;
 const net = std.Io.net;

@@ -6,7 +6,7 @@
 //! - RFC 3610: https://datatracker.ietf.org/doc/html/rfc3610
 
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const crypto = std.crypto;
 const mem = std.mem;
 const modes = crypto.core.modes;

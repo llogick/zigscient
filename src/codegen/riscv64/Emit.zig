@@ -111,7 +111,7 @@ pub fn emitMir(emit: *Emit) Error!void {
                 },
             };
         }
-        std.lang.assert(lowered_relocs.len == 0);
+        std.safety.assert(lowered_relocs.len == 0);
 
         if (lowered.insts.len == 0) {
             const mir_inst = emit.lower.mir.instructions.get(mir_index);

@@ -4,7 +4,7 @@ const std = @import("std");
 const Step = std.Build.Step;
 const LazyPath = std.Build.LazyPath;
 const InstallDir = std.Build.InstallDir;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 step: Step,
 source: LazyPath,

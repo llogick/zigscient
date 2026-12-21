@@ -39,7 +39,7 @@ pub const IdRange = struct {
     len: u32,
 
     pub fn at(range: IdRange, i: usize) Id {
-        std.lang.assert(i < range.len);
+        std.safety.assert(i < range.len);
         return @fromBackingInt(@intCast(range.base + i));
     }
 };
@@ -2848,7 +2848,7 @@ pub const Opcode = enum(u16) {
                 .@"enum" => 1,
                 .optional => |info| if (operand) |child| operandSize(info.child, child) else 0,
                 .pointer => |info| blk: {
-                    std.lang.assert(info.size == .slice);
+                    std.safety.assert(info.size == .slice);
                     var total: usize = 0;
                     for (operand) |item| {
                         total += operandSize(info.child, item);

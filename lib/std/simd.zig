@@ -7,7 +7,7 @@
 const builtin = @import("builtin");
 
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 pub fn suggestVectorLengthForCpu(comptime T: type, comptime cpu: std.Target.Cpu) ?comptime_int {
     @setEvalBranchQuota(2_000);

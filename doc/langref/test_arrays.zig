@@ -1,6 +1,7 @@
-const expectEqual = @import("std").testing.expectEqual;
-const assert = @import("std").lang.assert;
-const mem = @import("std").mem;
+const std = @import("std");
+const assert = std.safety.assert;
+const expectEqual = std.testing.expectEqual;
+const mem = std.mem;
 
 // array literal
 const message = [_]u8{ 'h', 'e', 'l', 'l', 'o' };

@@ -5,7 +5,7 @@ const std = @import("std");
 const testing = std.testing;
 
 const Allocator = std.mem.Allocator;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 bytes: std.ArrayList(u8),
 allocator: Allocator,

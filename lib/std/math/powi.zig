@@ -5,7 +5,7 @@
 
 const std = @import("../std.zig");
 const math = std.math;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const testing = std.testing;
 
 /// Returns the power of x raised by the integer y (x^y).

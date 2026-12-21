@@ -1,5 +1,6 @@
-const assert = @import("std").lang.assert;
-const testing = @import("std").testing;
+const std = @import("std");
+const assert = std.safety.assert;
+const testing = std.testing;
 
 const updateHidden = @extern(*const fn (u32) callconv(.c) void, .{ .name = "updateHidden" });
 const getHidden = @extern(*const fn () callconv(.c) u32, .{ .name = "getHidden" });

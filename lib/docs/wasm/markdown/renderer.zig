@@ -1,7 +1,7 @@
 const std = @import("std");
 const Document = @import("Document.zig");
 const Node = Document.Node;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const Writer = std.Io.Writer;
 
 /// A Markdown document renderer.

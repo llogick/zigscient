@@ -1,6 +1,6 @@
 const builtin = @import("builtin");
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const expect = std.testing.expect;
 const expectEqual = std.testing.expectEqual;
 const expectEqualSlices = std.testing.expectEqualSlices;

@@ -5,7 +5,7 @@
 const builtin = @import("builtin");
 
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const blake2 = crypto.hash.blake2;
 const crypto = std.crypto;
 const Io = std.Io;

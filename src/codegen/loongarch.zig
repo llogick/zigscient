@@ -157,7 +157,7 @@ pub fn generate(
 }
 
 const Air = @import("../Air.zig");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const InternPool = @import("../InternPool.zig");
 const link = @import("../link.zig");
 const std = @import("std");

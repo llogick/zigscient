@@ -1,7 +1,7 @@
 const Objdump = @This();
 
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const fatal = std.process.fatal;
 const mem = std.mem;
 const Allocator = mem.Allocator;

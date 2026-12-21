@@ -89,7 +89,7 @@ pub fn verify(chain: *const Chain, now: std.Io.Timestamp) VerifyError!void {
 
 const ALLOWED_EKUS = [_][*:0]const u8{"1.3.6.1.5.5.7.3.1"};
 
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const builtin = @import("builtin");
 const std = @import("std");
 const crypt32 = std.os.windows.crypt32;

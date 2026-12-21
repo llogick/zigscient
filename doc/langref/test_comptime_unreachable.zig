@@ -1,4 +1,5 @@
-const assert = @import("std").lang.assert;
+const std = @import("std");
+const assert = std.safety.assert;
 
 test "type of unreachable" {
     comptime {

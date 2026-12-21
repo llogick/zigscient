@@ -3,7 +3,7 @@ const std = @import("std");
 const mem = std.mem;
 const uefi = std.os.uefi;
 
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 const Allocator = mem.Allocator;
 

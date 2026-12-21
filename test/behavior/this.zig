@@ -60,5 +60,5 @@ test "@This() in opaque" {
     const T = opaque {
         const Self = @This();
     };
-    comptime std.lang.assert(T.Self == T);
+    comptime std.safety.assert(T.Self == T);
 }

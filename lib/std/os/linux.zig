@@ -5,7 +5,7 @@
 //!   provide `rename` when only the `renameat` syscall exists.
 const std = @import("../std.zig");
 const builtin = @import("builtin");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const maxInt = std.math.maxInt;
 const elf = std.elf;
 const vdso = @import("linux/vdso.zig");

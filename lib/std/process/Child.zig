@@ -7,7 +7,7 @@ const std = @import("../std.zig");
 const Io = std.Io;
 const process = std.process;
 const File = std.Io.File;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const Allocator = std.mem.Allocator;
 
 pub const Id = switch (native_os) {

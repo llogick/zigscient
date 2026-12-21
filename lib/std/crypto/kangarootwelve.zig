@@ -4,7 +4,7 @@ const std = @import("std");
 const crypto = std.crypto;
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 const TurboSHAKE128State = crypto.hash.sha3.TurboShake128(0x06);
 const TurboSHAKE256State = crypto.hash.sha3.TurboShake256(0x06);

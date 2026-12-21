@@ -681,7 +681,7 @@ const Page = struct {
 };
 
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const eh_frame = @import("eh_frame.zig");
 const fs = std.fs;
 const leb = std.leb;

@@ -1,6 +1,6 @@
 const builtin = @import("builtin");
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 const dev = @import("dev.zig");
 const Type = @import("Type.zig");

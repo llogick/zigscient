@@ -1,5 +1,5 @@
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 pub fn main() void {
     assert(false);

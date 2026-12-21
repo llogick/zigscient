@@ -1,7 +1,7 @@
 const builtin = @import("builtin");
 
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const fmt = std.fmt;
 const mem = std.mem;
 const Io = std.Io;

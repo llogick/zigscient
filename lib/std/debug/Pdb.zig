@@ -3,7 +3,7 @@ const Io = std.Io;
 const File = Io.File;
 const Allocator = std.mem.Allocator;
 const pdb = std.pdb;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 const Pdb = @This();
 

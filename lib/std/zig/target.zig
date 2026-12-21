@@ -955,5 +955,5 @@ pub fn isNative(query: *const std.Target.Query, target: *const std.Target, host:
 }
 
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const Allocator = std.mem.Allocator;

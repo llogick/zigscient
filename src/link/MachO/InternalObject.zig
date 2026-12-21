@@ -889,7 +889,7 @@ const Section = struct {
     };
 };
 
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const macho = std.macho;
 const mem = std.mem;
 const std = @import("std");

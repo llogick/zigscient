@@ -1,5 +1,5 @@
 const std = @import("../std.zig");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 pub const ParseError = error{
     OutOfMemory,

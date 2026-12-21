@@ -1,6 +1,6 @@
 const std = @import("std");
 const log = std.log;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const Ast = std.zig.Ast;
 const Walk = @import("Walk");
 const markdown = @import("markdown.zig");

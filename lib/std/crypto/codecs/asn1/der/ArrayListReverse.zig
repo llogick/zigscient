@@ -7,7 +7,7 @@
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const testing = std.testing;
 
 data: []u8,

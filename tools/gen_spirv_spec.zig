@@ -2,7 +2,7 @@ const std = @import("std");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const ExtendedStructSet = std.StringHashMapUnmanaged(void);
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const g = @import("spirv/grammar.zig");
 const CoreRegistry = g.CoreRegistry;
 const ExtensionRegistry = g.ExtensionRegistry;
@@ -217,7 +217,7 @@ fn render(
         \\    len: u32,
         \\
         \\    pub fn at(range: IdRange, i: usize) Id {
-        \\        std.lang.assert(i < range.len);
+        \\        std.safety.assert(i < range.len);
         \\        return @fromBackingInt(@intCast(range.base + i));
         \\    }
         \\};
@@ -687,7 +687,7 @@ fn renderOpcodes(
             \\            .@"enum" => 1,
             \\            .optional => |info| if (operand) |child| operandSize(info.child, child) else 0,
             \\            .pointer => |info| blk: {
-            \\                std.lang.assert(info.size == .slice);
+            \\                std.safety.assert(info.size == .slice);
             \\                var total: usize = 0;
             \\                for (operand) |item| {
             \\                    total += operandSize(info.child, item);

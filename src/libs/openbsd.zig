@@ -5,7 +5,7 @@ const mem = std.mem;
 const log = std.log;
 const fs = std.fs;
 const path = fs.path;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const Version = std.SemanticVersion;
 const Path = std.Build.Cache.Path;
 

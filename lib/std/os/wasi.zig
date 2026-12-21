@@ -4,7 +4,7 @@
 //! Note that libc API does *not* go in this file.
 const builtin = @import("builtin");
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 comptime {
     if (builtin.os.tag == .wasi) {

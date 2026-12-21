@@ -5,7 +5,7 @@ const Event = uefi.Event;
 const Guid = uefi.Guid;
 const cc = uefi.cc;
 const math = std.math;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 pub const BootServices = @import("tables/boot_services.zig").BootServices;
 pub const RuntimeServices = @import("tables/runtime_services.zig").RuntimeServices;

@@ -1,5 +1,5 @@
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const log = std.log.scoped(.link);
 const macho = std.macho;
 const mem = std.mem;

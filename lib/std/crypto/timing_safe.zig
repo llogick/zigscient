@@ -3,7 +3,7 @@
 
 const std = @import("../std.zig");
 const builtin = @import("builtin");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const math = std.math;
 const mem = std.mem;
 const Endian = std.builtin.Endian;

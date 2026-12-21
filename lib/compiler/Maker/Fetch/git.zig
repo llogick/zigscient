@@ -11,7 +11,7 @@ const testing = std.testing;
 const Allocator = mem.Allocator;
 const Sha1 = std.crypto.hash.Sha1;
 const Sha256 = std.crypto.hash.sha2.Sha256;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 /// The ID of a Git object.
 pub const Oid = union(Format) {

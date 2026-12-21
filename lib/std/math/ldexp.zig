@@ -1,7 +1,7 @@
 const std = @import("std");
 const math = std.math;
 const Log2Int = std.math.Log2Int;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const expect = std.testing.expect;
 
 /// Returns x * 2^n.

@@ -12,7 +12,7 @@ const Reader = @This();
 const std = @import("../../std.zig");
 const Io = std.Io;
 const File = std.Io.File;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 io: Io,
 file: File,

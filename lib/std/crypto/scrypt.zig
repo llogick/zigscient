@@ -3,7 +3,7 @@
 // https://github.com/Tarsnap/scrypt
 
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const crypto = std.crypto;
 const fmt = std.fmt;
 const math = std.math;

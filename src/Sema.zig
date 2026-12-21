@@ -9,7 +9,7 @@ const std = @import("std");
 const math = std.math;
 const mem = std.mem;
 const Allocator = mem.Allocator;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const log = std.log.scoped(.sema);
 
 const Sema = @This();

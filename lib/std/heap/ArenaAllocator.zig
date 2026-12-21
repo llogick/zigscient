@@ -639,7 +639,7 @@ fn free(ctx: *anyopaque, memory: []u8, alignment: Alignment, ret_addr: usize) vo
 }
 
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const mem = std.mem;
 const Allocator = std.mem.Allocator;
 const Alignment = std.mem.Alignment;

@@ -4324,7 +4324,7 @@ inline fn wantSoftFloatScalar(l: *const Legalize, ty: Type) bool {
 }
 
 const Air = @import("../Air.zig");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const dev = @import("../dev.zig");
 const InternPool = @import("../InternPool.zig");
 const Legalize = @This();

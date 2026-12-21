@@ -7,7 +7,7 @@ const DefaultPrng = std.Random.DefaultPrng;
 const mem = std.mem;
 const fs = std.fs;
 const File = std.Io.File;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 const testing = std.testing;
 const expect = std.testing.expect;

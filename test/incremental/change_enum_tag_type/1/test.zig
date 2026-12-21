@@ -14,8 +14,8 @@ pub fn main() !void {
 }
 comptime {
     // These can't be true at the same time; analysis should stop as soon as it sees `Foo`
-    std.lang.assert(@backingInt(Foo.e) == 4);
-    std.lang.assert(@TypeOf(@backingInt(Foo.e)) == Tag);
+    std.safety.assert(@backingInt(Foo.e) == 4);
+    std.safety.assert(@TypeOf(@backingInt(Foo.e)) == Tag);
 }
 const std = @import("std");
 const io = std.Io.Threaded.global_single_threaded.io();

@@ -1,6 +1,6 @@
 const std = @import("std");
 const Io = std.Io;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const fs = std.fs;
 const mem = std.mem;
 const Allocator = std.mem.Allocator;

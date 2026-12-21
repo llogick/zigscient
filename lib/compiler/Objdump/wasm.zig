@@ -13,7 +13,7 @@ pub fn dump(d: *Objdump) Objdump.Error!void {
 }
 
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const Io = std.Io;
 
 const Objdump = @import("../Objdump.zig");

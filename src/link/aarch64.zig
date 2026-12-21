@@ -35,7 +35,7 @@ pub fn writeCondBrImm(disp: i19, code: *[4]u8) void {
     inst.write(code);
 }
 
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const builtin = @import("builtin");
 const math = std.math;
 const mem = std.mem;

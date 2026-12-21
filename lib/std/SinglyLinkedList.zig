@@ -10,12 +10,11 @@
 //!   insertion.
 //! * Ability to allocate elements intrusively along with other data.
 //! * Homogenous elements.
+const SinglyLinkedList = @This();
 
 const std = @import("std.zig");
-const lang = std.lang;
-const assert = lang.assert;
+const assert = std.safety.assert;
 const testing = std.testing;
-const SinglyLinkedList = @This();
 
 first: ?*Node = null,
 

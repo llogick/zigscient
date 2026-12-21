@@ -3,7 +3,7 @@ const builtin = @import("builtin");
 const std = @import("std");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 const path_max = std.fs.max_path_bytes;
 

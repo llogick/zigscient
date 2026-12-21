@@ -31,7 +31,7 @@ const SmpAllocator = @This();
 const builtin = @import("builtin");
 
 const std = @import("../std.zig");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const mem = std.mem;
 const math = std.math;
 const Allocator = std.mem.Allocator;

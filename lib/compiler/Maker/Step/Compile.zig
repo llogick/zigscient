@@ -9,7 +9,7 @@ const Path = std.Build.Cache.Path;
 const Module = std.Build.Configuration.Module;
 const Io = std.Io;
 const Sha256 = std.crypto.hash.sha2.Sha256;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 const Step = @import("../Step.zig");
 const Maker = @import("../../Maker.zig");

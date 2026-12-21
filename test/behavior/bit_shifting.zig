@@ -4,8 +4,8 @@ const builtin = @import("builtin");
 
 fn ShardedTable(comptime Key: type, comptime mask_bit_count: comptime_int, comptime V: type) type {
     const key_bits = @typeInfo(Key).int.bits;
-    std.lang.assert(Key == @Int(.unsigned, key_bits));
-    std.lang.assert(key_bits >= mask_bit_count);
+    std.safety.assert(Key == @Int(.unsigned, key_bits));
+    std.safety.assert(key_bits >= mask_bit_count);
     const shard_key_bits = mask_bit_count;
     const ShardKey = @Int(.unsigned, mask_bit_count);
     const shift_amount = key_bits - shard_key_bits;

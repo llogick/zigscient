@@ -320,7 +320,7 @@ const sp_reg_num = Dwarf.spRegNum(builtin.target.cpu.arch);
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Dwarf = std.debug.Dwarf;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const stripInstructionPtrMarkerBits = std.debug.stripInstructionPtrMarkerBits;
 
 const builtin = @import("builtin");

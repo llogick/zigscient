@@ -100,7 +100,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 
 const testing = std.testing;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const crypto = std.crypto;
 const errors = std.crypto.errors;
 const math = std.math;

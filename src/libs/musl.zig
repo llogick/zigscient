@@ -3,7 +3,7 @@ const Allocator = std.mem.Allocator;
 const log = std.log;
 const mem = std.mem;
 const path = std.fs.path;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const Module = @import("../Module.zig");
 
 const Compilation = @import("../Compilation.zig");

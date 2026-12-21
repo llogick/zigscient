@@ -1,7 +1,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const native_endian = builtin.target.cpu.arch.endian();
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const expect = std.testing.expect;
 const expectEqual = std.testing.expectEqual;
 const expectEqualSlices = std.testing.expectEqualSlices;
@@ -420,8 +420,8 @@ test "bitpack struct 24bits" {
     if (builtin.zig_backend == .stage2_riscv64) return error.SkipZigTest; // TODO
 
     comptime {
-        std.lang.assert(@sizeOf(Foo24Bits) == @sizeOf(u24));
-        std.lang.assert(@sizeOf(Foo96Bits) == @sizeOf(u96));
+        std.safety.assert(@sizeOf(Foo24Bits) == @sizeOf(u24));
+        std.safety.assert(@sizeOf(Foo96Bits) == @sizeOf(u96));
     }
 
     var value = Foo96Bits{
@@ -949,7 +949,7 @@ test "comptime struct field" {
         comptime b: i32 = 1234,
     };
 
-    comptime std.lang.assert(@sizeOf(T) == 4);
+    comptime std.safety.assert(@sizeOf(T) == 4);
 
     var foo: T = undefined;
     _ = &foo;
@@ -1548,7 +1548,7 @@ test "instantiate struct with comptime field" {
             comptime foo: i8 = 1,
         }{};
         _ = &things;
-        comptime std.lang.assert(things.foo == 1);
+        comptime std.safety.assert(things.foo == 1);
     }
 
     {
@@ -1557,7 +1557,7 @@ test "instantiate struct with comptime field" {
         };
         var things = T{};
         _ = &things;
-        comptime std.lang.assert(things.foo == 1);
+        comptime std.safety.assert(things.foo == 1);
     }
 
     {
@@ -1565,7 +1565,7 @@ test "instantiate struct with comptime field" {
             comptime foo: i8 = 1,
         } = .{};
         _ = &things;
-        comptime std.lang.assert(things.foo == 1);
+        comptime std.safety.assert(things.foo == 1);
     }
 
     {
@@ -1573,7 +1573,7 @@ test "instantiate struct with comptime field" {
             comptime foo: i8 = 1,
         } = undefined; // Segmentation fault at address 0x0
         _ = &things;
-        comptime std.lang.assert(things.foo == 1);
+        comptime std.safety.assert(things.foo == 1);
     }
 }
 

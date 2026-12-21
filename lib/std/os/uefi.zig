@@ -1,5 +1,5 @@
 const std = @import("../std.zig");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 /// A protocol is an interface identified by a GUID.
 pub const protocol = @import("uefi/protocol.zig");

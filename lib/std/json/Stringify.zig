@@ -18,7 +18,7 @@
 //! ```
 
 const std = @import("../std.zig");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const Allocator = std.mem.Allocator;
 const ArrayList = std.ArrayList;
 const BitStack = std.BitStack;

@@ -1,7 +1,7 @@
 const builtin = @import("builtin");
 const std = @import("std");
 const expect = std.testing.expect;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 const E1 = enum(u8) {
     a,

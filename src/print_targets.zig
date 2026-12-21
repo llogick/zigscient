@@ -6,7 +6,7 @@ const meta = std.meta;
 const fatal = std.process.fatal;
 const Allocator = std.mem.Allocator;
 const Target = std.Target;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 const freebsd = @import("libs/freebsd.zig");
 const glibc = @import("libs/glibc.zig");

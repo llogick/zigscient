@@ -1,6 +1,6 @@
 const std = @import("std");
 const path = std.fs.path;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const Allocator = std.mem.Allocator;
 
 const target_util = @import("../target.zig");

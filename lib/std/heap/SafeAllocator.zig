@@ -32,7 +32,7 @@ const std = @import("../std.zig");
 const math = std.math;
 const mem = std.mem;
 const Alignment = mem.Alignment;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const panic = std.debug.panic;
 
 const SafeAllocator = @This();

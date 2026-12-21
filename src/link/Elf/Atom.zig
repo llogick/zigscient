@@ -2057,7 +2057,7 @@ pub const Extra = struct {
 };
 
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const elf = std.elf;
 const log = std.log.scoped(.link);
 const math = std.math;

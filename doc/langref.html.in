@@ -2834,7 +2834,7 @@ and iterator value of inlined for loops are compile-time known.</p>
     {#header_open|Basics#}
     {#code|test_unreachable.zig#}
 
-    <p>In fact, this is how {#syntax#}std.lang.assert{#endsyntax#} is implemented:</p>
+    <p>In fact, this is how {#syntax#}std.safety.assert{#endsyntax#} is implemented:</p>
     {#code|test_assertion_failure.zig#}
 
     {#header_close#}
@@ -4376,7 +4376,8 @@ address spaces.</p>
     for the current target to match the C ABI. When the child type of a pointer has
     this alignment, the alignment can be omitted from the type.
     </p>
-    <pre>{#syntax#}const assert = @import("std").lang.assert;
+    <pre>{#syntax#}const std = @import("std");
+const assert = std.safety.assert;
 comptime {
   assert(*u32 == *align(@alignOf(u32)) u32);
 }{#endsyntax#}</pre>

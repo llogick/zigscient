@@ -2,7 +2,7 @@ const builtin = @import("builtin");
 const native_os = builtin.os.tag;
 const std = @import("../std.zig");
 const Io = std.Io;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 pub const HostName = @import("net/HostName.zig");
 

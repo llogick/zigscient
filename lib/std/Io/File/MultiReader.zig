@@ -4,7 +4,7 @@ const std = @import("../../std.zig");
 const Io = std.Io;
 const File = Io.File;
 const Allocator = std.mem.Allocator;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 gpa: Allocator,
 streams: *Streams,

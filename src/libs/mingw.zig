@@ -3,7 +3,7 @@ const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const mem = std.mem;
 const path = std.Io.Dir.path;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const log = std.log.scoped(.mingw);
 
 const builtin = @import("builtin");

@@ -5,7 +5,7 @@ const native_os = builtin.os.tag;
 
 const std = @import("../std.zig");
 const Allocator = std.mem.Allocator;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const testing = std.testing;
 
 vector: Vector,

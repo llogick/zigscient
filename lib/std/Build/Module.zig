@@ -1,7 +1,7 @@
 const Module = @This();
 
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const LazyPath = std.Build.LazyPath;
 const Step = std.Build.Step;
 const ArrayList = std.ArrayList;

@@ -1,5 +1,5 @@
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const Source = @import("Preprocessor.zig").Source;
 
 const Tokenizer = @This();

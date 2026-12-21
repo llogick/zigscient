@@ -2,7 +2,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const endian = builtin.cpu.arch.endian();
 const testing = std.testing;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const ptr_size = @sizeOf(usize);
 
 test "type pun signed and unsigned as single pointer" {
@@ -442,7 +442,7 @@ test "write empty array to end" {
     array[5..5].* = .{};
     array[5..5].* = [0]u8{};
     array[5..5].* = [_]u8{};
-    comptime std.lang.assert(std.mem.eql(u8, "hello", &array));
+    comptime std.safety.assert(std.mem.eql(u8, "hello", &array));
 }
 
 fn doublePtrTest() !void {
@@ -525,7 +525,7 @@ test "comptime store of extern struct with void field" {
     comptime {
         var x: extern struct { a: u8, b: void } = undefined;
         x = .{ .a = 123, .b = {} };
-        std.lang.assert(x.a == 123);
+        std.safety.assert(x.a == 123);
     }
 }
 
@@ -533,7 +533,7 @@ test "comptime store of extern struct with void field into array" {
     comptime {
         var x: [3]extern struct { a: u8, b: void } = undefined;
         x[1] = .{ .a = 123, .b = {} };
-        std.lang.assert(x[1].a == 123);
+        std.safety.assert(x[1].a == 123);
     }
 }
 
@@ -541,7 +541,7 @@ test "comptime store of bitpack struct with void field" {
     comptime {
         var x: bitpack struct { a: u8, b: void } = undefined;
         x = .{ .a = 123, .b = {} };
-        std.lang.assert(x.a == 123);
+        std.safety.assert(x.a == 123);
     }
 }
 
@@ -549,7 +549,7 @@ test "comptime store of bitpack struct with void field into array" {
     comptime {
         var x: [3]bitpack struct { a: u8, b: void } = undefined;
         x[1] = .{ .a = 123, .b = {} };
-        std.lang.assert(x[1].a == 123);
+        std.safety.assert(x[1].a == 123);
     }
 }
 
@@ -581,7 +581,7 @@ test "comptime store to extern struct reinterpreted as byte array" {
     const bytes: *[@sizeOf(T)]u8 = @ptrCast(&val);
     @memset(bytes, 0);
 
-    comptime std.lang.assert(val.x == 0);
+    comptime std.safety.assert(val.x == 0);
 }
 
 test "reinterpret sentinel-terminated array as bitpack struct" {

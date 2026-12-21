@@ -9,7 +9,7 @@ const compiler_rt = @import("../compiler_rt.zig");
 const symbol = compiler_rt.symbol;
 
 const abort = std.process.abort;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const expect = std.testing.expect;
 
 /// defined in C as:

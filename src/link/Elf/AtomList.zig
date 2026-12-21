@@ -195,7 +195,7 @@ pub fn fmt(atom_list: AtomList, elf_file: *Elf) std.fmt.Alt(Format, Format.defau
     return .{ .data = .{ .atom_list = atom_list, .elf_file = elf_file } };
 }
 
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const elf = std.elf;
 const log = std.log.scoped(.link);
 const math = std.math;

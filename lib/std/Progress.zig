@@ -9,7 +9,7 @@ const std = @import("std");
 const Io = std.Io;
 const windows = std.os.windows;
 const testing = std.testing;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const posix = std.posix;
 const Writer = Io.Writer;
 

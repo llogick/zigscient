@@ -715,7 +715,7 @@ pub const Instruction = union(Lir.Format) {
 };
 
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const log = std.log.scoped(.format);
 
 const bits = @import("bits.zig");

@@ -427,7 +427,7 @@ pub fn emit(
 
 const std = @import("std");
 const Io = std.Io;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 const build_options = @import("build_options");
 

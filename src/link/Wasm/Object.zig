@@ -7,7 +7,7 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Path = std.Build.Cache.Path;
 const log = std.log.scoped(.object);
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 /// Wasm spec version used for this `Object`
 version: u32,

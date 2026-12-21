@@ -12,7 +12,7 @@ const std = @import("std");
 const Io = std.Io;
 const Writer = std.Io.Writer;
 const Allocator = std.mem.Allocator;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 string_bytes: []const u8,
 /// The first thing in this array is an `ErrorMessageList`.

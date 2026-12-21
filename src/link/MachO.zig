@@ -5236,7 +5236,7 @@ const builtin = @import("builtin");
 
 const std = @import("std");
 const Io = std.Io;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const fs = std.fs;
 const log = std.log.scoped(.link);
 const state_log = std.log.scoped(.link_state);

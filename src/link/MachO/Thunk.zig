@@ -90,7 +90,7 @@ const trampoline_size = 3 * @sizeOf(u32);
 pub const Index = u32;
 
 const aarch64 = @import("../aarch64.zig");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const log = std.log.scoped(.link);
 const macho = std.macho;
 const math = std.math;

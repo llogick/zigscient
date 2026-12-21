@@ -7,7 +7,7 @@ const builtin = @import("builtin");
 const is_le = builtin.target.cpu.arch.endian() == .little;
 
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const Io = std.Io;
 const File = std.Io.File;
 const Writer = std.Io.Writer;

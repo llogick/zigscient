@@ -1,5 +1,5 @@
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const mem = std.mem;
 
 /// Describes how pointer types should be hashed.

@@ -7,7 +7,7 @@
 //! * The build runner communicates with the web interface over a WebSocket connection
 //! * The build runner communicates with `libfuzzer` over a shared memory-mapped file
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 // Check that no WebSocket message type has implicit padding bits. This ensures we never send any
 // undefined bits over the wire, and also helps validate that the layout doesn't differ between, for

@@ -2393,7 +2393,7 @@ const x86_64 = struct {
     }
 };
 
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const build_options = @import("build_options");
 const builtin = @import("builtin");
 const codegen = @import("../../codegen.zig");

@@ -27,7 +27,7 @@ writer: *Writer,
 
 const Serializer = @This();
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const Writer = std.Io.Writer;
 
 pub const Error = Writer.Error;

@@ -1,5 +1,5 @@
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const testing = std.testing;
 
 /// General purpose registers in the SPARCv9 instruction set

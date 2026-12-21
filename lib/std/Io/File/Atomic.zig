@@ -4,7 +4,7 @@ const std = @import("../../std.zig");
 const Io = std.Io;
 const File = std.Io.File;
 const Dir = std.Io.Dir;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 file: File,
 file_basename_hex: u64,

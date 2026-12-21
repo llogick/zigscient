@@ -1075,7 +1075,7 @@ fn body(verify: *Verify, body_insts: []const Air.Inst.Index) Error!void {
 }
 
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const log = std.log.scoped(.air_verify);
 
 const Zcu = @import("../Zcu.zig");

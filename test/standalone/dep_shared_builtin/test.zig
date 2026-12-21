@@ -4,8 +4,8 @@ const root = @import("root");
 const foo = @import("foo");
 
 pub fn main() void {
-    std.lang.assert(root == @This());
-    std.lang.assert(std == foo.std);
-    std.lang.assert(builtin == foo.builtin);
-    std.lang.assert(root == foo.root);
+    std.safety.assert(root == @This());
+    std.safety.assert(std == foo.std);
+    std.safety.assert(builtin == foo.builtin);
+    std.safety.assert(root == foo.root);
 }

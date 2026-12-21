@@ -9,7 +9,7 @@
 const log_f128 = @This();
 
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const float = std.math.float;
 
 pub const log2size = 7;

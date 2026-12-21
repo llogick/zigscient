@@ -1,7 +1,7 @@
 // Based on Go stdlib implementation
 
 const std = @import("../std.zig");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const mem = std.mem;
 const lang = std.lang;
 

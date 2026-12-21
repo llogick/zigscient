@@ -355,7 +355,7 @@ fn emitReloc(
 }
 
 const Air = @import("../../Air.zig");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const mir_log = std.log.scoped(.mir);
 const Instruction = @import("encoding.zig").Instruction;
 const InternPool = @import("../../InternPool.zig");

@@ -9,7 +9,7 @@
 // matched by the grammar. This generated parser is used as an oracle for fuzz testing.
 
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const Io = std.Io;
 const mem = std.mem;
 const Allocator = mem.Allocator;

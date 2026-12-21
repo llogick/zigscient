@@ -7,7 +7,7 @@
 //
 // https://www.aumasson.jp/siphash/siphash.pdf
 const std = @import("../std.zig");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const testing = std.testing;
 const math = std.math;
 const mem = std.mem;

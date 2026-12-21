@@ -1,7 +1,7 @@
 const Disassembler = @This();
 
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const math = std.math;
 
 const bits = @import("bits.zig");

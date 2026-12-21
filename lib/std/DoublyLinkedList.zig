@@ -8,12 +8,11 @@
 //! * Removing an element.
 //! * Inserting a new element before an existing element.
 //! * Pushing or popping an element from the end of the list.
+const DoublyLinkedList = @This();
 
 const std = @import("std.zig");
-const lang = std.lang;
-const assert = lang.assert;
+const assert = std.safety.assert;
 const testing = std.testing;
-const DoublyLinkedList = @This();
 
 first: ?*Node = null,
 last: ?*Node = null,

@@ -3,7 +3,7 @@ const build_options = @import("build_options");
 
 const std = @import("std");
 const Io = std.Io;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const fs = std.fs;
 const mem = std.mem;
 const log = std.log.scoped(.link);

@@ -712,7 +712,7 @@ fn roundParam512(a: usize, b: usize, c: usize, d: usize, e: usize, f: usize, g: 
 
 /// Compute the IV for a truncated version of SHA512 per FIPS 180 Section 5.3.6
 fn truncatedSha512Iv(digest_len: comptime_int) Iv64 {
-    const assert = std.lang.assert;
+    const assert = std.safety.assert;
     comptime assert(digest_len > 1);
     comptime assert(digest_len <= 512);
     comptime assert(digest_len != 384); // NIST specially defines this (see `iv384`)

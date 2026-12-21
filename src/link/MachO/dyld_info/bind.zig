@@ -688,7 +688,7 @@ fn done(writer: *std.Io.Writer) !void {
     try writer.writeByte(macho.BIND_OPCODE_DONE);
 }
 
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const log = std.log.scoped(.link_dyld_info);
 const macho = std.macho;
 const mem = std.mem;

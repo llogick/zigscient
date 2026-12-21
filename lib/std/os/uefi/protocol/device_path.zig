@@ -3,7 +3,7 @@ const mem = std.mem;
 const uefi = std.os.uefi;
 const Allocator = mem.Allocator;
 const Guid = uefi.Guid;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 // All Device Path Nodes are byte-packed and may appear on any byte boundary.
 // All code references to device path nodes must assume all fields are unaligned.

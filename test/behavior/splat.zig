@@ -2,7 +2,7 @@ const builtin = @import("builtin");
 
 const std = @import("std");
 const expect = std.testing.expect;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 test "@splat array" {
     if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;

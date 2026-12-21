@@ -1,5 +1,5 @@
 const std = @import("../std.zig");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 pub const int = @import("big/int.zig");
 pub const Limb = usize;

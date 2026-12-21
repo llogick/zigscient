@@ -11,7 +11,7 @@ const std = @import("../../std.zig");
 const Io = std.Io;
 const IpAddress = Io.net.IpAddress;
 const Ip6Address = Io.net.Ip6Address;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const Stream = Io.net.Stream;
 
 /// Externally managed memory. Already checked to be valid.

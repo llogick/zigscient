@@ -1,6 +1,6 @@
 const std = @import("std");
 const testing = std.testing;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const maxInt = std.math.maxInt;
 const minInt = std.math.minInt;
 

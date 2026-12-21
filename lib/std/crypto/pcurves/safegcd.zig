@@ -1,7 +1,7 @@
 //! Modular inversion using safegcd (https://eprint.iacr.org/2019/266)
 
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const mulWide = std.math.mulWide;
 const timing_safe = std.crypto.timing_safe;
 

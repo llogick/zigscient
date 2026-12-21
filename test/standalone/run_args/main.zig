@@ -5,7 +5,7 @@ pub fn main(init: std.process.Init) !void {
     const arena = init.arena.allocator();
 
     var iter = try init.minimal.args.iterateAllocator(arena);
-    std.lang.assert(iter.skip());
+    std.safety.assert(iter.skip());
     while (iter.next()) |arg| {
         const path_prefix = "path^";
         const path_suffix = "$";

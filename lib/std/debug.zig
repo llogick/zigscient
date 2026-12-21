@@ -444,22 +444,14 @@ test dumpHexFallible {
 /// The pointer through which a `cpu_context.Native` is received from callers of stack tracing logic.
 pub const CpuContextPtr = if (cpu_context.Native == noreturn) noreturn else *const cpu_context.Native;
 
-/// Deprecated; to be removed after tagging 0.18.0
-pub const assert = std.lang.assert;
+/// Deprecated; remove after tagging 0.18.0
+pub const assert = std.safety.assert;
 
-/// Invokes detectable illegal behavior when the provided slice is not mapped
-/// or lacks read permissions.
-pub fn assertReadable(slice: []const volatile u8) void {
-    if (!runtime_safety) return;
-    for (slice) |*byte| _ = byte.*;
-}
+/// Deprecated; use `std.safety.assertReadable`.
+pub const assertReadable = std.safety.assertReadable;
 
-/// Invokes detectable illegal behavior when the provided array is not aligned
-/// to the provided amount.
-pub fn assertAligned(ptr: anytype, comptime alignment: std.mem.Alignment) void {
-    const aligned_ptr: *align(alignment.toByteUnits()) const anyopaque = @ptrCast(@alignCast(ptr));
-    _ = aligned_ptr;
-}
+/// Deprecated; use `std.safety.assertAligned`.
+pub const assertAligned = std.safety.assertAligned;
 
 /// Equivalent to `@panic` but with a formatted message.
 pub fn panic(comptime format: []const u8, args: anytype) noreturn {
@@ -633,7 +625,7 @@ pub const StackTrace = struct {
     /// included in this slice. Instead, when printing the stack trace, the source locations of
     /// inline calls should be read from debug information and the corresponding "inline frames"
     /// printed in the appropriate locations.
-    return_addresses: []usize,
+    return_addresses: []const usize,
     /// Indicates whether any stack frames were omitted from `return_addresses`.
     skipped: SkippedAddresses,
 };
@@ -855,6 +847,85 @@ pub const FormatStackTrace = struct {
         try writeStackTrace(&fst.stack_trace, &terminal);
     }
 };
+
+/// A stack trace of at most `frames_len` frames, stored inline, for embedding in a value which
+/// wants to remember where something was done to it: where a lock was taken, where a resource
+/// was allocated, and so on.
+///
+/// Unlike `StackTrace`, which borrows a buffer, this type owns its addresses, so it may be
+/// copied and kept for as long as the value holding it lives. `frames_len` of 0 makes the type
+/// zero-sized and every method a no-op, which is how a caller compiles the tracing out.
+pub fn CapturedStackTrace(comptime frames_len: usize) type {
+    return struct {
+        /// Return addresses, innermost first, zero padded.
+        addresses: [frames_len]usize align(if (frames_len == 0) 1 else @alignOf(usize)),
+
+        const Capture = @This();
+
+        /// The maximum number of frames this type can hold.
+        pub const len = frames_len;
+
+        pub const empty: Capture = .{ .addresses = @splat(0) };
+
+        /// `capture` as a single expression, for initializing a field.
+        pub fn captured(ret_addr: usize) Capture {
+            var c: Capture = .empty;
+            c.capture(ret_addr);
+            return c;
+        }
+
+        /// Capture the current stack trace, ignoring all frames up to and including `ret_addr`.
+        /// Pass `@returnAddress()` from the public entry point so that the intermediate bookkeeping
+        /// code is omitted from the trace.
+        pub fn capture(c: *Capture, ret_addr: usize) void {
+            if (frames_len == 0) return;
+            const st = captureCurrentStackTrace(.{ .first_address = ret_addr }, &c.addresses);
+            // Zero the unused frames to indicate the end of the trace.
+            @memset(c.addresses[@min(st.return_addresses.len, frames_len)..], 0);
+        }
+
+        /// The captured addresses as a `StackTrace`, for use with `writeStackTrace` and
+        /// `dumpStackTrace`.
+        pub fn stackTrace(c: *const Capture) StackTrace {
+            if (frames_len == 0) return .{ .return_addresses = &.{}, .skipped = .unknown };
+            const n = mem.indexOfScalar(usize, &c.addresses, 0) orelse frames_len;
+            return .{
+                .return_addresses = c.addresses[0..n],
+                .skipped = if (n < frames_len) .none else .unknown,
+            };
+        }
+
+        /// Formats the captured trace, annotated with source locations, for use with `{f}`.
+        pub fn fmt(c: *const Capture) FormatStackTrace {
+            return .{
+                .stack_trace = c.stackTrace(),
+                .terminal_mode = std.log.terminalMode(),
+            };
+        }
+    };
+}
+
+test CapturedStackTrace {
+    const empty: CapturedStackTrace(6) = .empty;
+    try testing.expectEqual(0, empty.stackTrace().return_addresses.len);
+
+    // How many frames are actually captured, if any, depends on the target, the optimization mode,
+    // and the unwind information available at runtime; an empty trace is a valid result here, as
+    // noted on `sys_can_stack_trace`. What is checked is that whatever `captureCurrentStackTrace`
+    // returned round-trips through the inline buffer.
+    const captured: CapturedStackTrace(6) = .captured(@returnAddress());
+    const st = captured.stackTrace();
+    try testing.expect(st.return_addresses.len <= CapturedStackTrace(6).len);
+    for (st.return_addresses) |addr| try testing.expect(addr != 0);
+    // Frames past the end of the trace are zeroed, which is how the end is found again.
+    for (captured.addresses[st.return_addresses.len..]) |addr| try testing.expectEqual(0, addr);
+
+    // Zero frames is zero-sized and inert.
+    try testing.expectEqual(0, @sizeOf(CapturedStackTrace(0)));
+    var none: CapturedStackTrace(0) = .empty;
+    none.capture(@returnAddress());
+    try testing.expectEqual(0, none.stackTrace().return_addresses.len);
+}
 
 /// Write a previously captured error return trace to `writer`, annotated with source locations.
 pub fn writeErrorReturnTrace(et: *const std.lang.StackTrace, t: *Io.Terminal) Writer.Error!void {
@@ -1900,79 +1971,8 @@ pub fn ConfigurableTrace(comptime size: usize, comptime stack_frame_count: usize
     };
 }
 
-pub const SafetyLock = struct {
-    state: State = if (runtime_safety) .unlocked else .unknown,
-
-    pub const State = if (runtime_safety) enum(usize) {
-        unlocked = 0,
-        exclusive = math.maxInt(usize),
-        _, // shared lock count
-
-        fn isShared(state: State) bool {
-            return switch (state) {
-                _ => true,
-                else => false,
-            };
-        }
-    } else enum { unknown };
-
-    /// Exclusive. Use when mutating data.
-    pub fn lock(l: *SafetyLock) void {
-        if (!runtime_safety) return;
-        assert(l.state == .unlocked);
-        l.state = .exclusive;
-    }
-
-    pub fn unlock(l: *SafetyLock) void {
-        if (!runtime_safety) return;
-        assert(l.state == .exclusive);
-        l.state = .unlocked;
-    }
-
-    /// Use when consuming data in a read-only manner.
-    pub fn lockShared(l: *SafetyLock) void {
-        if (!runtime_safety) return;
-        assert(l.state != .exclusive);
-        l.state = @fromBackingInt(@backingInt(l.state) + 1);
-        assert(l.state.isShared()); // Catch overflow to `exclusive`.
-    }
-
-    pub fn unlockShared(l: *SafetyLock) void {
-        if (!runtime_safety) return;
-        assert(l.state.isShared());
-        l.state = @fromBackingInt(@backingInt(l.state) - 1);
-    }
-
-    pub fn assertUnlocked(l: SafetyLock) void {
-        if (!runtime_safety) return;
-        assert(l.state == .unlocked);
-    }
-
-    pub fn assertLocked(l: SafetyLock) void {
-        if (!runtime_safety) return;
-        assert(l.state == .exclusive);
-    }
-
-    pub fn assertLockedShared(l: SafetyLock) void {
-        if (!runtime_safety) return;
-        assert(l.state.isShared());
-    }
-};
-
-test SafetyLock {
-    var safety_lock: SafetyLock = .{};
-    safety_lock.assertUnlocked();
-    safety_lock.lock();
-    safety_lock.assertLocked();
-    safety_lock.unlock();
-    safety_lock.assertUnlocked();
-    safety_lock.lockShared();
-    safety_lock.assertLockedShared();
-    for (0..3) |_| safety_lock.lockShared();
-    safety_lock.assertLockedShared();
-    for (0..4) |_| safety_lock.unlockShared();
-    safety_lock.assertUnlocked();
-}
+/// Deprecated; use `std.safety.Lock`.
+pub const SafetyLock = std.safety.ConfigurableLock(.{ .thread_safe = false, .stack_trace_frames = 0 }, .{});
 
 /// Detect whether the program is being executed in the Valgrind virtual machine.
 ///

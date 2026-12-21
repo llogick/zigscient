@@ -1,6 +1,6 @@
 const std = @import("std");
 const builtin = @import("builtin");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const expect = std.testing.expect;
 
 test "flags in bitpack union" {

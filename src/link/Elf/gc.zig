@@ -177,7 +177,7 @@ const Level = struct {
 var track_live_level: Level = .{};
 
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const elf = std.elf;
 const gc_track_live_log = std.log.scoped(.gc_track_live);
 const mem = std.mem;

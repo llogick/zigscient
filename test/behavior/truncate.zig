@@ -3,7 +3,7 @@ const math = std.math;
 const maxInt = math.maxInt;
 const minInt = math.minInt;
 const builtin = @import("builtin");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const expect = std.testing.expect;
 
 test "truncate u0 to larger integer allowed and has comptime-known result" {

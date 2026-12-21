@@ -86,7 +86,7 @@ const StackTrace = std.debug.StackTrace;
 const std = @import("std");
 const log = std.log.scoped(.DebugAllocator);
 const math = std.math;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const mem = std.mem;
 const Allocator = std.mem.Allocator;
 

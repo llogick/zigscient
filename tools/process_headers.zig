@@ -17,7 +17,7 @@ const Dir = std.Io.Dir;
 const Arch = std.Target.Cpu.Arch;
 const Abi = std.Target.Abi;
 const OsTag = std.Target.Os.Tag;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const Blake3 = std.crypto.hash.Blake3;
 
 const LibCTarget = struct {

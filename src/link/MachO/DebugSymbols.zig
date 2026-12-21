@@ -2,7 +2,7 @@ const DebugSymbols = @This();
 
 const std = @import("std");
 const Io = std.Io;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const fs = std.fs;
 const log = std.log.scoped(.link_dsym);
 const macho = std.macho;

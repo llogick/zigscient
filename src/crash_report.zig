@@ -54,7 +54,7 @@ pub const AnalyzeBody = if (enabled) struct {
         current = ab;
     }
     pub fn pop(ab: *AnalyzeBody) void {
-        std.lang.assert(current.? == ab); // `Sema.analyzeBodyInner` did not match push/pop calls
+        std.safety.assert(current.? == ab); // `Sema.analyzeBodyInner` did not match push/pop calls
         current = ab.parent;
     }
 } else struct {
@@ -70,11 +70,11 @@ pub const CodegenFunc = if (enabled) struct {
     func_index: InternPool.Index,
     threadlocal var current: ?CodegenFunc = null;
     pub fn start(zcu: *const Zcu, func_index: InternPool.Index) void {
-        std.lang.assert(current == null);
+        std.safety.assert(current == null);
         current = .{ .zcu = zcu, .func_index = func_index };
     }
     pub fn stop(func_index: InternPool.Index) void {
-        std.lang.assert(current.?.func_index == func_index);
+        std.safety.assert(current.?.func_index == func_index);
         current = null;
     }
 } else struct {
@@ -88,11 +88,11 @@ pub const LinkerOp = if (enabled) struct {
     lf: *link.File,
     threadlocal var current: ?LinkerOp = null;
     pub fn start(lf: *link.File) void {
-        std.lang.assert(current == null);
+        std.safety.assert(current == null);
         current = .{ .lf = lf };
     }
     pub fn stop(lf: *link.File) void {
-        std.lang.assert(current.?.lf == lf);
+        std.safety.assert(current.?.lf == lf);
         current = null;
     }
 } else struct {

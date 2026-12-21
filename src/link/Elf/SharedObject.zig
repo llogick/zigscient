@@ -2,7 +2,7 @@ const SharedObject = @This();
 
 const std = @import("std");
 const Io = std.Io;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const elf = std.elf;
 const log = std.log.scoped(.elf);
 const mem = std.mem;

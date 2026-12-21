@@ -1,5 +1,5 @@
 const std = @import("std.zig");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const testing = std.testing;
 const Order = std.math.Order;
 

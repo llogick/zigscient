@@ -533,7 +533,7 @@ pub fn writeRelocs(macho_file: *MachO, code: []u8, relocs: []macho.relocation_in
     assert(relocs.len == i);
 }
 
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const leb = std.leb;
 const macho = std.macho;
 const math = std.math;

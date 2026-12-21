@@ -10,7 +10,7 @@
 
 comptime {
     // This file should only be referenced when debug extensions are enabled.
-    std.lang.assert(@import("build_options").enable_debug_extensions and !@import("builtin").single_threaded);
+    std.safety.assert(@import("build_options").enable_debug_extensions and !@import("builtin").single_threaded);
 }
 
 zcu: *Zcu,

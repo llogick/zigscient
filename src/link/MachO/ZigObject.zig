@@ -1723,7 +1723,7 @@ const x86_64 = struct {
     }
 };
 
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const builtin = @import("builtin");
 const codegen = @import("../../codegen.zig");
 const dev = @import("../../dev.zig");

@@ -3,7 +3,7 @@
 //! For now this only implements medium/low code model with absolute addressing.
 //! TODO add support for other code models.
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const log = std.log.scoped(.codegen);
 const math = std.math;
 const mem = std.mem;

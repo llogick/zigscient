@@ -1,7 +1,7 @@
 //! This module contains utilities and data structures for working with enums.
 
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const testing = std.testing;
 
 /// Increment this value when adding APIs that add single backwards branches.

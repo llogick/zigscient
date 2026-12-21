@@ -29,10 +29,10 @@ pub fn main(init: std.process.Init) !void {
     defer gpa.free(tmp_relative_path);
 
     // Clear PATH
-    std.lang.assert(SetEnvironmentVariableW(utf16Literal("PATH"), null).toBool());
+    std.safety.assert(SetEnvironmentVariableW(utf16Literal("PATH"), null).toBool());
 
     // Set PATHEXT to something predictable
-    std.lang.assert(SetEnvironmentVariableW(utf16Literal("PATHEXT"), utf16Literal(".COM;.EXE;.BAT;.CMD;.JS")).toBool());
+    std.safety.assert(SetEnvironmentVariableW(utf16Literal("PATHEXT"), utf16Literal(".COM;.EXE;.BAT;.CMD;.JS")).toBool());
 
     // No PATH, so it should fail to find anything not in the cwd
     try testExecError(error.FileNotFound, gpa, io, "something_missing");
@@ -40,7 +40,7 @@ pub fn main(init: std.process.Init) !void {
     // make sure we don't get error.BadPath traversing out of cwd with a relative path
     try testExecError(error.FileNotFound, gpa, io, "..\\.\\.\\.\\\\..\\more_missing");
 
-    std.lang.assert(SetEnvironmentVariableW(utf16Literal("PATH"), tmp_absolute_path_w).toBool());
+    std.safety.assert(SetEnvironmentVariableW(utf16Literal("PATH"), tmp_absolute_path_w).toBool());
 
     // Move hello.exe into the tmp dir which is now added to the path
     try Io.Dir.cwd().copyFile(hello_exe_cache_path, tmp_dir, "hello.exe", io, .{});
@@ -120,7 +120,7 @@ pub fn main(init: std.process.Init) !void {
     const something_subdir_abs_path = try std.mem.concatWithSentinel(gpa, u16, &.{ tmp_absolute_path_w, utf16Literal("\\something") }, 0);
     defer gpa.free(something_subdir_abs_path);
 
-    std.lang.assert(SetEnvironmentVariableW(utf16Literal("PATH"), something_subdir_abs_path).toBool());
+    std.safety.assert(SetEnvironmentVariableW(utf16Literal("PATH"), something_subdir_abs_path).toBool());
 
     // Now trying to execute goodbye should give error.InvalidExe since it's the original
     // error that we got when trying within the cwd
@@ -157,12 +157,12 @@ pub fn main(init: std.process.Init) !void {
     defer gpa.free(denormed_something_subdir_wtf8);
 
     // clear the path to ensure that the match comes from the cwd
-    std.lang.assert(SetEnvironmentVariableW(utf16Literal("PATH"), null).toBool());
+    std.safety.assert(SetEnvironmentVariableW(utf16Literal("PATH"), null).toBool());
 
     try testExecWithCwd(gpa, io, "goodbye", denormed_something_subdir_wtf8, "hello from exe\n");
 
     // normalization should also work if the non-normalized path is found in the PATH var.
-    std.lang.assert(SetEnvironmentVariableW(utf16Literal("PATH"), denormed_something_subdir_abs_path).toBool());
+    std.safety.assert(SetEnvironmentVariableW(utf16Literal("PATH"), denormed_something_subdir_abs_path).toBool());
     try testExec(gpa, io, "goodbye", "hello from exe\n");
 
     // now make sure we can launch executables "outside" of the cwd
@@ -173,7 +173,7 @@ pub fn main(init: std.process.Init) !void {
     try std.process.setCurrentDir(io, subdir_cwd);
 
     // clear the PATH again
-    std.lang.assert(SetEnvironmentVariableW(utf16Literal("PATH"), null).toBool());
+    std.safety.assert(SetEnvironmentVariableW(utf16Literal("PATH"), null).toBool());
 
     // while we're at it make sure non-windows separators work fine
     try testExec(gpa, io, "../hello", "hello from exe\n");

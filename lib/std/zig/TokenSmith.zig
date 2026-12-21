@@ -3,7 +3,7 @@
 const TokenSmith = @This();
 
 const std = @import("../std.zig");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const Smith = std.testing.Smith;
 const Token = std.zig.Token;
 const TokenList = std.zig.Ast.TokenList;

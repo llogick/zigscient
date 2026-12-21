@@ -1,6 +1,6 @@
 const std = @import("std.zig");
 const debug = std.debug;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const testing = std.testing;
 const mem = std.mem;
 const math = std.math;

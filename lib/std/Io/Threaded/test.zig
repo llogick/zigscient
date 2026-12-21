@@ -5,7 +5,7 @@ const builtin = @import("builtin");
 const std = @import("std");
 const Io = std.Io;
 const testing = std.testing;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const windows = std.os.windows;
 
 test "concurrent vs main prevents deadlock via oversubscription" {

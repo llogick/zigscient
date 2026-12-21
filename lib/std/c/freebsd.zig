@@ -1,6 +1,6 @@
 const builtin = @import("builtin");
 const std = @import("../std.zig");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 const PATH_MAX = std.c.PATH_MAX;
 const blkcnt_t = std.c.blkcnt_t;

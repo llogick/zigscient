@@ -5,13 +5,13 @@ const RegisterManagerFn = @import("../../register_manager.zig").RegisterManager;
 const Type = @import("../../Type.zig");
 const InternPool = @import("../../InternPool.zig");
 const Zcu = @import("../../Zcu.zig");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 pub const Class = enum { memory, byval, integer, double_integer, fields };
 
 pub fn classifyType(ty: Type, zcu: *Zcu) Class {
     const target = zcu.getTarget();
-    std.lang.assert(ty.hasRuntimeBits(zcu));
+    std.safety.assert(ty.hasRuntimeBits(zcu));
 
     const max_byval_size = target.ptrBitWidth() * 2;
     switch (ty.zigTypeTag(zcu)) {
@@ -34,7 +34,7 @@ pub fn classifyType(ty: Type, zcu: *Zcu) Class {
                     field_count += 1;
                     if (field_count > 2) break :fields;
                 }
-                std.lang.assert(field_count > 0 and field_count <= 2);
+                std.safety.assert(field_count > 0 and field_count <= 2);
                 if (any_fp) return .fields;
             }
 
@@ -76,11 +76,11 @@ pub fn classifyType(ty: Type, zcu: *Zcu) Class {
             return .integer;
         },
         .optional => {
-            std.lang.assert(ty.isPtrLikeOptional(zcu));
+            std.safety.assert(ty.isPtrLikeOptional(zcu));
             return .byval;
         },
         .pointer => {
-            std.lang.assert(!ty.isSlice(zcu));
+            std.safety.assert(!ty.isSlice(zcu));
             return .byval;
         },
         .error_union,

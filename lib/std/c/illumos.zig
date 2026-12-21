@@ -1,6 +1,6 @@
 const builtin = @import("builtin");
 const std = @import("../std.zig");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const SO = std.c.SO;
 const fd_t = std.c.fd_t;
 const gid_t = std.c.gid_t;

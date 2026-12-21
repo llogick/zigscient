@@ -2,7 +2,7 @@
 const print = std.debug.print;
 const std = @import("std");
 const os = std.os;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 // Custom error set definition:
 const ExampleErrorSet = error{

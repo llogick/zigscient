@@ -225,7 +225,7 @@ const builtin = @import("builtin");
 const Type = @import("../../Type.zig");
 const bits = @import("bits.zig");
 
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 const Register = bits.Register;
 const CSR = bits.CSR;

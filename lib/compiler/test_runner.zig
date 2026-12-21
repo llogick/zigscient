@@ -5,7 +5,7 @@ const std = @import("std");
 const Io = std.Io;
 const fatal = std.process.fatal;
 const testing = std.testing;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const panic = std.debug.panic;
 const fuzz_abi = std.Build.abi.fuzz;
 

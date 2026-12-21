@@ -1,7 +1,7 @@
 const builtin = @import("builtin");
 const std = @import("std");
 const testing = std.testing;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const expect = testing.expect;
 
 test "passing an optional integer as a parameter" {

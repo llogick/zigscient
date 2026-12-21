@@ -8,7 +8,7 @@ const Sha256 = std.crypto.hash.sha2.Sha256;
 const lzma2 = std.compress.lzma2;
 const Writer = std.Io.Writer;
 const Reader = std.Io.Reader;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 /// Underlying compressed data stream to pull bytes from.
 input: *Reader,

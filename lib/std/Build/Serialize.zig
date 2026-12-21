@@ -4,7 +4,7 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Configuration = std.Build.Configuration;
 const Step = std.Build.Step;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const log = std.log;
 
 arena: Allocator,

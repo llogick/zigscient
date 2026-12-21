@@ -4,7 +4,7 @@ const std = @import("std");
 const Io = std.Io;
 const Configuration = std.Build.Configuration;
 const Cache = std.Build.Cache;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 const Step = @import("../Step.zig");
 const Maker = @import("../../Maker.zig");

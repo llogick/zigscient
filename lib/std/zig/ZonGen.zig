@@ -1,7 +1,7 @@
 //! Ingests an `Ast` and produces a `Zoir`.
 
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const mem = std.mem;
 const Allocator = mem.Allocator;
 const StringIndexAdapter = std.hash_map.StringIndexAdapter;

@@ -1,7 +1,7 @@
 const builtin = @import("builtin");
 
 const std = @import("../../std.zig");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const mem = std.mem;
 const debug = std.debug;
 

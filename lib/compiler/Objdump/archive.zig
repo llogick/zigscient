@@ -523,7 +523,7 @@ const CoffMember = struct {
 };
 
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const Io = std.Io;
 
 const Objdump = @import("../Objdump.zig");

@@ -15,7 +15,7 @@
 const Parse = @This();
 
 const std = @import("../std.zig");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const Allocator = std.mem.Allocator;
 const Ast = std.zig.Ast;
 const AstError = std.zig.Ast.Error;

@@ -3,7 +3,7 @@ const builtin = @import("builtin");
 const std = @import("std.zig");
 const AtomicOrder = std.builtin.AtomicOrder;
 const testing = std.testing;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 /// This is a thin wrapper around a primitive value to prevent accidental data races.
 pub fn Value(comptime T: type) type {

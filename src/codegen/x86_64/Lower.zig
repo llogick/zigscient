@@ -665,7 +665,7 @@ fn pushPopRegList(lower: *Lower, comptime mnemonic: Mnemonic, inst: Mir.Inst) Er
 const page_size: i32 = 1 << 12;
 
 const abi = @import("abi.zig");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const bits = @import("bits.zig");
 const codegen = @import("../../codegen.zig");
 const encoder = @import("encoder.zig");

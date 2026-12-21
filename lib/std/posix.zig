@@ -15,7 +15,7 @@ const Io = std.Io;
 const mem = std.mem;
 const maxInt = std.math.maxInt;
 const cast = std.math.cast;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const page_size_min = std.heap.page_size_min;
 
 test {

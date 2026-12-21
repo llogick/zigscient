@@ -1,5 +1,5 @@
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const debug = std.debug;
 const ArenaAllocator = std.heap.ArenaAllocator;
 const StringArrayHashMap = std.array_hash_map.String;

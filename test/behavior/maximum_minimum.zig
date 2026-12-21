@@ -1,7 +1,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const mem = std.mem;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const expect = std.testing.expect;
 const expectEqual = std.testing.expectEqual;
 

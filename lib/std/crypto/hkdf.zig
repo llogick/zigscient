@@ -1,5 +1,5 @@
 const std = @import("../std.zig");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const hmac = std.crypto.auth.hmac;
 const mem = std.mem;
 

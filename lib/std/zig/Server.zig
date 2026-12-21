@@ -2,7 +2,7 @@ const Server = @This();
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const Cache = std.Build.Cache;
 const OutMessage = std.zig.Server.Message;
 const InMessage = std.zig.Client.Message;

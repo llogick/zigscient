@@ -1,5 +1,5 @@
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 /// "Usual arithmetic conversions" from C11 standard 6.3.1.8
 pub fn ArithmeticConversion(comptime A: type, comptime B: type) type {

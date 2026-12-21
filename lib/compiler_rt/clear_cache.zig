@@ -4,7 +4,7 @@ const os = builtin.os.tag;
 
 const std = @import("std");
 const symbol = compiler_rt.symbol;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 const compiler_rt = @import("../compiler_rt.zig");
 

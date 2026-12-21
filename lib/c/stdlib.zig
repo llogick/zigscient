@@ -1,7 +1,7 @@
 const builtin = @import("builtin");
 
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const div_t = std.c.div_t;
 const ldiv_t = std.c.ldiv_t;
 const lldiv_t = std.c.lldiv_t;

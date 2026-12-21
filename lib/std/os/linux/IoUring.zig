@@ -6,7 +6,7 @@ const is_linux = builtin.os.tag == .linux;
 const std = @import("../../std.zig");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const posix = std.posix;
 const linux = std.os.linux;
 const testing = std.testing;

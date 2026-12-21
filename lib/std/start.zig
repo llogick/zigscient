@@ -6,7 +6,7 @@ const native_os = builtin.os.tag;
 const is_wasm = native_arch.isWasm();
 
 const std = @import("std.zig");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const uefi = std.os.uefi;
 const elf = std.elf;
 

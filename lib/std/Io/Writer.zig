@@ -4,7 +4,7 @@ const builtin = @import("builtin");
 const native_endian = builtin.target.cpu.arch.endian();
 
 const std = @import("../std.zig");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const Limit = std.Io.Limit;
 const File = std.Io.File;
 const testing = std.testing;

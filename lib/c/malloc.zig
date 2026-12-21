@@ -15,7 +15,7 @@
 const builtin = @import("builtin");
 
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const Alignment = std.mem.Alignment;
 const alignment_bytes = @max(@alignOf(std.c.max_align_t), @sizeOf(Header));
 const alignment: Alignment = .fromByteUnits(alignment_bytes);

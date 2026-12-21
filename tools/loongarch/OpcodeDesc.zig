@@ -131,7 +131,7 @@ pub const Slot = bitpack struct {
     payload: Slot.Payload,
 
     comptime {
-        std.lang.assert(@sizeOf(Slot) == 4);
+        std.safety.assert(@sizeOf(Slot) == 4);
     }
 
     const Payload = bitpack union {

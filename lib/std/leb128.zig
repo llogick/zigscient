@@ -1,5 +1,5 @@
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const testing = std.testing;
 
 /// The minimum number of bytes required to write `value` as a LEB128.

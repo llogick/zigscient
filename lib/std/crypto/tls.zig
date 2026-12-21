@@ -34,7 +34,7 @@ const std = @import("../std.zig");
 const Tls = @This();
 const mem = std.mem;
 const crypto = std.crypto;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 pub const Client = @import("tls/Client.zig");
 

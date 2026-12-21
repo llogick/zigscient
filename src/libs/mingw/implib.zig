@@ -611,7 +611,7 @@ fn getImportDescriptor(
     symbol_names_for_import_lib[0] = duped_symbol_name;
 
     // Confirm byte length was calculated exactly correctly
-    std.lang.assert(writer.end == bytes.len);
+    std.safety.assert(writer.end == bytes.len);
     return .{
         .bytes = bytes,
         .name = module_import_name,
@@ -701,7 +701,7 @@ fn getNullImportDescriptor(
     symbol_names_for_import_lib[0] = duped_symbol_name;
 
     // Confirm byte length was calculated exactly correctly
-    std.lang.assert(writer.end == bytes.len);
+    std.safety.assert(writer.end == bytes.len);
     return .{
         .bytes = bytes,
         .name = module_import_name,
@@ -814,7 +814,7 @@ fn getNullThunk(
     symbol_names_for_import_lib[0] = duped_symbol_name;
 
     // Confirm byte length was calculated exactly correctly
-    std.lang.assert(writer.end == bytes.len);
+    std.safety.assert(writer.end == bytes.len);
     return .{
         .bytes = bytes,
         .name = module_import_name,
@@ -948,7 +948,7 @@ fn getWeakExternal(
     writer.writeByte(0) catch unreachable;
 
     // Confirm byte length was calculated exactly correctly
-    std.lang.assert(writer.end == bytes.len);
+    std.safety.assert(writer.end == bytes.len);
     return .{
         .bytes = bytes,
         .name = module_import_name,
@@ -1012,7 +1012,7 @@ fn getShortImport(
     }
 
     // Confirm byte length was calculated exactly correctly
-    std.lang.assert(writer.end == bytes.len);
+    std.safety.assert(writer.end == bytes.len);
     return .{
         .bytes = bytes,
         .name = module_import_name,
@@ -1086,7 +1086,7 @@ const StringTable = struct {
     }
 
     pub fn get(self: StringTable, offset: u32) []const u8 {
-        std.lang.assert(offset < self.data.items.len);
+        std.safety.assert(offset < self.data.items.len);
         return std.mem.sliceTo(@as([*:0]const u8, @ptrCast(self.data.items.ptr + offset)), 0);
     }
 

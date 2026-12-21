@@ -16,7 +16,7 @@ const TokenIndex = std.zig.Ast.TokenIndex;
 const Base = std.zig.number_literal.Base;
 const StrLitErr = std.zig.string_literal.Error;
 const NumberLiteralError = std.zig.number_literal.Error;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const ArrayList = std.ArrayList;
 const ArenaAllocator = std.heap.ArenaAllocator;
 

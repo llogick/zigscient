@@ -639,7 +639,7 @@ fn invalid(comptime fmt: []const u8, args: anytype) error{LivenessInvalid} {
 }
 
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const log = std.log.scoped(.liveness_verify);
 
 const Air = @import("../../Air.zig");

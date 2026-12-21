@@ -3,7 +3,7 @@ const Tokenizer = @This();
 const std = @import("std");
 const Io = std.Io;
 const testing = std.testing;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const Allocator = std.mem.Allocator;
 
 index: usize = 0,

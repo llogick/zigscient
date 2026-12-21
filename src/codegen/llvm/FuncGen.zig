@@ -8619,7 +8619,7 @@ const mips_clobber_overrides = std.StaticStringMap(enum {
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Builder = std.zig.llvm.Builder;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const math = std.math;
 
 const aarch64_c_abi = @import("../aarch64/abi.zig");

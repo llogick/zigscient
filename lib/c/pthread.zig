@@ -2,7 +2,7 @@ const builtin = @import("builtin");
 
 const std = @import("std");
 const c = std.c;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 const symbol = @import("../c.zig").symbol;
 

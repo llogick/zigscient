@@ -18,7 +18,7 @@ const builtin = @import("builtin");
 
 const std = @import("std.zig");
 const math = std.math;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const Allocator = std.mem.Allocator;
 const Alignment = std.mem.Alignment;
 

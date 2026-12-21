@@ -7,7 +7,7 @@ const is_windows = builtin.os.tag == .windows;
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const linux = std.os.linux;
 const windows = std.os.windows;
 

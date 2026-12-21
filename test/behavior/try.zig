@@ -1,6 +1,6 @@
 const std = @import("std");
 const builtin = @import("builtin");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const expect = std.testing.expect;
 
 test "try on error union" {
@@ -122,7 +122,7 @@ test "'return try' through conditional" {
 
     {
         const result = try comptime S.get(true);
-        comptime std.lang.assert(result == 123);
+        comptime std.safety.assert(result == 123);
     }
 }
 

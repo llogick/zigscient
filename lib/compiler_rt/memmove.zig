@@ -2,7 +2,7 @@ const std = @import("std");
 const compiler_rt = @import("../compiler_rt.zig");
 const symbol = compiler_rt.symbol;
 const builtin = @import("builtin");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const memcpy = @import("memcpy.zig");
 
 const Element = compiler_rt.PreferredLoadStoreElement;

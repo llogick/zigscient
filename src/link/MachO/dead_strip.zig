@@ -204,7 +204,7 @@ const Level = struct {
 
 var track_live_level: Level = .{};
 
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const build_options = @import("build_options");
 const log = std.log.scoped(.dead_strip);
 const macho = std.macho;

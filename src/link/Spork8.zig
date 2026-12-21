@@ -5,7 +5,7 @@ const build_options = @import("build_options");
 const std = @import("std");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const Path = std.Build.Cache.Path;
 const log = std.log.scoped(.link);
 

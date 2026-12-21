@@ -1,7 +1,7 @@
 const builtin = @import("builtin");
 
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const crypto = std.crypto;
 const asn1 = crypto.codecs.asn1;
 const fmt = std.fmt;

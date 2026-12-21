@@ -6,7 +6,7 @@
 
 const std = @import("std");
 const Target = std.Target;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 const Type = @import("../../Type.zig");
 const Zcu = @import("../../Zcu.zig");

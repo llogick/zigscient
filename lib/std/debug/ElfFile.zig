@@ -3,7 +3,7 @@
 const ElfFile = @This();
 
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const Io = std.Io;
 const Endian = std.builtin.Endian;
 const Dwarf = std.debug.Dwarf;

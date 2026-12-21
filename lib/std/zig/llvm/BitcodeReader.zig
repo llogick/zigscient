@@ -1,7 +1,7 @@
 const BitcodeReader = @This();
 
 const std = @import("../../std.zig");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 allocator: std.mem.Allocator,
 record_arena: std.heap.ArenaAllocator.State,

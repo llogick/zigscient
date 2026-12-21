@@ -5,7 +5,7 @@ const std = @import("std");
 const Io = std.Io;
 const fatal = std.process.fatal;
 const Path = std.Build.Cache.Path;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const SeenPcsHeader = std.Build.abi.fuzz.SeenPcsHeader;
 
 pub fn main(init: std.process.Init) !void {

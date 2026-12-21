@@ -170,7 +170,7 @@ fn formatRelocType(ctx: FormatRelocTypeCtx, writer: *std.Io.Writer) std.Io.Write
     }
 }
 
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const elf = std.elf;
 const std = @import("std");
 

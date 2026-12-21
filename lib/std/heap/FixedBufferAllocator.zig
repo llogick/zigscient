@@ -1,6 +1,6 @@
 const std = @import("../std.zig");
 const Allocator = std.mem.Allocator;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const mem = std.mem;
 
 const FixedBufferAllocator = @This();

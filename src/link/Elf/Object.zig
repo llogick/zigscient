@@ -2,7 +2,7 @@ const Object = @This();
 
 const std = @import("std");
 const Io = std.Io;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const eh_frame = @import("eh_frame.zig");
 const elf = std.elf;
 const fs = std.fs;

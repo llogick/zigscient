@@ -5,7 +5,7 @@ const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const Hash = std.hash.Wyhash;
 const Dwarf = std.debug.Dwarf;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 /// Provides a globally-scoped integer index for directories.
 ///

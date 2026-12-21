@@ -291,7 +291,7 @@ pub const InputSection = struct {
 
 const String = struct { pos: u32, len: u32 };
 
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const mem = std.mem;
 const std = @import("std");
 

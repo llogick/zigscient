@@ -601,7 +601,7 @@ test "generic parameter resolves to comptime-only type but is not marked comptim
     try expect(rt_result == 123);
 
     const ct_result = comptime S.foo(u8, false, S.bar);
-    comptime std.lang.assert(ct_result == 123);
+    comptime std.safety.assert(ct_result == 123);
 }
 
 test "instantiate coerced generic function" {
@@ -628,7 +628,7 @@ test "generic struct captures slice of another struct" {
         }
     };
     const T = S.Bar(&S.foo_array);
-    comptime std.lang.assert(T.foo_ptr == &S.foo_array);
+    comptime std.safety.assert(T.foo_ptr == &S.foo_array);
 }
 
 test "noalias paramters with generic return type" {

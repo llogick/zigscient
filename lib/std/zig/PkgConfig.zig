@@ -4,7 +4,7 @@ const PkgConfig = @This();
 const std = @import("../std.zig");
 const mem = std.mem;
 const Allocator = std.mem.Allocator;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 all: []const Pkg,
 

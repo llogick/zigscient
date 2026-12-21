@@ -2,7 +2,7 @@ const std = @import("../std.zig");
 const meta = std.meta;
 const testing = std.testing;
 const mem = std.mem;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const Type = std.builtin.Type;
 
 /// This is useful for saving memory when allocating an object that has many

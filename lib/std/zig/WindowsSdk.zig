@@ -2,7 +2,7 @@ const WindowsSdk = @This();
 const builtin = @import("builtin");
 
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const Io = std.Io;
 const Dir = std.Io.Dir;
 const Writer = std.Io.Writer;

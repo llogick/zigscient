@@ -5,7 +5,7 @@ const native_endian = builtin.cpu.arch.endian();
 
 const std = @import("std");
 const Io = std.Io;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const log = std.log.scoped(.link);
 const Crc32 = std.hash.crc.@"CRC-32/JAMCRC";
 
@@ -408,7 +408,7 @@ pub const Node = union(enum) {
     };
 
     comptime {
-        if (!std.debug.runtime_safety) std.lang.assert(@sizeOf(Node) == 8);
+        if (!std.debug.runtime_safety) std.safety.assert(@sizeOf(Node) == 8);
     }
 };
 
@@ -1157,7 +1157,7 @@ pub const Symbol = struct {
     };
 
     comptime {
-        if (!std.debug.runtime_safety) std.lang.assert(@sizeOf(Symbol) == 32);
+        if (!std.debug.runtime_safety) std.safety.assert(@sizeOf(Symbol) == 32);
     }
 };
 
@@ -1547,7 +1547,7 @@ pub const Reloc = extern struct {
     }
 
     comptime {
-        if (!std.debug.runtime_safety) std.lang.assert(@sizeOf(Reloc) == 40);
+        if (!std.debug.runtime_safety) std.safety.assert(@sizeOf(Reloc) == 40);
     }
 };
 

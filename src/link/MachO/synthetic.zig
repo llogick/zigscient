@@ -590,7 +590,7 @@ pub const DataInCode = struct {
 
 const std = @import("std");
 const aarch64 = @import("../aarch64.zig");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const macho = std.macho;
 const math = std.math;
 const Allocator = std.mem.Allocator;

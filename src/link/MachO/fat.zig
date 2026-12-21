@@ -3,7 +3,7 @@ const native_endian = builtin.target.cpu.arch.endian();
 
 const std = @import("std");
 const Io = std.Io;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const log = std.log.scoped(.macho);
 const macho = std.macho;
 const mem = std.mem;

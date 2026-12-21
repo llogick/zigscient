@@ -7,7 +7,7 @@ const fs = std.fs;
 const fmt = std.fmt;
 const testing = std.testing;
 const Target = std.Target;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 /// The generic implementation of a `/proc/cpuinfo` parser. This is used to
 /// detect the CPU model only; individual features should be detected via

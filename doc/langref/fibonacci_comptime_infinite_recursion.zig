@@ -1,4 +1,5 @@
-const assert = @import("std").lang.assert;
+const std = @import("std");
+const assert = std.safety.assert;
 
 fn fibonacci(index: i32) i32 {
     //if (index < 2) return index;

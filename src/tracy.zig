@@ -1,5 +1,5 @@
 const std = @import("std");
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 const builtin = @import("builtin");
 const build_options = @import("build_options");

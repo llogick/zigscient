@@ -1,7 +1,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const testing = std.testing;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const expect = testing.expect;
 
 test "params" {
@@ -605,7 +605,7 @@ test "comptime parameters don't have to be marked comptime if only called at com
             return x + y;
         }
     };
-    comptime std.lang.assert(S.foo(5, 6) == 11);
+    comptime std.safety.assert(S.foo(5, 6) == 11);
 }
 
 test "inline function with comptime-known comptime-only return type called at runtime" {

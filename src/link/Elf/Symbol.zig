@@ -459,7 +459,7 @@ pub const Extra = struct {
 
 pub const Index = u32;
 
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const elf = std.elf;
 const mem = std.mem;
 const std = @import("std");

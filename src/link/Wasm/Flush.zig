@@ -17,7 +17,7 @@ const Allocator = std.mem.Allocator;
 const mem = std.mem;
 const leb = std.leb;
 const log = std.log.scoped(.link);
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const ArrayList = std.ArrayList;
 
 /// Ordered list of data segments that will appear in the final binary.

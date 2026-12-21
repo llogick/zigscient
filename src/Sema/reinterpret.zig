@@ -568,7 +568,7 @@ const PackValueBytes = struct {
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 
 const Sema = @import("../Sema.zig");
 const Zcu = @import("../Zcu.zig");

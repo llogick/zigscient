@@ -1,6 +1,6 @@
 const std = @import("std");
 const mem = std.mem;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const CodeGen = @import("CodeGen.zig");
 const Mir = @import("Mir.zig");
 

@@ -696,7 +696,7 @@ fn maxSlice(ptr: [*]const u8) []const u8 {
 }
 
 const Allocator = std.mem.Allocator;
-const assert = std.lang.assert;
+const assert = std.safety.assert;
 const bad = Dwarf.bad;
 const cast = std.math.cast;
 const DW = std.dwarf;
