@@ -795,7 +795,7 @@ the string literal continues.
 {#code|var_must_be_initialized.zig#}
 
 {#header_open|undefined#}
-<p>{#syntax#}undefined{#endsyntax#} is an alternative uninitialized variables:</p>
+<p>{#syntax#}undefined{#endsyntax#} is an alternative to uninitialized variables:</p>
 {#code|assign_undefined.zig#}
 <p>{#syntax#}undefined{#endsyntax#} can be {#link|coerced|Type Coercion#} to any type. Once this
 happens, it is no longer possible to detect that the value is {#syntax#}undefined{#endsyntax#}.
