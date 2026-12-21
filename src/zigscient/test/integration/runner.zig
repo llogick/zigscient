@@ -37,12 +37,60 @@ const integration_options = @import("integration_options");
 const client_mod = @import("client.zig");
 const transport_mod = @import("transport.zig");
 const scenarios_mod = @import("scenarios.zig");
+const inspect_mod = @import("inspect.zig");
 
 const process = std.process;
 const InitMini = process.Init.Minimal;
 
 const Scenario = scenarios_mod.Scenario;
 const scenarios = scenarios_mod.scenarios;
+
+// Compiler-internal scopes (.zcu, .sema, ...) log at debug level and would
+// flood the child's stderr over a real compilation; warn keeps the ls_*
+// warn/err lines visible while dropping that noise. The custom logFn tags
+// lines logged while the failure seam is armed [FORCED-FAILURE], so the
+// staged error is labeled as harness-injected on the line itself — a
+// bracketed tag tooling can grep for, not an alarm event.
+pub const std_options: std.Options = .{
+    .log_level = .warn,
+    .logFn = logFn,
+};
+
+fn logFn(
+    comptime level: std.log.Level,
+    comptime scope: @EnumLiteral(),
+    comptime format: []const u8,
+    args: anytype,
+) void {
+    if (!inspect_mod.updateFailureArmed()) {
+        std.log.defaultLog(level, scope, format, args);
+        return;
+    }
+    // Armed window: every line belongs to the staged failure, so the tag
+    // travels with the line. Deliberately unlike std.log's shape.
+    const level_txt: []const u8 = switch (level) {
+        .err => "err",
+        .warn => "wrn",
+        .info => "inf",
+        .debug => "dbg",
+    };
+    var msg_buf: [3072]u8 = undefined;
+    const msg = std.fmt.bufPrint(&msg_buf, format, args) catch "(message truncated)";
+
+    const io = std.Options.debug_io;
+    const prev = io.swapCancelProtection(.blocked);
+    defer _ = io.swapCancelProtection(prev);
+
+    var buffer: [4096]u8 = undefined;
+    var writer: std.Io.Writer = .fixed(&buffer);
+    writer.print("[FORCED-FAILURE] {s}({s}): {s}\n", .{ level_txt, @tagName(scope), msg }) catch {};
+
+    const stderr = io.lockStderr(&.{}, null) catch |err| switch (err) {
+        error.Canceled => unreachable,
+    };
+    defer io.unlockStderr();
+    stderr.file_writer.interface.writeAll(writer.buffered()) catch {};
+}
 
 const usage_text =
     \\usage: zigscient-integration [options]

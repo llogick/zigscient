@@ -111,6 +111,13 @@ pub fn disarmUpdateFailure() void {
     update_failure_armed.store(false, .release);
 }
 
+/// Whether the failure seam is currently armed. The runner's logFn consults
+/// this so every line logged inside the staged failure window carries the
+/// [FORCED-FAILURE] tag.
+pub fn updateFailureArmed() bool {
+    return update_failure_armed.load(.acquire);
+}
+
 pub const Adapter = struct {
     server: *Server,
 

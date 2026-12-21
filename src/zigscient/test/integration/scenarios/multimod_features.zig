@@ -236,6 +236,10 @@ fn drive(
     // the no-diagnostics guarantee is asserted through the wire-independent
     // collection instead. Source edits do not re-trigger the Maker run, so the
     // attached compilation stays live.
+    std.debug.print(
+        "feature_queries: arming the update-failure seam — the [FORCED-FAILURE] line below is the injected failure\n",
+        .{},
+    );
     inspect_mod.armUpdateFailure();
     const changed_src = try std.mem.replaceOwned(
         u8,
@@ -248,6 +252,7 @@ fn drive(
     try ctx.client.notify("textDocument/didChange", try changeParams(alloc, fx.main_uri, changed_src, 2));
     wanted_progress_message = "Failure";
     _ = try ctx.client.waitForNotification("$/progress", &progressEndForWanted, watchdog);
+    std.debug.print("feature_queries: forced failure observed as expected\n", .{});
 
     // The error is present in the source, so a non-empty collection would mean
     // the failure was not the hook: the armed round must have pushed no
