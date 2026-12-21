@@ -43,6 +43,7 @@ const Builtin = @import("Builtin.zig");
 const dev = @import("dev.zig");
 const Module = @import("Module.zig");
 const libllvm = @import("codegen/llvm/lib.zig");
+const CabirGen = @import("CabirGen.zig");
 const debugLogScopeEnabled = @import("main.zig").debugLogScopeEnabled;
 
 pub const Config = @import("Compilation/Config.zig");
@@ -250,6 +251,10 @@ emit_llvm_ir: ?[]const u8,
 /// Does not change for the lifetime of this `Compilation`.
 /// Cwd-relative if `cache_use == .none`. Otherwise, relative to our subdirectory in the cache.
 emit_llvm_bc: ?[]const u8,
+/// Non-`null` iff we are emitting CABIR.
+/// Does not change for the lifetime of this `Compilation`.
+/// Cwd-relative if `cache_use == .none`. Otherwise, relative to our subdirectory in the cache.
+emit_cabir: ?[]const u8,
 /// Non-`null` iff we are emitting documentation.
 /// Does not change for the lifetime of this `Compilation`.
 /// Cwd-relative if `cache_use == .none`. Otherwise, relative to our subdirectory in the cache.
@@ -1408,6 +1413,7 @@ pub const CreateOptions = struct {
     emit_implib: Emit = .no,
     emit_llvm_ir: Emit = .no,
     emit_llvm_bc: Emit = .no,
+    emit_cabir: Emit = .no,
     emit_docs: Emit = .no,
     /// This field is intended to be removed.
     /// The ELF implementation no longer uses this data, however the MachO and COFF
@@ -1577,6 +1583,7 @@ const RtStrat = enum { none, lib, obj, zcu };
 pub const CreateDiagnostic = union(enum) {
     export_table_import_table_conflict,
     emit_h_without_zcu,
+    emit_cabir_without_zcu,
     cross_libc_unavailable,
     find_native_libc: std.zig.LibCInstallation.FindError,
     libc_installation_missing_cc_dir,
@@ -1592,6 +1599,7 @@ pub const CreateDiagnostic = union(enum) {
         switch (diag) {
             .export_table_import_table_conflict => try w.writeAll("'--import-table' and '--export-table' cannot be used together"),
             .emit_h_without_zcu => try w.writeAll("cannot emit C header with no Zig source files"),
+            .emit_cabir_without_zcu => try w.writeAll("cannot emit CABIR with no Zig source files"),
             .cross_libc_unavailable => try w.writeAll("unable to provide libc for this target"),
             .find_native_libc => |err| try w.print("failed to find libc installation: {t}", .{err}),
             .libc_installation_missing_cc_dir => try w.writeAll("libc installation is missing cc directory"),
@@ -1899,6 +1907,7 @@ pub fn create(gpa: Allocator, arena: Allocator, io: Io, diag: *CreateDiagnostic,
         cache.hash.add(options.emit_implib != .no);
         cache.hash.add(options.emit_llvm_ir != .no);
         cache.hash.add(options.emit_llvm_bc != .no);
+        cache.hash.add(options.emit_cabir != .no);
         cache.hash.add(options.emit_docs != .no);
         // TODO audit this and make sure everything is in it
 
@@ -2050,6 +2059,7 @@ pub fn create(gpa: Allocator, arena: Allocator, io: Io, diag: *CreateDiagnostic,
             break :blk zcu;
         } else blk: {
             if (options.emit_h != .no) return diag.fail(.emit_h_without_zcu);
+            if (options.emit_cabir != .no) return diag.fail(.emit_cabir_without_zcu);
             break :blk null;
         };
         errdefer if (opt_zcu) |zcu| zcu.deinit();
@@ -2112,6 +2122,7 @@ pub fn create(gpa: Allocator, arena: Allocator, io: Io, diag: *CreateDiagnostic,
             .emit_implib = try options.emit_implib.resolve(arena, &options, .implib),
             .emit_llvm_ir = try options.emit_llvm_ir.resolve(arena, &options, .llvm_ir),
             .emit_llvm_bc = try options.emit_llvm_bc.resolve(arena, &options, .llvm_bc),
+            .emit_cabir = try options.emit_cabir.resolve(arena, &options, .cabir),
             .emit_docs = try options.emit_docs.resolve(arena, &options, .docs),
             .environ_map = options.environ_map,
         };
@@ -3219,6 +3230,13 @@ fn flush(comp: *Compilation, arena: Allocator) (Io.Cancelable || Allocator.Error
             } else {
                 return;
             }
+        }
+        if (comp.emit_cabir) |raw| {
+            const path = try comp.resolveEmitPathFlush(arena, .artifact, raw);
+            CabirGen.emit(comp.io, comp.gpa, path, zcu, &comp.link_diags) catch |err| switch (err) {
+                error.Canceled, error.OutOfMemory => |e| return e,
+                error.AlreadyReported => return,
+            };
         }
     }
     if (comp.bin_file) |lf| {

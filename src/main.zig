@@ -561,6 +561,8 @@ const compile_usage =
     \\  -fno-emit-llvm-ir         (default) Do not produce a .ll file with optimized LLVM IR
     \\  -femit-llvm-bc[=path]     Produce an optimized LLVM module as a .bc file (requires LLVM extensions)
     \\  -fno-emit-llvm-bc         (default) Do not produce an optimized LLVM module as a .bc file
+    \\  -femit-cabir[=path]       Produce a .cabir file. (experimental)
+    \\  -fno-emit-cabir           (default) Do not produce a .cabir file.
     \\  -femit-h[=path]           Generate a C header file (.h)
     \\  -fno-emit-h               (default) Do not generate a C header file (.h)
     \\  -femit-docs[=path]        Create a docs/ dir with html documentation
@@ -936,6 +938,7 @@ pub const CompilationState = struct {
     emit_asm: Emit = .no,
     emit_llvm_ir: Emit = .no,
     emit_llvm_bc: Emit = .no,
+    emit_cabir: Emit = .no,
     emit_docs: Emit = .no,
     emit_implib: Emit = .yes_default_path,
     emit_implib_arg_provided: bool = false,
@@ -1186,6 +1189,7 @@ pub fn buildOutputType(
     cs.emit_asm = .no;
     cs.emit_llvm_ir = .no;
     cs.emit_llvm_bc = .no;
+    cs.emit_cabir = .no;
     cs.emit_docs = .no;
     cs.emit_implib = .yes_default_path;
     cs.emit_implib_arg_provided = false;
@@ -1871,6 +1875,12 @@ pub fn buildOutputType(
                         cs.emit_llvm_bc = .{ .yes = rest };
                     } else if (mem.eql(u8, arg, "-fno-emit-llvm-bc")) {
                         cs.emit_llvm_bc = .no;
+                    } else if (mem.eql(u8, arg, "-femit-cabir")) {
+                        cs.emit_cabir = .yes_default_path;
+                    } else if (mem.cutPrefix(u8, arg, "-femit-cabir=")) |rest| {
+                        cs.emit_cabir = .{ .yes = rest };
+                    } else if (mem.eql(u8, arg, "-fno-emit-cabir")) {
+                        cs.emit_cabir = .no;
                     } else if (mem.eql(u8, arg, "-femit-docs")) {
                         cs.emit_docs = .yes_default_path;
                     } else if (mem.cutPrefix(u8, arg, "-femit-docs=")) |rest| {
@@ -3699,6 +3709,9 @@ pub fn buildOutputType(
     const default_llvm_bc_basename = try arena.print("{s}.bc", .{cs.root_name});
     const emit_llvm_bc_resolved = cs.emit_llvm_bc.resolve(io, default_llvm_bc_basename, output_to_cache);
 
+    const default_cabir_basename = try arena.print("{s}.cabir", .{cs.root_name});
+    const emit_cabir_resolved = cs.emit_cabir.resolve(io, default_cabir_basename, output_to_cache);
+
     const emit_docs_resolved = cs.emit_docs.resolve(io, "docs", output_to_cache);
 
     const is_exe_or_dyn_lib = switch (cs.create_module.resolved_options.output_mode) {
@@ -3864,6 +3877,7 @@ pub fn buildOutputType(
         .emit_asm = emit_asm_resolved,
         .emit_llvm_ir = emit_llvm_ir_resolved,
         .emit_llvm_bc = emit_llvm_bc_resolved,
+        .emit_cabir = emit_cabir_resolved,
         .emit_docs = emit_docs_resolved,
         .emit_implib = emit_implib_resolved,
         .lib_directories = cs.create_module.lib_directories.items,

@@ -396,6 +396,7 @@ fn initCompilation(self: *BldDoc, ds: *DocumentStore) error{ Canceled, OutOfMemo
         "-fno-emit-asm",
         "-fno-emit-llvm-ir",
         "-fno-emit-llvm-bc",
+        "-fno-emit-cabir",
         "-fno-emit-h",
         "-fno-emit-docs",
         "-fno-emit-implib",
