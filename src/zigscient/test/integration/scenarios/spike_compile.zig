@@ -81,7 +81,7 @@ fn run(ctx: *Context) anyerror!void {
     defer ws.close(io);
     const main_src = try std.Io.Dir.readFileAlloc(ws, io, "src/main.zig", alloc, .unlimited);
 
-    const marker = std.mem.indexOf(u8, main_src, "SPIKE-ERROR") orelse
+    const marker = std.mem.find(u8, main_src, "SPIKE-ERROR") orelse
         return fail("fixture has no SPIKE-ERROR marker", .{});
     var marker_line: i64 = 0;
     for (main_src[0..marker]) |c| {

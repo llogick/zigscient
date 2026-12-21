@@ -66,7 +66,7 @@ pub fn createSettingsManager(
     const exe_path = if (std.fs.path.isAbsolute(argv0))
         argv0
     else
-        try std.fs.path.resolve(allocator, &.{ cwd, argv0 });
+        try std.fs.path.resolveAlloc(allocator, &.{ cwd, argv0 });
 
     var settings: ls_kit.settings.UnresolvedSettings = .{
         .semantic_tokens = .full,

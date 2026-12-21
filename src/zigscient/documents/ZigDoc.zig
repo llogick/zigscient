@@ -866,8 +866,8 @@ fn scanAndApplyRootIdComment(
         const src_i = zig_doc.tree.tokens.items(.start)[tok_i];
         const source = zig_doc.tree.source;
         if (src_i + 20 > source.len) return .done;
-        _ = std.mem.indexOf(u8, source[0 .. src_i + 20], "//") orelse return .done;
-        const lsm_i = std.mem.indexOf(u8, source[0 .. src_i + 20], "$ls") orelse return .done;
+        _ = std.mem.find(u8, source[0 .. src_i + 20], "//") orelse return .done;
+        const lsm_i = std.mem.find(u8, source[0 .. src_i + 20], "$ls") orelse return .done;
         var tokenizer: std.zig.Tokenizer = .{ .buffer = source, .index = lsm_i + 3 };
         var tok = tokenizer.next();
         if (tok.tag != .identifier and !std.mem.eql(u8, "root_id", source[tok.loc.start..tok.loc.end])) return .done;

@@ -165,7 +165,7 @@ const LifecycleProbe = struct {
 
     fn onRead(ctx: *anyopaque, json: []const u8) void {
         const self: *LifecycleProbe = @ptrCast(@alignCast(ctx));
-        if (std.mem.indexOf(u8, json, "\"shutdown\"") == null) return;
+        if (std.mem.find(u8, json, "\"shutdown\"") == null) return;
         self.gate.hold();
     }
 
@@ -310,7 +310,7 @@ const PostShutdownTask = struct {
 
     fn onRead(ctx: *anyopaque, json: []const u8) void {
         const self: *PostShutdownTask = @ptrCast(@alignCast(ctx));
-        if (std.mem.indexOf(u8, json, "\"shutdown\"") == null) return;
+        if (std.mem.find(u8, json, "\"shutdown\"") == null) return;
         // The lane must spawn the task before it answers `shutdown`: the
         // response must not wait for the task, but the task is in flight when
         // the answer is written.
@@ -401,7 +401,7 @@ const PreemptProbe = struct {
 
     fn onRead(ctx: *anyopaque, json: []const u8) void {
         const self: *PreemptProbe = @ptrCast(@alignCast(ctx));
-        if (std.mem.indexOf(u8, json, "\"shutdown\"") == null) return;
+        if (std.mem.find(u8, json, "\"shutdown\"") == null) return;
         self.gate.hold();
     }
 
@@ -605,8 +605,8 @@ test "loop - a message read after shutdown is rejected without draining" {
     try std.testing.expect(rejected < marker);
 
     const rejected_message = harness.outbound(rejected);
-    try std.testing.expect(std.mem.indexOf(u8, rejected_message, "\"error\"") != null);
-    try std.testing.expect(std.mem.indexOf(u8, rejected_message, "-32600") != null);
+    try std.testing.expect(std.mem.find(u8, rejected_message, "\"error\"") != null);
+    try std.testing.expect(std.mem.find(u8, rejected_message, "-32600") != null);
 }
 
 const configuration_capabilities_json =
@@ -751,7 +751,7 @@ const PublicationProbe = struct {
 
     fn onWrite(ctx: *anyopaque, json: []const u8) void {
         const self: *PublicationProbe = @ptrCast(@alignCast(ctx));
-        if (std.mem.indexOf(u8, json, "\"workspace/configuration\"") == null) return;
+        if (std.mem.find(u8, json, "\"workspace/configuration\"") == null) return;
         self.observed_at_configuration_write.store(
             if (self.harness.server.initializedObserved()) 1 else 0,
             .release,

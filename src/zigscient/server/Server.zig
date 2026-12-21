@@ -881,7 +881,7 @@ fn responseIdText(id: ?lsp.JsonRPCMessage.ID) []const u8 {
     const resolved = id orelse return "";
     return switch (resolved) {
         .string => |s| s,
-        .number => |n| std.fmt.bufPrint(&numeric_response_id_buf, "{d}", .{n}) catch "?",
+        .number => |n| std.mem.print(&numeric_response_id_buf, "{d}", .{n}) catch "?",
     };
 }
 

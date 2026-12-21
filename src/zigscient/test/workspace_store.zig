@@ -184,7 +184,7 @@ test "workspace_store - values preserves insertion order across inserts and remo
     // Growing the containers must not move records.
     for (0..16) |i| {
         var buf: [64]u8 = undefined;
-        const uri = try std.fmt.bufPrint(&buf, "file:///workspace/extra{d}", .{i});
+        const uri = try std.mem.print(&buf, "file:///workspace/extra{d}", .{i});
         _ = try store.register(allocator, uri);
     }
     try std.testing.expectEqual(@as(usize, 19), store.len());

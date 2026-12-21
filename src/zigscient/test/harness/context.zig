@@ -30,9 +30,9 @@ fn ensureSettingsManager() !*ls_kit.settings.Manager {
         if (builtin.target.os.tag != .wasi) {
             const cwd = try std.process.currentPathAlloc(io, allocator);
             defer allocator.free(cwd);
-            settings.zig_exe_path = try std.fs.path.resolve(allocator, &.{ cwd, test_options.zig_exe_path });
-            settings.zig_lib_path = try std.fs.path.resolve(allocator, &.{ cwd, test_options.zig_lib_path });
-            settings.global_cache_path = try std.fs.path.resolve(allocator, &.{ cwd, test_options.global_cache_path });
+            settings.zig_exe_path = try std.fs.path.resolveAlloc(allocator, &.{ cwd, test_options.zig_exe_path });
+            settings.zig_lib_path = try std.fs.path.resolveAlloc(allocator, &.{ cwd, test_options.zig_lib_path });
+            settings.global_cache_path = try std.fs.path.resolveAlloc(allocator, &.{ cwd, test_options.global_cache_path });
         }
 
         const environ_map = try cached_settings_arena.allocator().create(std.process.Environ.Map);

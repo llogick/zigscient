@@ -308,7 +308,7 @@ pub fn handleConfiguration(server: *Server, json: std.json.Value) error{ Cancele
                 break;
             };
 
-            const absolute = try std.fs.path.resolve(arena, &.{
+            const absolute = try std.fs.path.resolveAlloc(arena, &.{
                 root_dir, maybe_relative,
             });
 

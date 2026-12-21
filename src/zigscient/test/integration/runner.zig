@@ -75,7 +75,7 @@ fn logFn(
         .debug => "dbg",
     };
     var msg_buf: [3072]u8 = undefined;
-    const msg = std.fmt.bufPrint(&msg_buf, format, args) catch "(message truncated)";
+    const msg = std.mem.print(&msg_buf, format, args) catch "(message truncated)";
 
     const io = std.Options.debug_io;
     const prev = io.swapCancelProtection(.blocked);
@@ -242,7 +242,7 @@ fn nextArg(args: []const []const u8, i: *usize) ?[]const u8 {
 fn matchesAnyFilter(name: []const u8, filters: []const []const u8) bool {
     if (filters.len == 0) return true;
     for (filters) |filter| {
-        if (std.mem.indexOf(u8, name, filter) != null) return true;
+        if (std.mem.find(u8, name, filter) != null) return true;
     }
     return false;
 }
@@ -367,7 +367,7 @@ fn orchestrateScenario(
     const exe_path = if (std.fs.path.isAbsolute(argv0))
         argv0
     else
-        try std.fs.path.resolve(alloc, &.{ cwd, argv0 });
+        try std.fs.path.resolveAlloc(alloc, &.{ cwd, argv0 });
     const transcript = try std.fs.path.join(alloc, &.{ root, "transcript.jsonl" });
 
     // The child's cwd is its workspace: in-process compilations resolve the
@@ -376,9 +376,9 @@ fn orchestrateScenario(
     // root. The toolchain paths therefore travel as absolute argv values,
     // resolved here against the build root.
     const toolchain: scenarios_mod.ToolchainPaths = .{
-        .zig_exe = try std.fs.path.resolve(alloc, &.{ cwd, integration_options.zig_exe_path }),
-        .zig_lib = try std.fs.path.resolve(alloc, &.{ cwd, integration_options.zig_lib_path }),
-        .global_cache = try std.fs.path.resolve(alloc, &.{ cwd, integration_options.global_cache_path }),
+        .zig_exe = try std.fs.path.resolveAlloc(alloc, &.{ cwd, integration_options.zig_exe_path }),
+        .zig_lib = try std.fs.path.resolveAlloc(alloc, &.{ cwd, integration_options.zig_lib_path }),
+        .global_cache = try std.fs.path.resolveAlloc(alloc, &.{ cwd, integration_options.global_cache_path }),
     };
 
     var child = try process.spawn(io, .{

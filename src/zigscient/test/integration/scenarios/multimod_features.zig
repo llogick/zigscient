@@ -344,7 +344,7 @@ const Pos = struct { line: i64, character: i64 };
 /// bytes (e.g. past a prefix like `const ` or `geometry.`). The fixture is
 /// ASCII-only, so byte offsets are utf-16 code units.
 fn findPos(src: []const u8, needle: []const u8, skip: usize) ?Pos {
-    const idx = std.mem.indexOf(u8, src, needle) orelse return null;
+    const idx = std.mem.find(u8, src, needle) orelse return null;
     return posAt(src, idx + skip);
 }
 
@@ -385,7 +385,7 @@ fn assertHover(adapter: inspect_mod.Adapter, ctx: *Context, fx: Fixture) !void {
         return fail("hover result has no contents.value", .{});
     if (value != .string) return fail("hover contents.value is not a string", .{});
     std.debug.print("feature_queries: hover value: {s}\n", .{value.string});
-    if (std.mem.indexOf(u8, value.string, expected_hover_type_prefix) == null) {
+    if (std.mem.find(u8, value.string, expected_hover_type_prefix) == null) {
         return fail("hover value does not contain the compiled type symbol prefix {s}: {s}", .{ expected_hover_type_prefix, value.string });
     }
 }
@@ -437,11 +437,11 @@ fn assertDefinition(ctx: *Context, fx: Fixture) !void {
 fn assertInlayHints(ctx: *Context, fx: Fixture) !void {
     const alloc = ctx.rtctx.arena;
 
-    const call_idx = std.mem.indexOf(u8, fx.main_src, "geometry.distance(") orelse
+    const call_idx = std.mem.find(u8, fx.main_src, "geometry.distance(") orelse
         return fail("fixture main.zig has no `geometry.distance(` call", .{});
-    const arg1_idx = std.mem.indexOfPos(u8, fx.main_src, call_idx, "@as(u8, ") orelse
+    const arg1_idx = std.mem.findPos(u8, fx.main_src, call_idx, "@as(u8, ") orelse
         return fail("fixture call has no first `@as(u8, ` argument", .{});
-    const arg2_idx = std.mem.indexOfPos(u8, fx.main_src, arg1_idx + 1, "@as(u8, ") orelse
+    const arg2_idx = std.mem.findPos(u8, fx.main_src, arg1_idx + 1, "@as(u8, ") orelse
         return fail("fixture call has no second `@as(u8, ` argument", .{});
     const arg1 = posAt(fx.main_src, arg1_idx);
     const arg2 = posAt(fx.main_src, arg2_idx);
@@ -563,7 +563,7 @@ fn assertErrorDiagnostic(diag: anytype, bad_line: i64) !void {
             std.debug.print("feature_queries: line {d} diagnostic: {s}\n", .{ line_int(line), message.string });
         }
         if (line == .integer and line.integer == bad_line and
-            message == .string and std.mem.indexOf(u8, message.string, "expected type 'u8'") != null)
+            message == .string and std.mem.find(u8, message.string, "expected type 'u8'") != null)
         {
             found = true;
         }
@@ -575,7 +575,7 @@ fn assertErrorDiagnostic(diag: anytype, bad_line: i64) !void {
 
 /// 0-based line index of the first occurrence of `needle` in `src`.
 fn lineOf(src: []const u8, needle: []const u8) i64 {
-    const idx = std.mem.indexOf(u8, src, needle) orelse return -1;
+    const idx = std.mem.find(u8, src, needle) orelse return -1;
     var line: i64 = 0;
     for (src[0..idx]) |c| {
         if (c == '\n') line += 1;

@@ -102,13 +102,13 @@ test "resolveSettings - an unchanged zig is not re-probed" {
     // A private cache directory, so deleting the generated builtin source cannot
     // affect any other test.
     const global_cache_path = try std.fs.path.join(arena, &.{
-        try std.fs.path.resolve(arena, &.{ cwd, test_options.global_cache_path }),
+        try std.fs.path.resolveAlloc(arena, &.{ cwd, test_options.global_cache_path }),
         "p25-probe-cache",
     });
 
     try manager.setSettings(.frontend, &.{
-        .zig_exe_path = try std.fs.path.resolve(arena, &.{ cwd, test_options.zig_exe_path }),
-        .zig_lib_path = try std.fs.path.resolve(arena, &.{ cwd, test_options.zig_lib_path }),
+        .zig_exe_path = try std.fs.path.resolveAlloc(arena, &.{ cwd, test_options.zig_exe_path }),
+        .zig_lib_path = try std.fs.path.resolveAlloc(arena, &.{ cwd, test_options.zig_lib_path }),
         .global_cache_path = global_cache_path,
     });
 

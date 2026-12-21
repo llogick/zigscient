@@ -347,7 +347,7 @@ fn assertErrorDiagnostic(diag: anytype, bad_line: i64) !void {
             std.debug.print("basic_compile: line {d} diagnostic: {s}\n", .{ line_int(line), message.string });
         }
         if (line == .integer and line.integer == bad_line and
-            message == .string and std.mem.indexOf(u8, message.string, "expected type 'u8'") != null)
+            message == .string and std.mem.find(u8, message.string, "expected type 'u8'") != null)
         {
             found = true;
         }
@@ -359,7 +359,7 @@ fn assertErrorDiagnostic(diag: anytype, bad_line: i64) !void {
 
 /// 0-based line index of the first occurrence of `needle` in `src`.
 fn lineOf(src: []const u8, needle: []const u8) i64 {
-    const idx = std.mem.indexOf(u8, src, needle) orelse return -1;
+    const idx = std.mem.find(u8, src, needle) orelse return -1;
     var line: i64 = 0;
     for (src[0..idx]) |c| {
         if (c == '\n') line += 1;

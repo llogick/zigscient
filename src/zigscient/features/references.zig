@@ -261,7 +261,7 @@ fn gatherReferences(
     defer handles_snapshot.deinit(allocator);
 
     for (handles_snapshot.items) |handle| {
-        if (skip_std_references and std.mem.indexOf(u8, handle.uri, "std") != null) {
+        if (skip_std_references and std.mem.find(u8, handle.uri, "std") != null) {
             if (!include_decl or !std.mem.eql(u8, handle.uri, curr_handle.uri))
                 continue;
         }

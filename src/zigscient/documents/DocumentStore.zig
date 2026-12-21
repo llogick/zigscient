@@ -981,7 +981,7 @@ pub fn isBuiltinFile(uri: Uri) bool {
 /// see the TODO below.
 pub fn isInStd(uri: Uri) bool {
     // TODO: Better logic for detecting std or subdirectories?
-    return std.mem.indexOf(u8, uri, "/std/") != null;
+    return std.mem.find(u8, uri, "/std/") != null;
 }
 
 /// looks for a `zls.build.json` file in the build file directory
@@ -992,7 +992,7 @@ fn loadBuildAssociatedConfiguration(io: std.Io, allocator: std.mem.Allocator, bu
 
     const build_file_path = try URI.toFsPath(allocator, build_file.flat_uri);
     defer allocator.free(build_file_path);
-    const config_file_path = try std.fs.path.resolve(allocator, &.{ build_file_path, "..", "zls.build.json" });
+    const config_file_path = try std.fs.path.resolveAlloc(allocator, &.{ build_file_path, "..", "zls.build.json" });
     defer allocator.free(config_file_path);
 
     const file_buf = try std.Io.Dir.cwd().readFileAlloc(
@@ -1134,7 +1134,7 @@ fn loadBuildConfiguration(
         try self.diagnostics_collection.publishDiagnostics();
     }
 
-    const path = try std.fs.path.resolve(self.allocator, &.{ cwd, std.mem.trimEnd(u8, get_cfg_path_run_result.stdout, " \r\n") });
+    const path = try std.fs.path.resolveAlloc(self.allocator, &.{ cwd, std.mem.trimEnd(u8, get_cfg_path_run_result.stdout, " \r\n") });
     log.debug("cfg file: {q}, prev: {?q}", .{ path, build_file.configuration.cfg_file_path });
     if (build_file.configuration.cfg_file_path) |cfg_path| {
         if (std.mem.eql(u8, path, cfg_path)) {
@@ -1145,7 +1145,7 @@ fn loadBuildConfiguration(
     }
     build_file.configuration.cfg_file_path = path;
 
-    const roots_info_file_path = try std.fs.path.resolve(self.allocator, &.{
+    const roots_info_file_path = try std.fs.path.resolveAlloc(self.allocator, &.{
         cwd,
         ".zig-cache",
         try std.fmt.allocPrint(arena, "{s}.txt", .{std.fs.path.basename(path)}),
@@ -1226,7 +1226,7 @@ fn loadBuildConfiguration(
                         if (!gop.found_existing)
                             try mods.append(self.allocator, .{
                                 .name = try self.allocator.dupe(u8, "root"),
-                                .path = try std.fs.path.resolve(self.allocator, &.{ cwd, rsf_path }),
+                                .path = try std.fs.path.resolveAlloc(self.allocator, &.{ cwd, rsf_path }),
                             });
                         try roots_info.print(arena, "{s}-> root={q}\n", .{ sub_indent, rsf_path });
                         const imports = rm.import_table.get(c).imports;
@@ -1242,7 +1242,7 @@ fn loadBuildConfiguration(
                             if (!gop.found_existing)
                                 try mods.append(self.allocator, .{
                                     .name = try self.allocator.dupe(u8, mod_import_name),
-                                    .path = try std.fs.path.resolve(self.allocator, &.{ cwd, rsf_path }),
+                                    .path = try std.fs.path.resolveAlloc(self.allocator, &.{ cwd, rsf_path }),
                                 });
                             try roots_info.print(arena, "{s}-> {s}={q}\n", .{ sub_indent, mod_import_name, rsf_path });
                         }
@@ -1439,7 +1439,7 @@ fn createBuildFile(self: *DocumentStore, uri: Uri) error{ Canceled, OutOfMemory 
         if (cfg.value.roots_index) |roots_index| build_file.configuration.roots.index = roots_index;
         if (cfg.value.relative_builtin_path) |relative_builtin_path| blk: {
             const build_file_path = URI.toFsPath(self.allocator, build_file.flat_uri) catch break :blk;
-            const absolute_builtin_path = try std.fs.path.resolve(self.allocator, &.{ build_file_path, "..", relative_builtin_path });
+            const absolute_builtin_path = try std.fs.path.resolveAlloc(self.allocator, &.{ build_file_path, "..", relative_builtin_path });
             defer self.allocator.free(absolute_builtin_path);
             build_file.builtin_uri = try URI.fromPath(self.allocator, absolute_builtin_path);
         }
@@ -1859,7 +1859,7 @@ pub fn uriFromFileImportStr(allocator: std.mem.Allocator, handle: *Handle, impor
     };
     defer allocator.free(base_path);
 
-    const joined_path = try std.fs.path.resolve(allocator, &.{ base_path, "..", import_str });
+    const joined_path = try std.fs.path.resolveAlloc(allocator, &.{ base_path, "..", import_str });
     defer allocator.free(joined_path);
 
     return try URI.fromPath(allocator, joined_path);

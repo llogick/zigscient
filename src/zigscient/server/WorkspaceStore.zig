@@ -135,7 +135,7 @@ pub fn remove(
     // the record's owned URI.
     const removed = self.by_uri.orderedRemove(uri);
     assert(removed);
-    const index = std.mem.indexOfScalar(*Workspace, self.ordered.items, workspace) orelse
+    const index = std.mem.findScalar(*Workspace, self.ordered.items, workspace) orelse
         unreachable;
     _ = self.ordered.orderedRemove(index);
 
