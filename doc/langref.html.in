@@ -795,21 +795,18 @@ the string literal continues.
 {#code|var_must_be_initialized.zig#}
 
 {#header_open|undefined#}
-<p>Use {#syntax#}undefined{#endsyntax#} to leave variables uninitialized:</p>
+<p>{#syntax#}undefined{#endsyntax#} is an alternative uninitialized variables:</p>
 {#code|assign_undefined.zig#}
-
-<p>
-{#syntax#}undefined{#endsyntax#} can be {#link|coerced|Type Coercion#} to any type.
-    Once this happens, it is no longer possible to detect that the value is {#syntax#}undefined{#endsyntax#}.
-        {#syntax#}undefined{#endsyntax#} means the value could be anything, even something that is nonsense
-            according to the type. Translated into English, {#syntax#}undefined{#endsyntax#} means "Not a meaningful
-value. Using this value would be a bug. The value will be unused, or overwritten before being used."
-</p>
-<p>
-In {#link|debug#} and {#link|safe#} mode, Zig writes {#syntax#}0xaa{#endsyntax#} bytes to undefined memory. This is to catch
-bugs early, and to help detect use of undefined memory in a debugger. However, this behavior is only an
-implementation feature, not a language semantic, so it is not guaranteed to be observable to code.
-</p>
+<p>{#syntax#}undefined{#endsyntax#} can be {#link|coerced|Type Coercion#} to any type. Once this
+happens, it is no longer possible to detect that the value is {#syntax#}undefined{#endsyntax#}.
+{#syntax#}undefined{#endsyntax#} means the value could be anything, even something that is nonsense
+according to the type. Translated into English, {#syntax#}undefined{#endsyntax#} means "Not a
+meaningful value. Using this value would be a bug. The value will be unused, or overwritten before
+being used."</p>
+<p>In {#link|debug#} and {#link|safe#} mode, Zig writes {#syntax#}0xaa{#endsyntax#} bytes to
+undefined memory. This is to catch bugs early, and to help detect use of undefined memory in a
+debugger. However, this behavior is only an implementation feature, not a language semantic, so it
+is not guaranteed to be observable to code.</p>
 {#header_close#}
 
 {#header_open|Destructuring#}
