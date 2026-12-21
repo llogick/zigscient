@@ -335,7 +335,47 @@ fn alloc(ctx: *anyopaque, n: usize, alignment: Alignment, ret_addr: usize) ?[*]u
 
     assert(n > 0);
 
-    var cur_first_node = arena.loadFirstNode();
+    const node = arena.loadFirstNode() orelse
+        return allocSlow(arena, n, alignment, null, false);
+
+    const buf = node.loadBuf();
+    const end_index = @atomicLoad(usize, &node.end_index, .monotonic);
+    const aligned_index = alignedIndex(buf.ptr, end_index, alignment);
+    if (aligned_index + n <= buf.len) {
+        // Try claiming the exact space we'll need to provide the required alignment
+        // within the reserved memory.
+
+        if (null == @cmpxchgStrong(
+            usize,
+            &node.end_index,
+            end_index,
+            aligned_index + n,
+            .acquire,
+            .monotonic,
+        )) {
+            @branchHint(.likely);
+            return buf[aligned_index..][0..n].ptr;
+        }
+
+        // Nope. Someone else is probably trying to do the same thing, go to the
+        // slow path and fix things there.
+        return allocSlow(arena, n, alignment, node, true);
+    }
+
+    return allocSlow(arena, n, alignment, node, false);
+}
+
+fn allocSlow(
+    arena: *ArenaAllocator,
+    n: usize,
+    alignment: Alignment,
+    initial_first_node: ?*Node,
+    initial_contended: bool,
+) ?[*]u8 {
+    @branchHint(.unlikely);
+
+    var cur_first_node = initial_first_node;
+    var try_first_node = initial_contended;
 
     var cur_new_node: ?*Node = null;
     defer if (cur_new_node) |node| {
@@ -347,30 +387,33 @@ fn alloc(ctx: *anyopaque, n: usize, alignment: Alignment, ret_addr: usize) ?[*]u
         const first_node: ?*Node, const prev_size: usize = first_node: {
             const node = cur_first_node orelse break :first_node .{ null, 0 };
             const buf = node.loadBuf();
+            if (!try_first_node) {
+                try_first_node = true;
+                break :first_node .{ node, buf.len };
+            }
 
-            // To avoid using a CAS loop in the hot path we atomically increase
-            // `end_index` by a large enough amount to be able to always provide
-            // the required alignment within the reserved memory. To recover the
-            // space this potentially wastes we try to subtract the 'overshoot'
-            // with a single cmpxchg afterwards, which may fail.
-
+            // Couldn't reserve the exact space we needed in `alloc` above, so
+            // fall back and reserve the worst-case padding we'll need.
+            // Use a fetch-add here to keep things wait-free.
             const alignable = n + alignment.toByteUnits() - 1;
-            const end_index = @atomicRmw(usize, &node.end_index, .Add, alignable, .acquire); // acquire any memory that may have been freed
-            const aligned_index = alignedIndex(buf.ptr, end_index, alignment);
-            assert(end_index + alignable >= aligned_index + n);
-            if (end_index + alignable != aligned_index + n) {
+            const prev_end = @atomicRmw(usize, &node.end_index, .Add, alignable, .acquire);
+            const prev_aligned = alignedIndex(buf.ptr, prev_end, alignment);
+
+            if (prev_aligned + n > buf.len) {
+                // Give back the unused reservation so a subsequent in-place resize
+                // doesn't account for it twice. This may fail if anyone else
+                // moved `end_index` in the meantime.
                 _ = @cmpxchgStrong(
                     usize,
                     &node.end_index,
-                    end_index + alignable,
-                    aligned_index + n,
-                    .monotonic, // no need to release alignment padding; there's no one accessing it!
+                    prev_end +% alignable,
+                    prev_end,
+                    .monotonic, // nothing to synchronize
                     .monotonic,
                 );
+                break :first_node .{ node, buf.len };
             }
-
-            if (aligned_index + n > buf.len) break :first_node .{ node, buf.len };
-            return buf[aligned_index..][0..n].ptr;
+            return buf[prev_aligned..][0..n].ptr;
         };
 
         resize: {
