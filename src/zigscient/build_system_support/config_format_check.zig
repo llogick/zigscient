@@ -128,26 +128,31 @@ pub fn check(
         },
     };
 
-    const compile_argv = [_][]const u8{
+    var compile_argv: std.ArrayList([]const u8) = .empty;
+    defer compile_argv.deinit(allocator);
+    try compile_argv.appendSlice(allocator, &.{
         options.zig_exe_path,
         "build-exe",
         src_path,
         "--zig-lib-dir",
         options.zig_lib_dir,
         "-ODebug",
-        "-femit-bin",
-        exe_path,
-        "--cache-dir",
-        zig_cache_path,
-    };
+    });
+    // The output path must be attached with '=': a bare `-femit-bin` does
+    // not consume the following argument, so the extension-less exe path
+    // would be parsed as a positional source file and rejected.
+    const emit_flag = try std.fmt.allocPrint(allocator, "-femit-bin={s}", .{exe_path});
+    defer allocator.free(emit_flag);
+    try compile_argv.append(allocator, emit_flag);
+    try compile_argv.appendSlice(allocator, &.{ "--cache-dir", zig_cache_path });
     const compile = std.process.run(allocator, io, .{
-        .argv = &compile_argv,
+        .argv = compile_argv.items,
         .reserve_amount = 4 * 1024 * 1024,
     }) catch |err| switch (err) {
         error.Canceled => return error.Canceled,
         error.OutOfMemory => return error.OutOfMemory,
         else => {
-            log.warn("config format probe: could not run '{s}': {}", .{ compile_argv[0], err });
+            log.warn("config format probe: could not run '{s}': {}", .{ compile_argv.items[0], err });
             return .unverified;
         },
     };
@@ -155,7 +160,7 @@ pub fn check(
     defer allocator.free(compile.stderr);
     if (!exitedZero(compile.term)) {
         log.warn("config format probe: '{s} build-exe' failed ({f}): {s}", .{
-            compile_argv[0], compile.term, std.mem.trim(u8, compile.stderr, " \r\n"),
+            compile_argv.items[0], compile.term, std.mem.trim(u8, compile.stderr, " \r\n"),
         });
         return .unverified;
     }
@@ -188,9 +193,11 @@ pub fn check(
 
     // Record the outcome; a failed write only costs the next resolve its
     // cache hit, so it does not change the result.
+    const result_data = try std.fmt.allocPrint(allocator, "{x}\n", .{actual});
+    defer allocator.free(result_data);
     handle.writeFile(io, .{
         .sub_path = result_rel_path,
-        .data = try std.fmt.allocPrint(allocator, "{x}\n", .{actual}),
+        .data = result_data,
     }) catch |err| switch (err) {
         error.Canceled => return error.Canceled,
         else => {

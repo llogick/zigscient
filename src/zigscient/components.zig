@@ -47,6 +47,7 @@ pub const references = @import("features/references.zig");
 pub const selection_range = @import("features/selection_range.zig");
 pub const semantic_tokens = @import("features/semantic_tokens.zig");
 pub const signature_help = @import("features/signature_help.zig");
+pub const config_format_check = @import("build_system_support/config_format_check.zig");
 
 pub const lsp = @import("lsp");
 
