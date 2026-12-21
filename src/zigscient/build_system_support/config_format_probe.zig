@@ -47,12 +47,15 @@ fn hashType(comptime T: type, depth: comptime_int) u64 {
 }
 
 fn writeType(h: *std.hash.Wyhash, comptime T: type, depth: comptime_int) void {
-    // Type names are module-qualified and identical in both trees for the same
-    // layout; anonymous composites share a name, but their children are hashed
-    // too, so identical names with differing shapes still diverge.
-    h.update(@typeName(T));
-    updateScalar(h, 0); // name terminator; names never contain it
-
+    // Container names are deliberately not hashed. Anonymous containers get
+    // compiler-synthesized names (`Parent__union_1099`) whose counter depends
+    // on the compilation context, and instantiated generic names embed those
+    // synthesized names, so @typeName is context-dependent. The fingerprint
+    // asks whether the two stds serialize identically, and the serialized
+    // layout is carried entirely by the structural data below: field names
+    // and order, field types, layouts, tag types, backing integers.
+    // Structurally identical containers serialize identically whatever they
+    // are named.
     switch (@typeInfo(T)) {
         .void => updateScalar(h, 1),
         .bool => updateScalar(h, 2),
@@ -222,6 +225,10 @@ fn fp(comptime T: type) u64 {
     return hashType(T, 0);
 }
 
+fn Box(comptime T: type) type {
+    return struct { t: T };
+}
+
 test "config format probe: fingerprint is deterministic and walks the real Configuration graph" {
     const a = configFormatFingerprint();
     const b = configFormatFingerprint();
@@ -290,10 +297,22 @@ test "config format probe: pointer size class matters" {
     try testing.expect(fp(B) != fp(C));
 }
 
-test "config format probe: named type identity matters" {
-    const EA = enum { a };
-    const EB = enum { a };
-    try testing.expect(fp(EA) != fp(EB));
+test "config format probe: container names do not affect the fingerprint" {
+    // Regression: anonymous containers get compiler-synthesized names
+    // (`Parent__union_1099`) whose counter varies with the compilation
+    // context, and instantiated generic names embed those synthesized names,
+    // so hashing @typeName made the fingerprint context-dependent. Shape is
+    // the identity: same structure, same fingerprint, whatever the names.
+    const Named = struct { z: u8 };
+    const anon_inner = struct { f: struct { z: u8 } };
+    const named_inner = struct { f: Named };
+    try testing.expectEqual(fp(anon_inner), fp(named_inner));
+
+    const G = struct { z: u8 };
+    const H = struct { z: u8 };
+    try testing.expectEqual(fp(G), fp(H));
+
+    try testing.expectEqual(fp(Box(Named)), fp(Box(G)));
 }
 
 test "config format probe: fingerprint integer encoders round-trip through the hasher" {

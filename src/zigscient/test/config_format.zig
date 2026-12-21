@@ -63,8 +63,10 @@ test "config format: check compiles and runs the probe against the runtime zig" 
         .zig_version = try std.SemanticVersion.parse("0.0.0"),
         .global_cache_dir = cache_dir,
     });
-    // Guards the probe's compile command: a malformed argv made every check
-    // fail open. A working probe must at least run to a fingerprint —
-    // `.match` or `.mismatch` both prove that.
-    try std.testing.expect(result != .unverified);
+    // The probe walks the same lib the expected fingerprint was computed
+    // from (this build's own), so the two sides must agree exactly: guards
+    // both the probe's compile command (a malformed argv made every check
+    // fail open) and context-invariance of the fingerprint (hashing
+    // context-dependent synthesized names made this a mismatch).
+    try std.testing.expectEqual(ls_kit.config_format_check.Result.match, result);
 }
