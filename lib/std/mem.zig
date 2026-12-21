@@ -4114,16 +4114,30 @@ pub fn swap(comptime T: type, noalias a: *T, noalias b: *T) void {
         const tmp = a.*;
         a.* = b.*;
         b.* = tmp;
-    } else {
-        // Swapping in streaming nature from start to end instead of swapping
-        // everything in one step allows easier optimizations and less stack usage.
-        const a_bytes: []align(@alignOf(T)) u8 = @ptrCast(a);
-        const b_bytes: []align(@alignOf(T)) u8 = @ptrCast(b);
-        for (a_bytes, b_bytes) |*ab, *bb| {
+
+        return;
+    }
+
+    const a_bytes = asBytes(a);
+    const b_bytes = asBytes(b);
+
+    comptime var copy_size = if (math.isPowerOfTwo(@sizeOf(usize))) @sizeOf(usize) else 1;
+    comptime var remaining = @sizeOf(T);
+    inline while (remaining > 0) {
+        const n = remaining / copy_size;
+        const Chunk = *align(@min(@alignOf(T), copy_size)) [copy_size]u8;
+        for (0..n) |i| {
+            const at = @sizeOf(T) - remaining + i * copy_size;
+            const ab: Chunk = @alignCast(a_bytes[at..][0..copy_size]);
+            const bb: Chunk = @alignCast(b_bytes[at..][0..copy_size]);
+
             const tmp = ab.*;
             ab.* = bb.*;
             bb.* = tmp;
         }
+
+        remaining -= n * copy_size;
+        copy_size /= 2;
     }
 }
 
