@@ -52,7 +52,7 @@ retired_handles: std.ArrayList(*Handle) = .empty,
 /// In-flight lazy loads, keyed by uri. `getOrLoadHandle` claims a load or joins
 /// an existing one; the loader publishes the handle and removes this entry
 /// under the store mutex. Keys and cells are owned by the store.
-loads: std.StringHashMapUnmanaged(*InFlightLoad) = .empty,
+loads: std.hash_map.String(*InFlightLoad) = .empty,
 /// Test-only observation hooks; call sites check `hooks_mod.enabled`
 /// before reading any of these.
 test_hooks: TestHooks = .{},
@@ -1471,7 +1471,7 @@ pub fn uriAssociatedWithBuild(
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
-    var checked_uris: std.StringHashMapUnmanaged(void) = .empty;
+    var checked_uris: std.hash_map.String(void) = .empty;
     defer checked_uris.deinit(self.allocator);
 
     var package_uris: std.ArrayList(Uri) = .empty;
@@ -1499,7 +1499,7 @@ pub fn uriAssociatedWithBuild(
 /// **Thread safe** takes an exclusive lock
 fn uriInImports(
     self: *DocumentStore,
-    checked_uris: *std.StringHashMapUnmanaged(void),
+    checked_uris: *std.hash_map.String(void),
     source_uri: Uri,
     uri: Uri,
 ) error{ Canceled, OutOfMemory }!bool {

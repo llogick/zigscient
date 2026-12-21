@@ -36,8 +36,8 @@ gpa: std.mem.Allocator,
 arena: std.mem.Allocator,
 store: *DocumentStore,
 ip: *InternPool,
-resolved_callsites: std.AutoHashMapUnmanaged(Declaration.Param, ?Type) = .empty,
-resolved_nodes: std.HashMapUnmanaged(NodeWithUri, ?Binding, NodeWithUri.Context, std.hash_map.default_max_load_percentage) = .empty,
+resolved_callsites: std.hash_map.Auto(Declaration.Param, ?Type) = .empty,
+resolved_nodes: std.hash_map.Custom(NodeWithUri, ?Binding, NodeWithUri.Context, std.hash_map.default_max_load_percentage) = .empty,
 collect_callsite_references: bool,
 /// avoid unnecessarily parsing number literals
 resolve_number_literal_values: bool,
@@ -47,7 +47,7 @@ max_conditional_combos: usize = 200,
 /// Init late and only if needed, ie Asta couldn't resolve a T
 aira: ?Aira = null,
 
-const NodeSet = std.HashMapUnmanaged(NodeWithUri, void, NodeWithUri.Context, std.hash_map.default_max_load_percentage);
+const NodeSet = std.hash_map.Custom(NodeWithUri, void, NodeWithUri.Context, std.hash_map.default_max_load_percentage);
 
 pub const Error = std.mem.Allocator.Error || std.Io.Cancelable;
 
@@ -3531,7 +3531,7 @@ pub const Type = struct {
             };
         }
 
-        const GenericSet = std.HashMapUnmanaged(Data, void, GenericContext, std.hash_map.default_max_load_percentage);
+        const GenericSet = std.hash_map.Custom(Data, void, GenericContext, std.hash_map.default_max_load_percentage);
 
         const GenericContext = struct {
             bound_params: TokenToTypeMap,

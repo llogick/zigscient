@@ -78,7 +78,7 @@ pub const Table = struct {
     /// `lockUncancelable` only; every critical section is tiny and log-free
     /// (the reader blocks on it).
     mutex: std.Io.Mutex = .init,
-    map: std.HashMapUnmanaged(ID, *Token, IdContext, 80) = .empty,
+    map: std.hash_map.Custom(ID, *Token, IdContext, 80) = .empty,
 
     pub fn init(io: std.Io, allocator: std.mem.Allocator) Table {
         return .{ .io = io, .allocator = allocator };

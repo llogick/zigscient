@@ -51,7 +51,7 @@ pub const UnresolvedBuildFile = struct {
     /// To avoid checking build files multiple times, a bitset stores whether
     /// or not the build file should be skipped because it has previously been
     /// found to be "unassociated" with the zig_doc.
-    has_been_checked: std.DynamicBitSetUnmanaged,
+    has_been_checked: std.bit_set.Dynamic,
 
     fn deinit(self: *@This(), allocator: std.mem.Allocator) void {
         allocator.free(self.potential_build_files);
@@ -112,9 +112,9 @@ pub const ComputedData = struct {
     /// document backs.
     build: ?*BldDoc.Build = null,
     /// Known types of the document's declarations, keyed by their AST node index.
-    type_decls: std.AutoHashMapUnmanaged(Ast.Node.Index, TypeDecl) = .empty,
+    type_decls: std.hash_map.Auto(Ast.Node.Index, TypeDecl) = .empty,
     /// Known air of the document's declarations, keyed by their AST node index.
-    air: std.AutoHashMapUnmanaged(Ast.Node.Index, AirEntry) = .empty,
+    air: std.hash_map.Auto(Ast.Node.Index, AirEntry) = .empty,
 
     /// Returns the cached type only when it was produced by the current
     /// compilation incarnation of `build`. A missing compilation or an entry
@@ -491,7 +491,7 @@ fn getAssociatedBuildFileResolution(self: *ZigDoc, document_store: *DocumentStor
                 return .none;
             }
 
-            var has_been_checked: std.DynamicBitSetUnmanaged = try .initEmpty(document_store.allocator, potential_build_files.len);
+            var has_been_checked: std.bit_set.Dynamic = try .initEmpty(document_store.allocator, potential_build_files.len);
             errdefer has_been_checked.deinit(document_store.allocator);
 
             self.impl.associated_build_file = .{ .unresolved = .{

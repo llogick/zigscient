@@ -389,7 +389,7 @@ fn testMultiFileSymbolReferences(sources: []const []const u8, include_decl: bool
 
             // keeps track of expected locations that have been given by the server
             // used to detect double references and missing references
-            var visited: std.DynamicBitSetUnmanaged = try .initEmpty(allocator, locs.len);
+            var visited: std.bit_set.Dynamic = try .initEmpty(allocator, locs.len);
             defer visited.deinit(allocator);
 
             for (actual_locations) |response_location| {
@@ -667,7 +667,7 @@ fn testSimpleReferences(source: []const u8) !void {
 
     // keeps track of expected locations that have been given by the server
     // used to detect double references and missing references
-    var visited: std.DynamicBitSetUnmanaged = try .initEmpty(allocator, expected_locations.items.len);
+    var visited: std.bit_set.Dynamic = try .initEmpty(allocator, expected_locations.items.len);
     defer visited.deinit(allocator);
 
     for (actual_locations) |response_location| {

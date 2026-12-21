@@ -35,7 +35,7 @@ pub const Builder = struct {
         const tracy_zone = tracy.trace(@src());
         defer tracy_zone.end();
 
-        var remove_capture_actions: std.AutoHashMapUnmanaged(types.Range, void) = .empty;
+        var remove_capture_actions: std.hash_map.Auto(types.Range, void) = .empty;
 
         try handleUnorganizedImport(builder);
 
@@ -445,7 +445,7 @@ fn handleUnusedVariableOrConstant(builder: *Builder, loc: offsets.Loc) error{Out
 fn handleUnusedCapture(
     builder: *Builder,
     loc: offsets.Loc,
-    remove_capture_actions: *std.AutoHashMapUnmanaged(types.Range, void),
+    remove_capture_actions: *std.hash_map.Auto(types.Range, void),
 ) error{OutOfMemory}!void {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
@@ -843,7 +843,7 @@ pub fn getImportsDecls(builder: *Builder, allocator: std.mem.Allocator) error{Ou
 
     const root_decls = tree.rootDecls();
 
-    var skip_set: std.DynamicBitSetUnmanaged = try .initEmpty(allocator, root_decls.len);
+    var skip_set: std.bit_set.Dynamic = try .initEmpty(allocator, root_decls.len);
     defer skip_set.deinit(allocator);
 
     var imports: std.array_hash_map.Custom(ImportDecl, void, void, true) = .empty;

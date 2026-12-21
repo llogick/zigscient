@@ -489,7 +489,7 @@ test "std.ArrayHashMap" {
 test "std.HashMap" {
     try testCompletion(
         \\const std = @import("std");
-        \\const map: std.StringHashMapUnmanaged(void) = undefined;
+        \\const map: std.hash_map.String(void) = undefined;
         \\const key = map.getKey("");
         \\const foo = key.?.<cursor>
     , &.{
@@ -499,7 +499,7 @@ test "std.HashMap" {
     try testCompletion(
         \\const std = @import("std");
         \\const S = struct { alpha: u32 };
-        \\const map: std.AutoHashMapUnmanaged(u32, S) = undefined;
+        \\const map: std.hash_map.Auto(u32, S) = undefined;
         \\const s = map.get(0);
         \\const foo = s.?.<cursor>
     , &.{
@@ -508,7 +508,7 @@ test "std.HashMap" {
     try testCompletion(
         \\const std = @import("std");
         \\const S = struct { alpha: u32 };
-        \\const map: std.AutoHashMapUnmanaged(u32, S) = undefined;
+        \\const map: std.hash_map.Auto(u32, S) = undefined;
         \\const gop = try map.getOrPut(undefined, 0);
         \\const foo = gop.value_ptr.<cursor>
     , &.{

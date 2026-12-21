@@ -56,7 +56,7 @@ group: std.Io.Group = .init,
 /// `lockUncancelable` and no I/O. Walk teardown removes its entry under this
 /// lock before freeing.
 mutex: std.Io.Mutex = .init,
-active: std.AutoHashMapUnmanaged(WorkspaceId, *Walk) = .empty,
+active: std.hash_map.Auto(WorkspaceId, *Walk) = .empty,
 test_hooks: TestHooks = .{},
 
 pub fn init(io: std.Io, allocator: std.mem.Allocator) Preopen {

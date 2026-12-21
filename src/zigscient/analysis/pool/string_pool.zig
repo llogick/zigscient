@@ -169,7 +169,7 @@ pub fn StringPool(comptime config: Config) type {
 
         mutex: MutexType,
         bytes: std.ArrayList(u8),
-        map: std.HashMapUnmanaged(u32, void, std.hash_map.StringIndexContext, std.hash_map.default_max_load_percentage),
+        map: std.hash_map.Custom(u32, void, std.hash_map.StringIndexContext, std.hash_map.default_max_load_percentage),
         io: std.Io,
 
         pub fn init(io: std.Io) Pool {
