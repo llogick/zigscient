@@ -90,9 +90,9 @@ pub fn saveDocumentHandler(server: *Server, arena: std.mem.Allocator, notificati
 
     if (DocumentStore.supports_build_system) {
         if (DocumentStore.isBuildFile(uri)) {
-            server.document_store.invalidateBuildFile(uri);
+            server.document_store.invalidateBuildFile(uri, .did_save);
         } else if (DocumentStore.isBuildZonFile(uri)) {
-            if (server.document_store.getBuildFile(uri[0 .. uri.len - 4])) |bf| server.document_store.invalidateBuildFile(bf.flat_uri);
+            if (server.document_store.getBuildFile(uri[0 .. uri.len - 4])) |bf| server.document_store.invalidateBuildFile(bf.flat_uri, .did_save);
         }
     }
 

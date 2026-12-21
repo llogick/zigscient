@@ -94,6 +94,13 @@ pub const Uri = []const u8;
 
 pub const supports_build_system = std.process.can_spawn;
 
+/// Why a build file's configuration reload was requested. A config-load
+/// failure pops a window for every trigger except `.did_save`: on a save the
+/// user is actively looking at the file and the published diagnostics are the
+/// right channel, while an ambient trigger (first load, settings change) has
+/// no such guarantee and must surface the failure directly.
+pub const ConfigReloadTrigger = enum { did_save, other };
+
 /// A lazy load that one thread owns and other callers may wait on.
 const InFlightLoad = struct {
     event: std.Io.Event = .unset,
@@ -531,7 +538,7 @@ pub fn getOrLoadBuildFile(self: *DocumentStore, uri: Uri) error{ Canceled, OutOf
 
     // this code path is only reached when the build file is new
 
-    self.invalidateBuildFile(new_build_file.flat_uri);
+    self.invalidateBuildFile(new_build_file.flat_uri, .other);
 
     return new_build_file;
 }
@@ -688,7 +695,7 @@ pub fn refreshDocumentFromFileSystem(self: *DocumentStore, uri: Uri, should_dele
 /// loaded.
 /// **Thread safe** the only store map touched is `build_files`, read under a
 /// shared lock via `getBuildFile`.
-pub fn invalidateBuildFile(self: *DocumentStore, build_file_uri: Uri) void {
+pub fn invalidateBuildFile(self: *DocumentStore, build_file_uri: Uri, trigger: ConfigReloadTrigger) void {
     comptime assert(supports_build_system);
 
     if (self.settings.bss_check != .success) return;
@@ -698,7 +705,7 @@ pub fn invalidateBuildFile(self: *DocumentStore, build_file_uri: Uri) void {
 
     const build_file = self.getBuildFile(build_file_uri) orelse return;
 
-    self.wait_group.async(self.io, invalidateBuildFileWorker, .{ self, build_file });
+    self.wait_group.async(self.io, invalidateBuildFileWorker, .{ self, build_file, trigger });
 }
 
 /// Sends a notification or server→client request to the client, unless the
@@ -861,7 +868,7 @@ pub fn notifyProgressEnd(
 /// goes back to `.ready`, and the loop ends. Finally, with cancellation
 /// blocked, re-runs the build file's root-comment handle and asks the client
 /// to refresh semantic tokens and inlay hints.
-fn invalidateBuildFileWorker(self: *DocumentStore, build_file: *BldDoc) std.Io.Cancelable!void {
+fn invalidateBuildFileWorker(self: *DocumentStore, build_file: *BldDoc, trigger: ConfigReloadTrigger) std.Io.Cancelable!void {
     if (hooks_mod.enabled) {
         _ = self.test_hooks.config_worker_starts.fetchAdd(1, .monotonic);
         if (self.test_hooks.config_worker_stop) return;
@@ -887,7 +894,7 @@ fn invalidateBuildFileWorker(self: *DocumentStore, build_file: *BldDoc) std.Io.C
         build_file.configuration.version += 1;
         const new_version = build_file.configuration.version;
 
-        const roots = loadBuildConfiguration(self, build_file, new_version) catch |err| switch (err) {
+        const roots = loadBuildConfiguration(self, build_file, new_version, trigger) catch |err| switch (err) {
             error.Canceled => return error.Canceled,
             error.NewConfigurationSameAsOldConfiguration => {
                 build_file.configuration.mutex.lockUncancelable(self.io);
@@ -1068,6 +1075,7 @@ fn loadBuildConfiguration(
     self: *DocumentStore,
     build_file: *BldDoc,
     build_file_version: u32,
+    trigger: ConfigReloadTrigger,
 ) !BldDoc.Roots {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
@@ -1152,12 +1160,22 @@ fn loadBuildConfiguration(
 
         try self.diagnostics_collection.pushErrorBundle(diagnostic_tag, build_file_version, cwd, error_bundle);
         try self.diagnostics_collection.publishDiagnostics();
-        // An empty ErrorBundle (both arrays empty) means stderr parsed to no
-        // diagnostics — a crash trace or no output at all — so the editor
-        // shows nothing; surface the failure directly instead.
         if (error_bundle.string_bytes.len == 0 and error_bundle.extra.len == 0) {
+            // An empty ErrorBundle (both arrays empty) means stderr parsed to no
+            // diagnostics — a crash trace or no output at all — so the editor
+            // shows nothing; surface the failure directly instead.
             self.showWarningToClient(
                 "Zigscient: build system: could not load the build configuration for {s}; the Zig process produced no recognizable diagnostics. See the log for details.",
+                .{build_file.flat_uri},
+            );
+        } else if (trigger != .did_save) {
+            // Diagnostics were published on the build file, but that is easy to
+            // miss — a tab scrolled out of view, or an editor with no problems
+            // view — so also pop a window, unless the user just saved and is
+            // looking at the file (there the diagnostics are the intended
+            // channel).
+            self.showWarningToClient(
+                "Zigscient: build system: could not load the build configuration for {s}; see the diagnostics on the build file and the log for details.",
                 .{build_file.flat_uri},
             );
         }

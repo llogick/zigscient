@@ -884,7 +884,7 @@ pub fn resolveSettings(server: *Server) error{ Canceled, OutOfMemory }!void {
             var build_file_uris = try server.document_store.snapshotBuildFileUris(server.allocator);
             defer build_file_uris.deinit(server.allocator);
             for (build_file_uris.items) |build_file_uri| {
-                server.document_store.invalidateBuildFile(build_file_uri);
+                server.document_store.invalidateBuildFile(build_file_uri, .other);
             }
             // for (server.workspaces.values()) |wrkspc| {
             //     wrkspc.configuration.reload(server, wrkspc) catch |err| {
