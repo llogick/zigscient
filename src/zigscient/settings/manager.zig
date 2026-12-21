@@ -960,8 +960,8 @@ pub fn resolveSettings(server: *Server) error{ Canceled, OutOfMemory }!void {
                 jsonrpc.showMessage(
                     server,
                     .Warning,
-                    "Zigscient: build system: Zig `{f}` writes build configurations in a format this Zigscient cannot read (built against Zig `{s}`); build-system support is unavailable. Check for a newer Zigscient version.",
-                    .{ zig_version, build_options.version },
+                    "Zigscient: build system: Zig `{f}` writes build configurations in a format this Zigscient cannot read (built against Zig `{f}`); build-system support is unavailable. Check for a newer Zigscient version.",
+                    .{ zig_version, builtin.zig_version },
                 );
             },
         }
