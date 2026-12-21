@@ -156,7 +156,7 @@ pub const LoopHarness = struct {
     }
 
     pub fn enqueueFmt(harness: *LoopHarness, comptime fmt: []const u8, args: anytype) !void {
-        const json = try std.fmt.allocPrint(harness.allocator, fmt, args);
+        const json = try harness.allocator.print(fmt, args);
         defer harness.allocator.free(json);
         try harness.transport.enqueue(json);
     }

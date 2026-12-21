@@ -170,7 +170,7 @@ pub fn exitHandler(server: *Server, _: std.mem.Allocator, _: void) Error!void {
 }
 
 pub fn registerCapability(server: *Server, method: []const u8, registersOptions: ?types.LSPAny) Error!void {
-    const id = try std.fmt.allocPrint(server.allocator, request_ids.register_format, .{method});
+    const id = try server.allocator.print(request_ids.register_format, .{method});
     defer server.allocator.free(id);
 
     log.debug("Dynamically registering method '{s}'", .{method});

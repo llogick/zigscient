@@ -113,8 +113,7 @@ pub const Context = struct {
         };
 
         const uri = options.uri orelse uri: {
-            const path = try std.fmt.allocPrint(
-                self.arena.allocator(),
+            const path = try self.arena.allocator().print(
                 fmt,
                 .{ self.file_id, options.mode },
             );

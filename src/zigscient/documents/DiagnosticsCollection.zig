@@ -250,7 +250,7 @@ pub fn collectNotVisibleErrMessages(
             const eb_note_src_path = eb.nullTerminatedString(eb_note_src_loc.src_path);
             var wip_eb: ErrorBundle.Wip = try .init(arena);
             try wip_eb.addRootErrorMessage(.{
-                .msg = try wip_eb.addString(try std.fmt.allocPrint(arena, "[!] {s}", .{eb_message})),
+                .msg = try wip_eb.addString(try arena.print("[!] {s}", .{eb_message})),
                 .src_loc = try wip_eb.addSourceLocation(
                     .{
                         .src_path = try wip_eb.addString(eb_note_src_path),
@@ -321,8 +321,7 @@ pub fn collectNotVisibleErrMessages(
 
             try wip_eb.addRootErrorMessage(.{
                 .msg = try wip_eb.addString(
-                    try std.fmt.allocPrint(
-                        arena,
+                    try arena.print(
                         "[!] {s}",
                         .{
                             eb.nullTerminatedString(message.msg),
@@ -578,7 +577,7 @@ fn convertErrorBundleToLSPDiangostics(
             try tags.append(arena, .Unnecessary);
         }
         if (std.mem.eql(u8, message, "found compile log statement")) {
-            message = try std.fmt.allocPrint(arena, "{s}\n\nCompile-log output:\n{s}", .{ message, eb.getCompileLogOutput() });
+            message = try arena.print("{s}\n\nCompile-log output:\n{s}", .{ message, eb.getCompileLogOutput() });
         }
 
         try diagnostics.append(arena, .{

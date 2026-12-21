@@ -416,7 +416,7 @@ fn makeTempRoot(io: std.Io, alloc: std.mem.Allocator, tmp_base: []const u8) ![]c
 
     var attempt: u32 = 0;
     while (attempt < 64) : (attempt += 1) {
-        const name = try std.fmt.allocPrint(alloc, "zigscient-integration-{d}-{d}", .{ stamp, attempt });
+        const name = try alloc.print("zigscient-integration-{d}-{d}", .{ stamp, attempt });
         tmp_dir.createDirPath(io, name) catch |err| switch (err) {
             error.PathAlreadyExists => continue,
             else => return err,

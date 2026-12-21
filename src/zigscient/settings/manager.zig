@@ -453,8 +453,7 @@ pub const Manager = struct {
 
                 if (!std.fs.path.isAbsolute(path)) {
                     try messages.ensureUnusedCapacity(allocator, 1);
-                    messages.appendAssumeCapacity(try std.fmt.allocPrint(
-                        allocator,
+                    messages.appendAssumeCapacity(try allocator.print(
                         "setting '{s}': expected absolute path but got '{s}'",
                         .{ file_setting.name, path },
                     ));
@@ -468,8 +467,7 @@ pub const Manager = struct {
                             else => {
                                 if (file_setting.is_accessible) {
                                     try messages.ensureUnusedCapacity(allocator, 1);
-                                    messages.appendAssumeCapacity(try std.fmt.allocPrint(
-                                        allocator,
+                                    messages.appendAssumeCapacity(try allocator.print(
                                         "setting '{s}': invalid file path '{s}': {}",
                                         .{ file_setting.name, path, err },
                                     ));
@@ -484,8 +482,7 @@ pub const Manager = struct {
                             error.Canceled => return error.Canceled,
                             else => {
                                 try messages.ensureUnusedCapacity(allocator, 1);
-                                messages.appendAssumeCapacity(try std.fmt.allocPrint(
-                                    allocator,
+                                messages.appendAssumeCapacity(try allocator.print(
                                     "setting '{s}': failed to access '{s}': {}",
                                     .{ file_setting.name, path, err },
                                 ));
@@ -495,8 +492,7 @@ pub const Manager = struct {
                         switch (stat.kind) {
                             .directory => {
                                 try messages.ensureUnusedCapacity(allocator, 1);
-                                messages.appendAssumeCapacity(try std.fmt.allocPrint(
-                                    allocator,
+                                messages.appendAssumeCapacity(try allocator.print(
                                     "setting '{s}': expected file path but '{s}' is a directory",
                                     .{ file_setting.name, path },
                                 ));
@@ -515,8 +511,7 @@ pub const Manager = struct {
                             else => {
                                 if (file_setting.is_accessible) {
                                     try messages.ensureUnusedCapacity(allocator, 1);
-                                    messages.appendAssumeCapacity(try std.fmt.allocPrint(
-                                        allocator,
+                                    messages.appendAssumeCapacity(try allocator.print(
                                         "setting '{s}': invalid directory path '{s}': {}",
                                         .{ file_setting.name, path, err },
                                     ));
@@ -536,8 +531,7 @@ pub const Manager = struct {
                         switch (stat.kind) {
                             .file => {
                                 try messages.ensureUnusedCapacity(allocator, 1);
-                                messages.appendAssumeCapacity(try std.fmt.allocPrint(
-                                    allocator,
+                                messages.appendAssumeCapacity(try allocator.print(
                                     "setting '{s}': expected directory path but '{s}' is a file",
                                     .{ file_setting.name, path },
                                 ));

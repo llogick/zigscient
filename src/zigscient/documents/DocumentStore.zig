@@ -754,7 +754,7 @@ pub fn notifyProgressStart(
     const token_id = global.work_done_progress_token_count.fetchAdd(1, .acq_rel);
 
     // freed in notifyProgressEnd
-    const token_string = std.fmt.allocPrint(self.allocator, "{s}-{d}", .{ pn.id, token_id }) catch return null;
+    const token_string = self.allocator.print("{s}-{d}", .{ pn.id, token_id }) catch return null;
     const token: lsp.types.ProgressToken = .{ .string = token_string };
 
     self.sendMessageToClient(transport, .{
@@ -1148,7 +1148,7 @@ fn loadBuildConfiguration(
     const roots_info_file_path = try std.fs.path.resolveAlloc(self.allocator, &.{
         cwd,
         ".zig-cache",
-        try std.fmt.allocPrint(arena, "{s}.txt", .{std.fs.path.basename(path)}),
+        try arena.print("{s}.txt", .{std.fs.path.basename(path)}),
     });
     errdefer self.allocator.free(roots_info_file_path);
     // TODO if file exists no need to redo

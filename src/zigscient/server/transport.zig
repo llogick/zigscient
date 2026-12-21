@@ -111,7 +111,7 @@ pub fn showMessage(
     comptime fmt: []const u8,
     args: anytype,
 ) void {
-    var message = std.fmt.allocPrint(server.allocator, fmt, args) catch return;
+    var message = server.allocator.print(fmt, args) catch return;
     defer server.allocator.free(message);
     switch (message_type) {
         .Error => log.err("{s}", .{message}),

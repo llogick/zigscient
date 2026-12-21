@@ -1800,7 +1800,7 @@ fn resolveCallsiteReferences(asta: *Asta, decl_handle: DeclWithHandle) Error!?Ty
         const loc = offsets.tokenToPosition(&tree, tree.nodeMainToken(call.ast.params[real_param_idx]), .@"utf-8");
         try possible.append(asta.arena, .{
             .type = ty,
-            .descriptor = try std.fmt.allocPrint(asta.arena, "{s}:{d}:{d}", .{ ref.uri, loc.line + 1, loc.character + 1 }),
+            .descriptor = try asta.arena.print("{s}:{d}:{d}", .{ ref.uri, loc.line + 1, loc.character + 1 }),
         });
     }
 
@@ -2586,7 +2586,7 @@ fn resolveTypeOfNodeUncached(asta: *Asta, options: ResolveOptions) Error!?Type {
             }
             if (if_node.ast.else_expr.unwrap()) |else_expr| {
                 if (try asta.resolveTypeOfNodeInternal(.of(else_expr, handle))) |t| {
-                    either.appendAssumeCapacity(.{ .type = t, .descriptor = try std.fmt.allocPrint(asta.arena, "!({s})", .{offsets.nodeToSlice(tree, if_node.ast.cond_expr)}) });
+                    either.appendAssumeCapacity(.{ .type = t, .descriptor = try asta.arena.print("!({s})", .{offsets.nodeToSlice(tree, if_node.ast.cond_expr)}) });
                 }
             }
             return Type.fromEither(asta, either.items);

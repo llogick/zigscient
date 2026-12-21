@@ -141,7 +141,7 @@ test "workspace_store - duplicate live URI returns the existing record without a
     // Same bytes in a separately allocated buffer, through an allocator that
     // fails on any allocation: the lookup must be content-based and must not
     // allocate an ID or a record.
-    const equal_uri = try std.fmt.allocPrint(allocator, "file:///workspace/{s}", .{"a"});
+    const equal_uri = try allocator.print("file:///workspace/{s}", .{"a"});
     defer allocator.free(equal_uri);
     var failing: std.testing.FailingAllocator = .init(allocator, .{ .fail_index = 0 });
     try expectSame(first, try store.register(failing.allocator(), equal_uri));
@@ -337,8 +337,7 @@ test "workspace_store - activation creates the build document and enqueues one w
     var started: std.Io.Event = .unset;
     server.preopen.test_hooks.walk_started = &started;
 
-    const init_params_json = try std.fmt.allocPrint(
-        allocator,
+    const init_params_json = try allocator.print(
         "{{\"capabilities\":{{}},\"workspaceFolders\":[{{\"uri\":\"{s}\",\"name\":\"ws\"}}]}}",
         .{ws_uri},
     );
@@ -390,8 +389,7 @@ test "workspace_store - a repeated initialized does not re-activate a record" {
     var finished: std.Io.Event = .unset;
     server.preopen.test_hooks.walk_finished = &finished;
 
-    const init_params_json = try std.fmt.allocPrint(
-        allocator,
+    const init_params_json = try allocator.print(
         "{{\"capabilities\":{{}},\"workspaceFolders\":[{{\"uri\":\"{s}\",\"name\":\"ws\"}}]}}",
         .{ws_uri},
     );
@@ -533,8 +531,7 @@ test "workspace_store - a failed activation leaves no partial build file link" {
     server.document_store.test_hooks.config_worker_stop = true;
     server.document_store.settings.bss_check = .success;
 
-    const init_params_json = try std.fmt.allocPrint(
-        allocator,
+    const init_params_json = try allocator.print(
         "{{\"capabilities\":{{}},\"workspaceFolders\":[{{\"uri\":\"{s}\",\"name\":\"ws\"}}]}}",
         .{ws_uri},
     );
@@ -599,8 +596,7 @@ test "workspace_store - removal cancels the workspace's walk and leaves the othe
     server.document_store.test_hooks.config_worker_stop = true;
     server.document_store.settings.bss_check = .success;
 
-    const init_params_json = try std.fmt.allocPrint(
-        allocator,
+    const init_params_json = try allocator.print(
         "{{\"capabilities\":{{}},\"workspaceFolders\":[{{\"uri\":\"{s}\",\"name\":\"keep\"}},{{\"uri\":\"file:///ws-drop\",\"name\":\"drop\"}}]}}",
         .{keep_uri},
     );
@@ -676,8 +672,7 @@ test "workspace_store - handles and build docs survive removal" {
     server.document_store.test_hooks.config_worker_stop = true;
     server.document_store.settings.bss_check = .success;
 
-    const init_params_json = try std.fmt.allocPrint(
-        allocator,
+    const init_params_json = try allocator.print(
         "{{\"capabilities\":{{}},\"workspaceFolders\":[{{\"uri\":\"{s}\",\"name\":\"ws\"}}]}}",
         .{ws_uri},
     );

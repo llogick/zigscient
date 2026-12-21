@@ -53,8 +53,7 @@ test "zigscient log scopes use the ls_ prefix" {
                 }
                 const ident = line[ident_start..ident_end];
                 if (ident.len > 0 and !std.mem.startsWith(u8, ident, "ls_")) {
-                    try violations.append(allocator, try std.fmt.allocPrint(
-                        allocator,
+                    try violations.append(allocator, try allocator.print(
                         "{s}:{d}: '.{s}' must be prefixed with 'ls_'",
                         .{ entry.path, line_no + 1, ident },
                     ));

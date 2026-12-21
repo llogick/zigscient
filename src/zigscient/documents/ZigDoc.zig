@@ -892,8 +892,7 @@ fn scanAndApplyRootIdComment(
 fn sendRootIdNotification(ds: *DocumentStore, config: *BldDoc.Configuration, zig_doc_uri: Uri) void {
     if (!(config.roots.index < config.roots.map.count())) return;
     const compile_step = config.roots.map.values()[config.roots.index];
-    const message = std.fmt.allocPrint(
-        ds.allocator,
+    const message = ds.allocator.print(
         "Using CompileStep \"{s}\" (`roots_index {}`) to resolve module imports for documents with build file {s}.",
         .{
             compile_step.name,

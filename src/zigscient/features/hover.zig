@@ -372,7 +372,7 @@ fn hoverDefinitionGlobal(
         if (!is_escaped_identifier) {
             if (std.mem.eql(u8, name, "_")) return null;
             if (try b.asta.resolvePrimitive(name)) |ip_index| {
-                const resolved_type_str = try std.fmt.allocPrint(arena, "{f}", .{b.asta.ip.typeOf(ip_index).fmt(b.asta.ip)});
+                const resolved_type_str = try arena.print("{f}", .{b.asta.ip.typeOf(ip_index).fmt(b.asta.ip)});
                 break :blk try hoverSymbolResolved(arena, b.markup_kind, &.{}, name, &.{resolved_type_str}, false, &.{});
             }
         }
@@ -380,10 +380,10 @@ fn hoverDefinitionGlobal(
         const basic_info = (try hoverSymbol(b, arena, decl)) orelse return null;
 
         const nav_info = try lookupNav(b.ds, arena, b.zdoc, source_index, b.markup_kind) orelse "";
-        const extra_info = if (nav_info.len != 0) try std.fmt.allocPrint(arena, "{s}" ++ "\n" ++ "{s}", .{ basic_info, nav_info }) else basic_info;
+        const extra_info = if (nav_info.len != 0) try arena.print("{s}" ++ "\n" ++ "{s}", .{ basic_info, nav_info }) else basic_info;
 
         const air = try getAirSlice(b, arena, decl) orelse "";
-        const full_info = if (air.len != 0) try std.fmt.allocPrint(arena, "{s}" ++ "\n" ++ "```\n\n{s}\n```", .{ extra_info, air }) else extra_info;
+        const full_info = if (air.len != 0) try arena.print("{s}" ++ "\n" ++ "```\n\n{s}\n```", .{ extra_info, air }) else extra_info;
         break :blk full_info;
     };
 
@@ -552,7 +552,7 @@ fn hoverNumberLiteral(
     };
 
     switch (markup_kind) {
-        .markdown => return try std.fmt.allocPrint(arena,
+        .markdown => return try arena.print(
             \\| Base | {[value]s:<[count]} |
             \\| ---- | {[dash]s:-<[count]} |
             \\| BIN  | {[sign]s}0b{[number]b:<[len]} |
@@ -567,8 +567,7 @@ fn hoverNumberLiteral(
             .count = @max(@bitSizeOf(@TypeOf(number)) - @clz(number) + "0x".len + @intFromBool(is_negative), "Value".len),
             .len = @max(@bitSizeOf(@TypeOf(number)) - @clz(number), "Value".len - "0x".len),
         }),
-        .plaintext, .unknown_value => return try std.fmt.allocPrint(
-            arena,
+        .plaintext, .unknown_value => return try arena.print(
             \\BIN: {[sign]s}0b{[number]b}
             \\OCT: {[sign]s}0o{[number]o}
             \\DEC: {[sign]s}{[number]d}
