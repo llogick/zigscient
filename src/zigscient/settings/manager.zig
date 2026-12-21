@@ -46,6 +46,10 @@ pub const Manager = struct {
     pub const BssCheckState = enum {
         success,
         failure_unsupported_zig_version,
+        /// The runtime zig's `std.Build.Configuration` serialization layout
+        /// differs from the vendored one; config cache files it writes cannot
+        /// be read by this build.
+        failure_unsupported_config_format,
         failure_self_exe_path_null,
         pending,
     };
@@ -362,7 +366,31 @@ pub const Manager = struct {
                 manager.bss_check = .failure_self_exe_path_null;
                 break :bss_check;
             }
-            manager.bss_check = if (@import("../build_system_support/version_support.zig").isBuildSystemSupported(zig_info.version)) .success else .failure_unsupported_zig_version;
+            if (!@import("../build_system_support/version_support.zig").isBuildSystemSupported(zig_info.version)) {
+                manager.bss_check = .failure_unsupported_zig_version;
+                break :bss_check;
+            }
+            // The runtime zig writes the configuration cache with its own
+            // std; this build reads it with the vendored one. The fingerprint
+            // probe measures the two layouts; equal means the cache is safe
+            // to read across. Without a resolvable std directory or a global
+            // cache directory there is nowhere to stage the probe, so the
+            // semver verdict stands (fail open).
+            const global_cache_dir = manager.global_cache_dir orelse break :bss_check;
+            const zig_lib_dir = zig_info.env.lib_dir orelse break :bss_check;
+            manager.bss_check = switch (try @import("../build_system_support/config_format_check.zig").check(
+                io,
+                arena,
+                .{
+                    .zig_exe_path = zig_info.path,
+                    .zig_lib_dir = zig_lib_dir,
+                    .zig_version = zig_info.version,
+                    .global_cache_dir = global_cache_dir,
+                },
+            )) {
+                .match, .unverified => .success,
+                .mismatch => .failure_unsupported_config_format,
+            };
         }
 
         if (settings.builtin_path == null) blk: {
@@ -924,6 +952,16 @@ pub fn resolveSettings(server: *Server) error{ Canceled, OutOfMemory }!void {
                     .Warning,
                     "Zigscient: build system: unsupported Zig version `{f}`. Minimum supported Zig version is {q}.",
                     .{ zig_version, build_options.minimum_runtime_zig_version_string },
+                );
+            },
+            .failure_unsupported_config_format => {
+                const zig_version = server.settings_manager.zig_info.?.version;
+
+                jsonrpc.showMessage(
+                    server,
+                    .Warning,
+                    "Zigscient: build system: Zig `{f}` writes build configurations in a format this Zigscient cannot read (built against Zig `{s}`); build-system support is unavailable. Check for a newer Zigscient version.",
+                    .{ zig_version, build_options.version },
                 );
             },
         }

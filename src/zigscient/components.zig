@@ -56,4 +56,6 @@ comptime {
 
     std.testing.refAllDecls(@import("build_system_support/version_support.zig"));
     std.testing.refAllDecls(@import("build_system_support/protocol.zig"));
+    std.testing.refAllDecls(@import("build_system_support/config_format_probe.zig"));
+    std.testing.refAllDecls(@import("build_system_support/config_format_check.zig"));
 }
