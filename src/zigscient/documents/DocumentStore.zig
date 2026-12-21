@@ -720,6 +720,24 @@ pub fn sendMessageToClient(self: *DocumentStore, transport: *lsp.Transport, mess
     try transport.writeJsonMessageUncancelable(self.io, json_message);
 }
 
+/// Best-effort `window/showMessage` (Warning) for a failure that no other
+/// channel surfaces: when the diagnostics bundle carries nothing and the
+/// failure only reaches the log, the editor would otherwise show nothing.
+/// Silently does nothing without a transport (standalone uses, tests) or
+/// once the client is tearing down.
+pub fn showWarningToClient(self: *DocumentStore, comptime fmt: []const u8, args: anytype) void {
+    const transport = self.transport orelse return;
+    const message = self.allocator.print(fmt, args) catch return;
+    defer self.allocator.free(message);
+    self.sendMessageToClient(
+        transport,
+        lsp.TypedJsonRPCNotification(lsp.types.window.ShowMessageParams){
+            .method = "window/showMessage",
+            .params = .{ .type = .Warning, .message = message },
+        },
+    ) catch {};
+}
+
 /// True when the owning server has handled `shutdown` and nothing more may be
 /// announced to the client (see `write_gate`). Always false in standalone uses
 /// (tests), which have no gate.
@@ -1096,6 +1114,12 @@ fn loadBuildConfiguration(
         ) catch |err| {
             const jargs = try std.mem.join(arena, " ", args.items);
             log.err("Failed to run the integrated Maker: {t}\nCMD: {s}", .{ err, jargs });
+            // Nothing else will surface this: no diagnostics are pushed on a
+            // spawn failure, and the log alone is easy to miss.
+            self.showWarningToClient(
+                "Zigscient: build system: could not run the build configuration process for {s} ({t}). See the log for details.",
+                .{ build_file.flat_uri, err },
+            );
             return error.RunFailed;
         };
     };
@@ -1128,6 +1152,15 @@ fn loadBuildConfiguration(
 
         try self.diagnostics_collection.pushErrorBundle(diagnostic_tag, build_file_version, cwd, error_bundle);
         try self.diagnostics_collection.publishDiagnostics();
+        // An empty ErrorBundle (both arrays empty) means stderr parsed to no
+        // diagnostics — a crash trace or no output at all — so the editor
+        // shows nothing; surface the failure directly instead.
+        if (error_bundle.string_bytes.len == 0 and error_bundle.extra.len == 0) {
+            self.showWarningToClient(
+                "Zigscient: build system: could not load the build configuration for {s}; the Zig process produced no recognizable diagnostics. See the log for details.",
+                .{build_file.flat_uri},
+            );
+        }
         return error.RunFailed;
     } else {
         try self.diagnostics_collection.pushErrorBundle(diagnostic_tag, build_file_version, null, .empty);

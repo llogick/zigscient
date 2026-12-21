@@ -14,6 +14,7 @@ comptime {
     _ = @import("workspace_store.zig");
     _ = @import("compilation_identity.zig");
     _ = @import("settings_manager.zig");
+    _ = @import("config_format.zig");
 
     // TODO Document Synchronization
 

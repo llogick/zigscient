@@ -165,6 +165,12 @@ pub fn triggerMakerRun(self: *BldDoc, ds: *DocumentStore) std.Io.Cancelable!void
         },
         else => |e| {
             log.err("Failed to extract full compile steps info for {q}: {t}", .{ self.flat_uri, e });
+            // This path publishes no diagnostics, so without a message the
+            // failure would only reach the log.
+            ds.showWarningToClient(
+                "Zigscient: build system: could not extract compile steps for {s} ({t}). See the log for details.",
+                .{ self.flat_uri, e },
+            );
         },
     };
 }

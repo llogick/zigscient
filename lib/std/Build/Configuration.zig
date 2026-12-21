@@ -3305,9 +3305,17 @@ pub fn extraData(c: *const Configuration, comptime T: type, index: usize) T {
 pub const LoadFileError = Io.File.Reader.Error || Allocator.Error || error{EndOfStream};
 
 pub fn loadFile(arena: Allocator, io: Io, file: Io.File) LoadFileError!Configuration {
+    // The header declares the length of every payload array; `load` validates
+    // those against the real file size. A file that cannot be stat'ed cannot
+    // be validated, so it is refused rather than trusted.
+    const file_size = (file.stat(io) catch |err| switch (err) {
+        error.PermissionDenied => return error.AccessDenied,
+        error.Streaming => return error.InputOutput,
+        else => |e| return e,
+    }).size;
     var buffer: [2000]u8 = undefined;
     var fr = file.reader(io, &buffer);
-    return load(arena, &fr.interface) catch |err| switch (err) {
+    return load(arena, &fr.interface, file_size) catch |err| switch (err) {
         error.ReadFailed => return fr.err.?,
         else => |e| return e,
     };
@@ -3315,8 +3323,32 @@ pub fn loadFile(arena: Allocator, io: Io, file: Io.File) LoadFileError!Configura
 
 pub const LoadError = Io.Reader.Error || Allocator.Error;
 
-pub fn load(arena: Allocator, reader: *Io.Reader) LoadError!Configuration {
+/// `file_size` is the total size of the backing file. The payload arrays the
+/// header declares must fit in the bytes after the header, so a corrupt or
+/// hostile cache file fails with `EndOfStream` instead of triggering huge
+/// allocations.
+pub fn load(arena: Allocator, reader: *Io.Reader, file_size: u64) LoadError!Configuration {
     const header = try reader.takeStruct(Header, .native);
+    const terms = [_][2]usize{
+        .{ header.string_bytes_len, @sizeOf(u8) },
+        .{ header.steps_len, @sizeOf(Step) },
+        .{ header.path_deps_len, @sizeOf(PathDep) },
+        .{ header.unlazy_deps_len, @sizeOf(UnlazyDep) },
+        .{ header.system_integrations_len, @sizeOf(SystemIntegration) },
+        .{ header.available_options_len, @sizeOf(AvailableOption) },
+        .{ header.search_prefixes_len, @sizeOf(String) },
+        .{ header.extra_len, @sizeOf(u32) },
+    };
+    var declared: usize = 0;
+    for (terms) |term| {
+        declared = std.math.add(
+            usize,
+            declared,
+            std.math.mul(usize, term[0], term[1]) catch return error.EndOfStream,
+        ) catch return error.EndOfStream;
+    }
+    const remaining: u64 = file_size -| @as(u64, @sizeOf(Header));
+    if (declared > remaining) return error.EndOfStream;
     const result: Configuration = .{
         .string_bytes = try arena.alloc(u8, header.string_bytes_len),
         .steps = try arena.alloc(Step, header.steps_len),
@@ -3342,18 +3374,6 @@ pub fn load(arena: Allocator, reader: *Io.Reader) LoadError!Configuration {
     };
     try reader.readVecAll(&vecs);
     return result;
-}
-
-pub fn deinit(c: *Configuration, allocator: Allocator) void {
-    allocator.free(c.string_bytes);
-    allocator.free(c.steps);
-    allocator.free(c.path_deps_sub);
-    allocator.free(c.path_deps_base);
-    allocator.free(c.unlazy_deps);
-    allocator.free(c.system_integrations);
-    allocator.free(c.available_options);
-    allocator.free(c.search_prefixes);
-    allocator.free(c.extra);
 }
 
 /// Loads bits using native endianness when `value` spans multiple bytes.
