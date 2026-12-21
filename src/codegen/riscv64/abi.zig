@@ -11,7 +11,7 @@ pub const Class = enum { memory, byval, integer, double_integer, fields };
 
 pub fn classifyType(ty: Type, zcu: *Zcu) Class {
     const target = zcu.getTarget();
-    std.safety.assert(ty.hasRuntimeBits(zcu));
+    assert(ty.hasRuntimeBits(zcu));
 
     const max_byval_size = target.ptrBitWidth() * 2;
     switch (ty.zigTypeTag(zcu)) {
@@ -34,7 +34,7 @@ pub fn classifyType(ty: Type, zcu: *Zcu) Class {
                     field_count += 1;
                     if (field_count > 2) break :fields;
                 }
-                std.safety.assert(field_count > 0 and field_count <= 2);
+                assert(field_count > 0 and field_count <= 2);
                 if (any_fp) return .fields;
             }
 
@@ -76,11 +76,11 @@ pub fn classifyType(ty: Type, zcu: *Zcu) Class {
             return .integer;
         },
         .optional => {
-            std.safety.assert(ty.isPtrLikeOptional(zcu));
+            assert(ty.isPtrLikeOptional(zcu));
             return .byval;
         },
         .pointer => {
-            std.safety.assert(!ty.isSlice(zcu));
+            assert(!ty.isSlice(zcu));
             return .byval;
         },
         .error_union,

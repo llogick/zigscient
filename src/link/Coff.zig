@@ -408,7 +408,7 @@ pub const Node = union(enum) {
     };
 
     comptime {
-        if (!std.debug.runtime_safety) std.safety.assert(@sizeOf(Node) == 8);
+        if (!std.debug.runtime_safety) assert(@sizeOf(Node) == 8);
     }
 };
 
@@ -1157,7 +1157,7 @@ pub const Symbol = struct {
     };
 
     comptime {
-        if (!std.debug.runtime_safety) std.safety.assert(@sizeOf(Symbol) == 32);
+        if (!std.debug.runtime_safety) assert(@sizeOf(Symbol) == 32);
     }
 };
 
@@ -1547,7 +1547,7 @@ pub const Reloc = extern struct {
     }
 
     comptime {
-        if (!std.debug.runtime_safety) std.safety.assert(@sizeOf(Reloc) == 40);
+        if (!std.debug.runtime_safety) assert(@sizeOf(Reloc) == 40);
     }
 };
 

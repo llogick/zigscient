@@ -391,7 +391,7 @@ fn classifySystemVStruct(
         byte_offset += field_ty.abiSize(zcu);
     }
     const final_byte_offset = starting_byte_offset + loaded_struct.size;
-    std.safety.assert(final_byte_offset == loaded_struct.alignment.forward(byte_offset));
+    assert(final_byte_offset == loaded_struct.alignment.forward(byte_offset));
     return final_byte_offset;
 }
 

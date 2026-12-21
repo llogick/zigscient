@@ -2,6 +2,7 @@
 //! https://github.com/loongson-community/loongarch-opcodes.
 
 const std = @import("std");
+const assert = std.safety.assert;
 const mem = std.mem;
 const Allocator = mem.Allocator;
 const Reader = std.Io.Reader;
@@ -131,7 +132,7 @@ pub const Slot = bitpack struct {
     payload: Slot.Payload,
 
     comptime {
-        std.safety.assert(@sizeOf(Slot) == 4);
+        assert(@sizeOf(Slot) == 4);
     }
 
     const Payload = bitpack union {

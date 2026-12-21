@@ -1,13 +1,16 @@
 //! Represents a section or subsection of instructions in a SPIR-V binary. Instructions can be append
 //! to separate sections, which can then later be merged into the final binary.
+const Section = @This();
+
 const std = @import("std");
+const assert = std.safety.assert;
 const Allocator = std.mem.Allocator;
+
 const spec = @import("spec.zig");
 const Opcode = spec.Opcode;
 const InstructionHeader = spec.InstructionHeader;
 const Word = spec.Word;
 const Id = spec.Id;
-const Section = @This();
 
 instructions: std.ArrayList(Word),
 ids: std.bit_set.Dynamic,
@@ -368,7 +371,7 @@ pub fn writeOperand(section: *Section, comptime Operand: type, operand: Operand)
             .@"enum" => section.writeWord(@backingInt(operand)),
             .optional => |info| if (operand) |child| section.writeOperand(info.child, child),
             .pointer => |info| {
-                std.safety.assert(info.size == .slice);
+                assert(info.size == .slice);
                 for (operand) |item| {
                     section.writeOperand(info.child, item);
                 }

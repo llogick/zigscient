@@ -6388,7 +6388,7 @@ pub fn init(ip: *InternPool, gpa: Allocator, io: Io, available_threads: usize) !
 }
 
 pub fn deinit(ip: *InternPool, gpa: Allocator, io: Io) void {
-    std.safety.assert(debug_state.intern_pool == null);
+    assert(debug_state.intern_pool == null);
 
     ip.src_hash_deps.deinit(gpa);
     ip.nav_val_deps.deinit(gpa);

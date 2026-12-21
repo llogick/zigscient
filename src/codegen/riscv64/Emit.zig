@@ -1,4 +1,19 @@
 //! This file contains the functionality for emitting RISC-V MIR as machine code
+const Emit = @This();
+
+const std = @import("std");
+const assert = std.safety.assert;
+const mem = std.mem;
+const log = std.log.scoped(.emit);
+
+const codegen = @import("../../codegen.zig");
+const link = @import("../../link.zig");
+
+const Lower = @import("Lower.zig");
+const Mir = @import("Mir.zig");
+const riscv_util = @import("../../link/riscv.zig");
+const Elf = @import("../../link/Elf.zig");
+const encoding = @import("encoding.zig");
 
 bin_file: *link.File,
 lower: Lower,
@@ -111,7 +126,7 @@ pub fn emitMir(emit: *Emit) Error!void {
                 },
             };
         }
-        std.safety.assert(lowered_relocs.len == 0);
+        assert(lowered_relocs.len == 0);
 
         if (lowered.insts.len == 0) {
             const mir_inst = emit.lower.mir.instructions.get(mir_index);
@@ -208,16 +223,3 @@ fn fail(emit: *Emit, comptime format: []const u8, args: anytype) Error {
         else => |e| e,
     };
 }
-
-const codegen = @import("../../codegen.zig");
-const link = @import("../../link.zig");
-const log = std.log.scoped(.emit);
-const mem = std.mem;
-const std = @import("std");
-
-const Emit = @This();
-const Lower = @import("Lower.zig");
-const Mir = @import("Mir.zig");
-const riscv_util = @import("../../link/riscv.zig");
-const Elf = @import("../../link/Elf.zig");
-const encoding = @import("encoding.zig");

@@ -10,7 +10,7 @@
 
 comptime {
     // This file should only be referenced when debug extensions are enabled.
-    std.safety.assert(@import("build_options").enable_debug_extensions and !@import("builtin").single_threaded);
+    assert(@import("build_options").enable_debug_extensions and !@import("builtin").single_threaded);
 }
 
 zcu: *Zcu,
@@ -411,6 +411,7 @@ fn printAnalUnit(unit: AnalUnit, buf: *[32]u8) []const u8 {
 }
 
 const std = @import("std");
+const assert = std.safety.assert;
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const log = std.log.scoped(.incremental_debug_server);

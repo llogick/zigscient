@@ -6,9 +6,10 @@
 //!
 //! NOTE: This seems interesting but reference code is a bit hard to grok:
 //! https://sbarral.github.io/etf.
+const builtin = @import("builtin");
 
 const std = @import("../std.zig");
-const builtin = @import("builtin");
+const assert = std.safety.assert;
 const math = std.math;
 const Random = std.Random;
 
@@ -59,7 +60,7 @@ pub fn next(comptime T: type, random: Random, comptime tables: Table(T)) T {
 }
 
 pub fn Table(comptime T: type) type {
-    comptime std.safety.assert(@typeInfo(T) == .float);
+    comptime assert(@typeInfo(T) == .float);
     return struct {
         x: [257]T,
         f: [257]T,
@@ -106,7 +107,7 @@ pub fn tableGen(
 
 /// Namespace containing distributions for a specific floating point type.
 pub fn distributions(comptime T: type) type {
-    comptime std.safety.assert(@typeInfo(T) == .float);
+    comptime assert(@typeInfo(T) == .float);
     return struct {
         pub const norm_r = 3.6541528853610088;
         pub const norm_v = 0.00492867323399;
