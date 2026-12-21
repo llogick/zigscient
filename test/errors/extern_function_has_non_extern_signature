@@ -1,0 +1,39 @@
+#zig build-obj {
+--name test -fno-emit-bin
+-target x86_64-linux-none
+-Mroot=test.zig
+#}
+
+#write test.zig {
+extern fn foo(a: error{}) void;
+extern fn bar() anyerror!void;
+const baz = @extern(*const fn (a: error{}) void, .{ .name = "baz" });
+const qux = @extern(*const fn () anyerror!void, .{ .name = "qux" });
+
+export fn entry1() void {
+    _ = foo;
+}
+
+export fn entry2() void {
+    _ = bar;
+}
+
+export fn entry3() void {
+    _ = baz;
+}
+
+export fn entry4() void {
+    _ = qux;
+}
+#}
+#update
+#check errors {
+test.zig:1:15: error: parameter of type 'error{}' not allowed in function with calling convention 'x86_64_sysv'
+test.zig:2:25: error: return type 'anyerror!void' not allowed in function with calling convention 'x86_64_sysv'
+test.zig:3:21: error: extern symbol cannot have type '*const fn (error{}) void'
+test.zig:3:21: note: pointer element type 'fn (error{}) void' is not extern compatible
+test.zig:3:21: note: extern function must specify calling convention
+test.zig:4:21: error: extern symbol cannot have type '*const fn () anyerror!void'
+test.zig:4:21: note: pointer element type 'fn () anyerror!void' is not extern compatible
+test.zig:4:21: note: extern function must specify calling convention
+#}

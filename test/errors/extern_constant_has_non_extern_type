@@ -1,0 +1,39 @@
+#zig build-obj {
+--name test -fno-emit-bin
+-target x86_64-linux-none
+-Mroot=test.zig
+#}
+
+#write test.zig {
+extern const foo: u3;
+extern const bar: error{};
+const baz = @extern(*const u3, .{ .name = "baz" });
+const qux = @extern(*const error{}, .{ .name = "qux" });
+
+export fn entry1() void {
+    _ = foo;
+}
+
+export fn entry2() void {
+    _ = bar;
+}
+
+export fn entry3() void {
+    _ = baz;
+}
+
+export fn entry4() void {
+    _ = qux;
+}
+#}
+#update
+#check errors {
+test.zig:1:19: error: extern constant cannot have type 'u3'
+test.zig:1:19: note: only integers with 0 or power of two bits are extern compatible
+test.zig:2:19: error: extern constant cannot have type 'error{}'
+test.zig:3:21: error: extern symbol cannot have type '*const u3'
+test.zig:3:21: note: pointer element type 'u3' is not extern compatible
+test.zig:3:21: note: only integers with 0 or power of two bits are extern compatible
+test.zig:4:21: error: extern symbol cannot have type '*const error{}'
+test.zig:4:21: note: pointer element type 'error{}' is not extern compatible
+#}

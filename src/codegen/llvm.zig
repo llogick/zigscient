@@ -362,12 +362,12 @@ pub const Object = struct {
             }
 
             if (!o.builder.strip) {
+                try o.flushTypePool(pt);
+
                 if (o.debug_anyerror_fwd_ref.unwrap()) |fwd_ref| {
                     const debug_anyerror_type = try o.lowerDebugAnyerrorType();
                     o.builder.resolveDebugForwardReference(fwd_ref, debug_anyerror_type);
                 }
-
-                try o.flushTypePool(pt);
 
                 o.builder.resolveDebugForwardReference(
                     o.debug_enums_fwd_ref.unwrap().?,
@@ -1549,13 +1549,22 @@ pub const Object = struct {
                 defer debug_param_types.deinit(gpa);
 
                 // Return type goes first.
-                if (try fnReturnStrat(o, fn_info.cc, .fromInterned(fn_info.return_type)) == .sret) {
-                    // Actual return type is void, then first arg is the sret pointer.
-                    const ptr_ty = try pt.singleMutPtrType(.fromInterned(fn_info.return_type));
-                    debug_param_types.appendAssumeCapacity(try o.getDebugType(pt, .void));
-                    debug_param_types.appendAssumeCapacity(try o.getDebugType(pt, ptr_ty));
+                const ret_ty: Type = .fromInterned(fn_info.return_type);
+                const ret_ty_valid = target_util.fnCallConvAllowsZigTypes(fn_info.cc) or
+                    ret_ty.validateExtern(.ret_ty, zcu);
+
+                if (ret_ty_valid) switch (try fnReturnStrat(o, fn_info.cc, ret_ty)) {
+                    .sret => {
+                        // Actual return type is void, then first arg is the sret pointer.
+                        const ptr_ty = try pt.singleMutPtrType(ret_ty);
+                        debug_param_types.appendAssumeCapacity(try o.getDebugType(pt, .void));
+                        debug_param_types.appendAssumeCapacity(try o.getDebugType(pt, ptr_ty));
+                    },
+
+                    else => debug_param_types.appendAssumeCapacity(try o.getDebugType(pt, ret_ty)),
                 } else {
-                    const ret_ty: Type = .fromInterned(fn_info.return_type);
+                    // Non extern-compatible types cannot be classified by `fnReturnStrat`,but they
+                    // *can* reach codegen due to shallow type resolution.
                     debug_param_types.appendAssumeCapacity(try o.getDebugType(pt, ret_ty));
                 }
 
