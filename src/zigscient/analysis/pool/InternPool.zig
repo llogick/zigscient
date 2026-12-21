@@ -4429,7 +4429,7 @@ test "float value" {
     const f80_value = try ip.get(.{ .float_80_value = 2.0 });
     const f128_value = try ip.get(.{ .float_128_value = 2.75 });
 
-    const f32_snan_value = try ip.get(.{ .float_32_value = std.math.snan(f32) });
+    const f32_snan_value = try ip.get(.{ .float_32_value = std.math.float.snan(f32) });
     const f32_qnan_value = try ip.get(.{ .float_32_value = std.math.nan(f32) });
 
     const f32_inf_value = try ip.get(.{ .float_32_value = std.math.inf(f32) });

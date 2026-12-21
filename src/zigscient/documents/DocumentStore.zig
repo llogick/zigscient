@@ -1170,13 +1170,13 @@ fn loadBuildConfiguration(
     var roots_info: std.ArrayList(u8) = .empty;
     try roots_info.appendSlice(arena, "Basic Project Configuration Overview\n    Available root IDs are listed under their corresponding Compile Step, eg `ID [N]`.\n");
 
-    var stack: std.array_list.Managed(StackItem) = .init(arena);
+    var stack: std.ArrayList(StackItem) = .empty;
     const c = &serialized;
     for (c.steps, 0..) |*conf_step, step_index_usize| {
         if (conf_step.owner != .root) continue;
         if (conf_step.flags(c).tag != .top_level) continue;
 
-        try stack.append(.{ .step = @fromBackingInt(@intCast(step_index_usize)), .dep_index = 0, .depth = 0 });
+        try stack.append(arena, .{ .step = @fromBackingInt(@intCast(step_index_usize)), .dep_index = 0, .depth = 0 });
 
         // Process the graph using the stack
         while (stack.items.len > 0) {
@@ -1270,7 +1270,7 @@ fn loadBuildConfiguration(
                 if (dep_step.owner != .root) continue;
 
                 // Push the dependency to the stack to process it next
-                try stack.append(.{
+                try stack.append(arena, .{
                     .step = dep,
                     .dep_index = 0,
                     .depth = current.depth + 1,

@@ -52,11 +52,11 @@ pub fn addCases(
         build_cmd.addArg("--build-runner");
         build_cmd.addFileArg(b.path("src/zigscient/build_system_support/build_runner.zig"));
         build_cmd.addArg("--cache-dir");
-        build_cmd.addDirectoryArg(.{ .cwd_relative = b.fmt("{f}", .{b.cache_root}) });
+        build_cmd.addDirectoryArg2(.{ .cwd_relative = b.fmt("{f}", .{b.cache_root}) }, .{});
         build_cmd.addArg("--global-cache-dir");
-        build_cmd.addDirectoryArg(.{ .cwd_relative = b.fmt("{f}", .{b.graph.global_cache_root}) });
+        build_cmd.addDirectoryArg2(.{ .cwd_relative = b.fmt("{f}", .{b.graph.global_cache_root}) }, .{});
         build_cmd.addArg("--zig-lib-dir");
-        build_cmd.addDirectoryArg(.{ .cwd_relative = b.fmt("{f}", .{b.graph.zig_lib_directory}) });
+        build_cmd.addDirectoryArg2(.{ .cwd_relative = b.fmt("{f}", .{b.graph.zig_lib_directory}) }, .{});
         build_cmd.addArg("--dont-create-roots-txt-file");
 
         const actual_build_config_json = build_cmd.captureStdOut(.{});
@@ -65,7 +65,7 @@ pub fn addCases(
         run_diff.setName(b.fmt("run {s} ({s})", .{ check_exe.name, entry.name }));
         run_diff.addFileArg(expected_build_config_json);
         run_diff.addFileArg(actual_build_config_json);
-        run_diff.addDirectoryArg(cases_dir);
+        run_diff.addDirectoryArg2(cases_dir, .{});
 
         test_step.dependOn(&run_diff.step);
     }

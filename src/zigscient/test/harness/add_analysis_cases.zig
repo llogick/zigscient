@@ -56,14 +56,14 @@ pub fn addCases(
         //     });
         // }
 
-        run_check.addArtifactArg(check_exe);
+        run_check.addArtifactArg2(check_exe, .{});
         if (target.query.eql(b.graph.host.query)) {
             run_check.addArg("--zig-exe-path");
             run_check.addFileArg(.{ .cwd_relative = b.graph.zig_exe });
         }
         if (!target.result.cpu.arch.isWasm()) {
             run_check.addArg("--zig-lib-path");
-            run_check.addDirectoryArg(.zig_lib);
+            run_check.addDirectoryArg2(.zig_lib, .{});
         }
 
         const input_file = cases_dir.path(b, entry.name);
