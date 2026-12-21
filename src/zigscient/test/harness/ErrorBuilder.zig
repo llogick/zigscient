@@ -1,4 +1,5 @@
 const std = @import("std");
+const assert = std.safety.assert;
 const builtin = @import("builtin");
 
 const ls_kit = @import("ls-kit");
@@ -110,7 +111,7 @@ fn assertFmt(ok: bool, comptime fmt_str: []const u8, args: anytype) void {
     if (builtin.mode == .debug or builtin.is_test) {
         if (!ok) std.debug.panic(fmt_str, args);
     } else {
-        std.debug.assert(ok);
+        assert(ok);
     }
 }
 
@@ -197,7 +198,7 @@ fn render(context: FormatContext, writer: *std.Io.Writer) std.Io.Writer.Error!vo
         if (file.messages.items.len == 0) continue;
         defer first = false;
 
-        std.debug.assert(std.sort.isSorted(MsgItem, file.messages.items, file.source, MsgItem.lessThan));
+        assert(std.sort.isSorted(MsgItem, file.messages.items, file.source, MsgItem.lessThan));
 
         switch (builder.file_name_visibility) {
             .never => {
@@ -229,7 +230,7 @@ fn render(context: FormatContext, writer: *std.Io.Writer) std.Io.Writer.Error!vo
         var last_line_end_with_unified: usize = 0;
 
         while (it.next()) |line_messages| {
-            std.debug.assert(line_messages.len > 0);
+            assert(line_messages.len > 0);
 
             const some_line_source_index = line_messages[0].loc.start;
             const line_loc = offsets.lineLocAtIndex(file.source, some_line_source_index);
@@ -348,7 +349,7 @@ const MsgItemIterator = struct {
     msg_index: usize = 0,
 
     fn next(it: *MsgItemIterator) ?[]const MsgItem {
-        std.debug.assert(it.msg_index <= it.messages.len);
+        assert(it.msg_index <= it.messages.len);
         if (it.msg_index == it.messages.len) return null;
 
         const msg = it.messages[it.msg_index];

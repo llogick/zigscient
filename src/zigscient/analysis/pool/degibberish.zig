@@ -4,6 +4,7 @@
 //! `[*:0]const u8` -> 0 terminated many-item pointer to to const u8
 
 const std = @import("std");
+const assert = std.safety.assert;
 const InternPool = @import("InternPool.zig");
 
 const FormatDegibberishData = struct {
@@ -104,7 +105,7 @@ fn formatDegibberish(data: FormatDegibberishData, writer: *std.Io.Writer) std.Io
             },
             .union_type => try writer.print("union {f}", .{ty.fmt(ip)}),
             .tuple_type => |tuple_info| {
-                std.debug.assert(tuple_info.types.len == tuple_info.values.len);
+                assert(tuple_info.types.len == tuple_info.values.len);
                 try writer.writeAll("tuple of (");
                 for (0..tuple_info.types.len) |i| {
                     if (i != 0) try writer.writeAll(", ");

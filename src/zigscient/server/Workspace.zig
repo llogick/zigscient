@@ -105,7 +105,7 @@ pub fn deinit(workspace: *Workspace, allocator: std.mem.Allocator) void {
 }
 
 pub fn sendManualWatchUpdate(workspace: *Workspace) void {
-    comptime std.debug.assert(BuildOnSaveSupport.isSupportedComptime());
+    comptime assert(BuildOnSaveSupport.isSupportedComptime());
 
     const build_on_save = if (workspace.build_on_save) |*build_on_save| build_on_save else return;
     const mode = workspace.build_on_save_mode orelse return;
@@ -119,7 +119,7 @@ pub fn refreshBuildOnSave(workspace: *Workspace, args: struct {
     /// Whether the build on save process should be restarted if it is already running.
     restart: bool,
 }) error{ Canceled, OutOfMemory }!void {
-    comptime std.debug.assert(BuildOnSaveSupport.isSupportedComptime());
+    comptime assert(BuildOnSaveSupport.isSupportedComptime());
 
     const settings = &args.server.settings_manager.settings;
 
@@ -156,7 +156,7 @@ pub fn refreshBuildOnSave(workspace: *Workspace, args: struct {
     };
     defer args.server.allocator.free(workspace_path);
 
-    std.debug.assert(workspace.build_on_save == null);
+    assert(workspace.build_on_save == null);
     workspace.build_on_save = BuildOnSave.init(.{
         .io = args.server.io,
         .allocator = args.server.allocator,
@@ -182,6 +182,7 @@ pub fn refreshBuildOnSave(workspace: *Workspace, args: struct {
 const Workspace = @This();
 
 const std = @import("std");
+const assert = std.safety.assert;
 const ls_kit = @import("ls-kit");
 const Server = ls_kit.Server;
 const DocumentStore = ls_kit.DocumentStore;

@@ -1,6 +1,7 @@
 //! Contains shared code between the server and its custom build system runner
 
 const std = @import("std");
+const assert = std.safety.assert;
 const builtin = @import("builtin");
 const native_endian = builtin.target.cpu.arch.endian();
 const need_bswap = native_endian != .little;
@@ -92,7 +93,7 @@ pub const BuildOnSaveSupport = union(enum) {
     }
 
     pub fn isSupportedRuntime(runtime_zig_version: std.SemanticVersion) BuildOnSaveSupport {
-        comptime std.debug.assert(isSupportedComptime());
+        comptime assert(isSupportedComptime());
 
         if (builtin.os.tag == .linux) blk: {
             const utsname = std.posix.uname();
@@ -101,7 +102,7 @@ pub const BuildOnSaveSupport = union(enum) {
                 return .{ .invalid_linux_kernel_version = utsname.release };
 
             if (version.order(minimum_linux_version) != .lt) break :blk;
-            std.debug.assert(version.build == null and version.pre == null); // Otherwise, returning the `std.SemanticVersion` would be unsafe
+            assert(version.build == null and version.pre == null); // Otherwise, returning the `std.SemanticVersion` would be unsafe
             return .{
                 .unsupported_linux_kernel_version = version,
             };

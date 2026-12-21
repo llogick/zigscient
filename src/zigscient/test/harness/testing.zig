@@ -1,6 +1,7 @@
 //! Custom unit testing utilities similar to `std.testing`.
 
 const std = @import("std");
+const assert = std.safety.assert;
 const builtin = @import("builtin");
 const ls_kit = @import("ls-kit");
 const DocumentScope = ls_kit.DocumentScope;
@@ -170,11 +171,11 @@ fn diff(
         // Do not use typewriters and you will be fine.
         var before_line_it = std.mem.splitScalar(u8, before, '\n');
         for (before_lines) |*line| line.* = before_line_it.next().?;
-        std.debug.assert(before_line_it.next() == null);
+        assert(before_line_it.next() == null);
 
         var after_line_it = std.mem.splitScalar(u8, after, '\n');
         for (after_lines) |*line| line.* = after_line_it.next().?;
-        std.debug.assert(after_line_it.next() == null);
+        assert(after_line_it.next() == null);
     }
 
     const dp: []usize = try allocator.alloc(usize, (before_lines.len + 1) * (after_lines.len + 1));

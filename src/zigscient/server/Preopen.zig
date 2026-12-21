@@ -14,6 +14,7 @@
 const Preopen = @This();
 
 const std = @import("std");
+const assert = std.safety.assert;
 const hooks_mod = @import("../hooks.zig");
 
 const Workspace = @import("Workspace.zig");
@@ -66,7 +67,7 @@ pub fn init(io: std.Io, allocator: std.mem.Allocator) Preopen {
 /// returns the registry is empty and every walk has freed its context.
 pub fn deinit(self: *Preopen) void {
     self.group.cancel(self.io);
-    std.debug.assert(self.active.count() == 0);
+    assert(self.active.count() == 0);
     self.active.deinit(self.allocator);
 }
 

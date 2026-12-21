@@ -1,4 +1,5 @@
 const std = @import("std");
+const assert = std.safety.assert;
 const ls_kit = @import("ls-kit");
 
 const helper = @import("../harness/helper.zig");
@@ -669,7 +670,7 @@ fn testContext(source: []const u8, expected_tag: std.meta.Tag(Asta.PositionConte
         var cursor_index: ?usize = null;
 
         for (phr.locations.items(.old), phr.locations.items(.new)) |old_loc, new_loc| {
-            std.debug.assert(new_loc.start == new_loc.end);
+            assert(new_loc.start == new_loc.end);
             const str = offsets.locToSlice(source, old_loc);
             if (std.mem.eql(u8, str, "<cursor>")) {
                 if (cursor_index != null) @panic("duplicate placeholder '<cursor>'");

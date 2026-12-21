@@ -15,6 +15,7 @@
 //! drain assertions vacuous); `ConcurrencyUnavailable` is a test failure.
 
 const std = @import("std");
+const assert = std.safety.assert;
 const ls_kit = @import("ls-kit");
 
 const LoopHarness = @import("harness/loop.zig").LoopHarness;
@@ -961,7 +962,7 @@ test "seam - processMessage answers RequestCancelled for a cancelled token" {
 
         fn onHandler(ctx: *anyopaque, method: []const u8) void {
             const self: *@This() = @ptrCast(@alignCast(ctx));
-            std.debug.assert(std.mem.eql(u8, method, "textDocument/hover"));
+            assert(std.mem.eql(u8, method, "textDocument/hover"));
             self.calls += 1;
         }
     };

@@ -6,6 +6,7 @@ const lsp = @import("lsp");
 const diagnostics_gen = @import("diagnostics.zig");
 
 const std = @import("std");
+const assert = std.safety.assert;
 const Ast = std.zig.Ast;
 const Token = std.zig.Token;
 
@@ -191,7 +192,7 @@ pub fn generateMultilineStringCodeActions(
     if (!builder.wantKind(.refactor)) return;
 
     const tree = &builder.handle.tree;
-    std.debug.assert(.multiline_string_literal_line == tree.tokenTag(token));
+    assert(.multiline_string_literal_line == tree.tokenTag(token));
     // Collect (exclusive) token range of the literal (one token per literal line)
     const start = if (std.mem.findLastNone(Token.Tag, tree.tokens.items(.tag)[0..(token + 1)], &.{.multiline_string_literal_line})) |i| i + 1 else 0;
     const end = std.mem.findNonePos(Token.Tag, tree.tokens.items(.tag), token, &.{.multiline_string_literal_line}) orelse tree.tokens.len;
@@ -201,7 +202,7 @@ pub fn generateMultilineStringCodeActions(
     var str_escaped: std.ArrayList(u8) = try .initCapacity(builder.arena, 2 * (loc.end - loc.start));
     str_escaped.appendAssumeCapacity('"');
     for (start..end) |i| {
-        std.debug.assert(tree.tokenTag(@intCast(i)) == .multiline_string_literal_line);
+        assert(tree.tokenTag(@intCast(i)) == .multiline_string_literal_line);
         const string_part = offsets.tokenToSlice(tree, @intCast(i));
         // Iterate without the leading \\
         for (string_part[2..]) |c| {
@@ -352,7 +353,7 @@ fn handleUnusedFunctionParameter(builder: *Builder, loc: offsets.Loc) error{OutO
         else => return,
     };
 
-    std.debug.assert(tree.nodeTag(payload.func) == .fn_decl);
+    assert(tree.nodeTag(payload.func) == .fn_decl);
 
     const block = tree.nodeData(payload.func).node_and_node[1];
 

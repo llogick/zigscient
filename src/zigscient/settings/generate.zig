@@ -6,6 +6,7 @@
 //! - generate ZLS settings for vscode-zig's package.json
 
 const std = @import("std");
+const assert = std.safety.assert;
 
 const ConfigOption = struct {
     /// Name of setting
@@ -22,7 +23,7 @@ const ConfigOption = struct {
     default: std.json.Value,
 
     fn getTypescriptType(self: ConfigOption) error{UnsupportedType}![]const u8 {
-        std.debug.assert(self.type.len != 0);
+        assert(self.type.len != 0);
         const ty = self.type[@intFromBool(self.type[0] == '?')..];
         return if (std.mem.eql(u8, ty, "[]const []const u8"))
             "array"
@@ -44,7 +45,7 @@ const ConfigOption = struct {
             for (enum_members) |member_name| {
                 try writer.print("    {s},\n", .{member_name});
             }
-            std.debug.assert(enum_members.len > 1);
+            assert(enum_members.len > 1);
             try writer.writeByte('}');
             return;
         }
@@ -169,7 +170,7 @@ fn generateConfigFile(
 
     var tree: std.zig.Ast = try .parse(allocator, source_unformatted, .{});
     defer tree.deinit(allocator);
-    std.debug.assert(tree.errors.len == 0);
+    assert(tree.errors.len == 0);
 
     const source = try tree.renderAlloc(allocator);
     defer allocator.free(source);
@@ -488,13 +489,13 @@ fn collectBuiltinData(allocator: std.mem.Allocator, version: []const u8, langref
             },
             .BracketOpen => {
                 const tag_token = tokenizer.next();
-                std.debug.assert(tag_token.id == .TagContent);
+                assert(tag_token.id == .TagContent);
                 const tag_name = tokenizer.buffer[tag_token.start..tag_token.end];
 
                 if (std.mem.eql(u8, tag_name, "header_open")) {
-                    std.debug.assert(tokenizer.next().id == .Separator);
+                    assert(tokenizer.next().id == .Separator);
                     const content_token = tokenizer.next();
-                    std.debug.assert(tag_token.id == .TagContent);
+                    assert(tag_token.id == .TagContent);
                     const content_name = tokenizer.buffer[content_token.start..content_token.end];
 
                     switch (state) {
@@ -527,7 +528,7 @@ fn collectBuiltinData(allocator: std.mem.Allocator, version: []const u8, langref
                         }
                     }
                 } else if (std.mem.eql(u8, tag_name, "header_close")) {
-                    std.debug.assert(tokenizer.next().id == .BracketClose);
+                    assert(tokenizer.next().id == .BracketClose);
 
                     if (state == .builtin_content) {
                         state = .builtin_begin;
@@ -537,16 +538,16 @@ fn collectBuiltinData(allocator: std.mem.Allocator, version: []const u8, langref
                         if (depth == 0) break;
                     }
                 } else if (state != .searching and std.mem.eql(u8, tag_name, "syntax")) {
-                    std.debug.assert(tokenizer.next().id == .BracketClose);
+                    assert(tokenizer.next().id == .BracketClose);
                     const content_tag = tokenizer.next();
-                    std.debug.assert(content_tag.id == .Content);
+                    assert(content_tag.id == .Content);
                     const content_name = tokenizer.buffer[content_tag.start..content_tag.end];
-                    std.debug.assert(tokenizer.next().id == .BracketOpen);
+                    assert(tokenizer.next().id == .BracketOpen);
                     const end_syntax_tag = tokenizer.next();
-                    std.debug.assert(end_syntax_tag.id == .TagContent);
+                    assert(end_syntax_tag.id == .TagContent);
                     const end_tag_name = tokenizer.buffer[end_syntax_tag.start..end_syntax_tag.end];
-                    std.debug.assert(std.mem.eql(u8, end_tag_name, "endsyntax"));
-                    std.debug.assert(tokenizer.next().id == .BracketClose);
+                    assert(std.mem.eql(u8, end_tag_name, "endsyntax"));
+                    assert(tokenizer.next().id == .BracketClose);
 
                     switch (state) {
                         .builtin_begin => {
@@ -564,22 +565,22 @@ fn collectBuiltinData(allocator: std.mem.Allocator, version: []const u8, langref
                         else => {},
                     }
                 } else if (state != .searching and std.mem.eql(u8, tag_name, "syntax_block")) {
-                    std.debug.assert(tokenizer.next().id == .Separator);
+                    assert(tokenizer.next().id == .Separator);
 
                     const source_type_tag = tokenizer.next();
-                    std.debug.assert(tag_token.id == .TagContent);
+                    assert(tag_token.id == .TagContent);
                     const source_type = tokenizer.buffer[source_type_tag.start..source_type_tag.end];
                     switch (tokenizer.next().id) {
                         .Separator => {
-                            std.debug.assert(tokenizer.next().id == .TagContent);
-                            std.debug.assert(tokenizer.next().id == .BracketClose);
+                            assert(tokenizer.next().id == .TagContent);
+                            assert(tokenizer.next().id == .BracketClose);
                         },
                         .BracketClose => {},
                         else => unreachable,
                     }
 
                     const content_token = tokenizer.next();
-                    std.debug.assert(content_token.id == .Content);
+                    assert(content_token.id == .Content);
                     const content = tokenizer.buffer[content_token.start..content_token.end];
                     const documentation = &builtins.items[builtins.items.len - 1].documentation;
 
@@ -588,24 +589,24 @@ fn collectBuiltinData(allocator: std.mem.Allocator, version: []const u8, langref
                     writeMarkdownCode(content, source_type, &aw.writer) catch return error.OutOfMemory;
                     documentation.* = aw.toArrayList();
 
-                    std.debug.assert(tokenizer.next().id == .BracketOpen);
+                    assert(tokenizer.next().id == .BracketOpen);
                     const end_code_token = tokenizer.next();
-                    std.debug.assert(tag_token.id == .TagContent);
+                    assert(tag_token.id == .TagContent);
                     const end_code_name = tokenizer.buffer[end_code_token.start..end_code_token.end];
-                    std.debug.assert(std.mem.eql(u8, end_code_name, "end_syntax_block"));
-                    std.debug.assert(tokenizer.next().id == .BracketClose);
+                    assert(std.mem.eql(u8, end_code_name, "end_syntax_block"));
+                    assert(tokenizer.next().id == .BracketClose);
                 } else if (state != .searching and std.mem.eql(u8, tag_name, "link")) {
-                    std.debug.assert(tokenizer.next().id == .Separator);
+                    assert(tokenizer.next().id == .Separator);
                     const name_token = tokenizer.next();
-                    std.debug.assert(name_token.id == .TagContent);
+                    assert(name_token.id == .TagContent);
                     const name = tokenizer.buffer[name_token.start..name_token.end];
 
                     const url_name = switch (tokenizer.next().id) {
                         .Separator => blk: {
                             const url_name_token = tokenizer.next();
-                            std.debug.assert(url_name_token.id == .TagContent);
+                            assert(url_name_token.id == .TagContent);
                             const url_name = tokenizer.buffer[url_name_token.start..url_name_token.end];
-                            std.debug.assert(tokenizer.next().id == .BracketClose);
+                            assert(tokenizer.next().id == .BracketClose);
                             break :blk url_name;
                         },
                         .BracketClose => name,
@@ -622,15 +623,15 @@ fn collectBuiltinData(allocator: std.mem.Allocator, version: []const u8, langref
                         std.mem.trimStart(u8, spaceless_url_name, "@"),
                     });
                 } else if (state != .searching and std.mem.eql(u8, tag_name, "code_begin")) {
-                    std.debug.assert(tokenizer.next().id == .Separator);
-                    std.debug.assert(tokenizer.next().id == .TagContent);
+                    assert(tokenizer.next().id == .Separator);
+                    assert(tokenizer.next().id == .TagContent);
                     switch (tokenizer.next().id) {
                         .Separator => {
-                            std.debug.assert(tokenizer.next().id == .TagContent);
+                            assert(tokenizer.next().id == .TagContent);
                             switch (tokenizer.next().id) {
                                 .Separator => {
-                                    std.debug.assert(tokenizer.next().id == .TagContent);
-                                    std.debug.assert(tokenizer.next().id == .BracketClose);
+                                    assert(tokenizer.next().id == .TagContent);
+                                    assert(tokenizer.next().id == .BracketClose);
                                 },
                                 .BracketClose => {},
                                 else => unreachable,
@@ -642,15 +643,15 @@ fn collectBuiltinData(allocator: std.mem.Allocator, version: []const u8, langref
 
                     while (true) {
                         const content_token = tokenizer.next();
-                        std.debug.assert(content_token.id == .Content);
+                        assert(content_token.id == .Content);
                         const content = tokenizer.buffer[content_token.start..content_token.end];
-                        std.debug.assert(tokenizer.next().id == .BracketOpen);
+                        assert(tokenizer.next().id == .BracketOpen);
                         const end_code_token = tokenizer.next();
-                        std.debug.assert(end_code_token.id == .TagContent);
+                        assert(end_code_token.id == .TagContent);
                         const end_tag_name = tokenizer.buffer[end_code_token.start..end_code_token.end];
 
                         if (std.mem.eql(u8, end_tag_name, "code_end")) {
-                            std.debug.assert(tokenizer.next().id == .BracketClose);
+                            assert(tokenizer.next().id == .BracketClose);
 
                             const documentation = &builtins.items[builtins.items.len - 1].documentation;
 
@@ -660,7 +661,7 @@ fn collectBuiltinData(allocator: std.mem.Allocator, version: []const u8, langref
                             documentation.* = aw.toArrayList();
                             break;
                         }
-                        std.debug.assert(tokenizer.next().id == .BracketClose);
+                        assert(tokenizer.next().id == .BracketClose);
                     }
                 } else {
                     while (true) {
@@ -781,8 +782,8 @@ fn writeMarkdownFromHtmlInternal(html: []const u8, single_line: bool, depth: u32
             try writeMarkdownFromHtmlInternal(content, true, depth, writer);
         } else if (std.mem.eql(u8, tag_name, "a")) {
             const href_part = std.mem.trimStart(u8, html[tag_start_index + 2 .. content_start - 1], " ");
-            std.debug.assert(std.mem.startsWith(u8, href_part, "href=\""));
-            std.debug.assert(href_part[href_part.len - 1] == '"');
+            assert(std.mem.startsWith(u8, href_part, "href=\""));
+            assert(href_part[href_part.len - 1] == '"');
             const url = href_part["href=\"".len .. href_part.len - 1];
             try writer.print("[{s}]({s})", .{ content, std.mem.trimStart(u8, url, "@") });
         } else if (std.mem.eql(u8, tag_name, "code")) {

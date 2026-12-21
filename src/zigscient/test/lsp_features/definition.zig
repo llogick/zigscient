@@ -1,4 +1,5 @@
 const std = @import("std");
+const assert = std.safety.assert;
 const ls_kit = @import("ls-kit");
 
 const helper = @import("../harness/helper.zig");
@@ -426,7 +427,7 @@ fn testDefinition(source: []const u8) !void {
                 try error_builder.msgAtLoc("previously declared here", "old_source", previous_loc, .err, .{});
                 return error.DuplicateCursorPosition;
             } else {
-                std.debug.assert(new_loc.start == new_loc.end);
+                assert(new_loc.start == new_loc.end);
                 cursor_index = new_loc.start;
                 cursor_old_loc = old_loc;
             }

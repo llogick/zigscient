@@ -5,6 +5,7 @@
 //! not import `Server.zig`.
 
 const std = @import("std");
+const assert = std.safety.assert;
 
 const FeatureContext = @import("FeatureContext.zig");
 const DocumentStore = @import("../documents/DocumentStore.zig");
@@ -58,7 +59,7 @@ pub fn apply(
 
     try builder.generateCodeAction(error_bundle);
     for (builder.actions.items) |action| {
-        std.debug.assert(action.kind.?.eql(.@"source.fixAll")); // We request only source.fixall code actions
+        assert(action.kind.?.eql(.@"source.fixAll")); // We request only source.fixall code actions
     }
 
     defer builder.fixall_text_edits = .empty;

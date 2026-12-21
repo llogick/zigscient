@@ -1,4 +1,5 @@
 const std = @import("std");
+const assert = std.safety.assert;
 
 /// Returns `args` without the zigscient `mzc` dispatch marker. The marker
 /// belongs to zigscient's own CLI dispatch; the vendored compiler assumes a
@@ -11,7 +12,7 @@ pub fn stripDispatchMarker(
     arena: std.mem.Allocator,
     args: []const [:0]const u8,
 ) ![]const [:0]const u8 {
-    std.debug.assert(args.len >= 2);
+    assert(args.len >= 2);
     const stripped = try arena.alloc([:0]const u8, args.len - 1);
     stripped[0] = args[0];
     @memcpy(stripped[1..], args[2..]);

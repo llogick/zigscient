@@ -2,6 +2,7 @@
 //! This is not the main implementation of the server's code completions!
 
 const std = @import("std");
+const assert = std.safety.assert;
 const InternPool = @import("InternPool.zig");
 const types = @import("lsp").types;
 
@@ -13,7 +14,7 @@ pub fn dotCompletions(
     ip: *InternPool,
     index: InternPool.Index,
 ) error{OutOfMemory}!void {
-    std.debug.assert(index != .none);
+    assert(index != .none);
 
     const val: InternPool.Index = index;
     const ty: InternPool.Index = ip.typeOf(index);
@@ -92,7 +93,7 @@ pub fn dotCompletions(
             },
             .slice => {
                 const formatted = try std.fmt.allocPrint(arena, "{f}", .{inner_ty.fmt(ip)});
-                std.debug.assert(std.mem.startsWith(u8, formatted, "[]"));
+                assert(std.mem.startsWith(u8, formatted, "[]"));
 
                 try completions.appendSlice(arena, &.{
                     .{
@@ -162,7 +163,7 @@ pub fn dotCompletions(
             }
         },
         .tuple_type => |tuple_info| {
-            std.debug.assert(tuple_info.types.len == tuple_info.values.len);
+            assert(tuple_info.types.len == tuple_info.values.len);
             const tuple_types = try tuple_info.types.dupe(arena, ip);
 
             try completions.ensureUnusedCapacity(arena, tuple_info.types.len);

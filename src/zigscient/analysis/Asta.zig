@@ -9,6 +9,7 @@
 
 const builtin = @import("builtin");
 const std = @import("std");
+const assert = std.safety.assert;
 const ls_kit = @import("ls-kit");
 const DocumentStore = @import("../documents/DocumentStore.zig");
 const Ast = std.zig.Ast;
@@ -367,7 +368,7 @@ const SnippetEscapingWriter = struct {
     fn drain(w: *std.Io.Writer, data: []const []const u8, splat: usize) std.Io.Writer.Error!usize {
         const self: *SnippetEscapingWriter = @fieldParentPtr("interface", w);
         const out = self.out;
-        std.debug.assert(w.buffer.len == 0);
+        assert(w.buffer.len == 0);
         for (data, 0..) |vec, i| {
             const segment_index = std.mem.findAny(u8, vec, "$}\\") orelse continue;
             if (i != 0) {
@@ -436,7 +437,7 @@ pub fn isInstanceCall(
     call: Ast.full.Call,
     func_ty: Type,
 ) Error!bool {
-    std.debug.assert(!func_ty.is_type_val);
+    assert(!func_ty.is_type_val);
     if (call_handle.tree.nodeTag(call.ast.fn_expr) != .field_access) return false;
 
     const container_node, _ = call_handle.tree.nodeData(call.ast.fn_expr).node_and_token;
@@ -446,13 +447,13 @@ pub fn isInstanceCall(
     else
         func_ty.data.function.container_type.*;
 
-    std.debug.assert(container_ty.is_type_val);
+    assert(container_ty.is_type_val);
 
     return asta.firstParamIs(func_ty, container_ty);
 }
 
 pub fn hasSelfParam(asta: *Asta, func_ty: Type) error{OutOfMemory}!bool {
-    std.debug.assert(func_ty.isFunc());
+    assert(func_ty.isFunc());
     const container = func_ty.data.function.container_type.*;
     if (container.is_type_val) return false;
     const in_container = try container.typeOf(asta);
@@ -466,8 +467,8 @@ pub fn firstParamIs(
     expected_type: Type,
 ) bool {
     _ = asta;
-    std.debug.assert(expected_type.is_type_val);
-    std.debug.assert(func_type.isFunc());
+    assert(expected_type.is_type_val);
+    assert(func_type.isFunc());
     const func_info = func_type.data.function;
     if (func_info.parameters.len == 0) return false;
     const resolved_type = func_info.parameters[0].type;
@@ -629,7 +630,7 @@ fn trimCommonIndentation(allocator: std.mem.Allocator, str: []const u8, preserve
 
     const capacity = str.len - non_empty_lines * common_indent;
     var output: std.ArrayList(u8) = try .initCapacity(allocator, capacity);
-    std.debug.assert(capacity == output.capacity);
+    assert(capacity == output.capacity);
     errdefer @compileError("error would leak here");
 
     line_it = std.mem.splitScalar(u8, str, '\n');
@@ -642,7 +643,7 @@ fn trimCommonIndentation(allocator: std.mem.Allocator, str: []const u8, preserve
         is_first_line = false;
     }
 
-    std.debug.assert(output.items.len == output.capacity);
+    assert(output.items.len == output.capacity);
     return output.items;
 }
 
@@ -873,7 +874,7 @@ fn resolveGenericTypeInternal(
     if (!ty.is_type_val) {
         resolved = try resolved.typeOf(asta);
     }
-    std.debug.assert(resolved.is_type_val);
+    assert(resolved.is_type_val);
     resolved.data = try resolved.data.resolveGeneric(asta, bound_params, visiting);
     if (!ty.is_type_val) {
         resolved = (try resolved.instanceTypeVal(asta)).?;
@@ -952,7 +953,7 @@ pub fn resolveOptionalUnwrap(asta: *Asta, optional: Type) error{OutOfMemory}!?Ty
     // TODO: some uses of this function don't expect C pointers to be unwrapped
     switch (optional.data) {
         .optional => |child_ty| {
-            std.debug.assert(child_ty.is_type_val);
+            assert(child_ty.is_type_val);
             return try child_ty.instanceTypeVal(asta);
         },
         .pointer => |ptr| {
@@ -1141,7 +1142,7 @@ pub fn resolveBracketAccessType(asta: *Asta, lhs: Type, rhs: BracketAccess) erro
 
 // TODO: copy indexing logic from Zig compiler to InternPool, and then delete bracketAccessTypeFromIPIndex
 fn bracketAccessTypeFromIPIndex(asta: *Asta, ip_index: InternPool.Index) error{OutOfMemory}!Type {
-    std.debug.assert(asta.ip.typeOf(ip_index) == .type_type);
+    assert(asta.ip.typeOf(ip_index) == .type_type);
     return switch (asta.ip.indexToKey(ip_index)) {
         .vector_type => |info| .{
             .data = .{
@@ -1794,7 +1795,7 @@ fn resolveCallsiteReferences(asta: *Asta, decl_handle: DeclWithHandle) Error!?Ty
         };
 
         ty = try ty.typeOf(asta);
-        std.debug.assert(ty.is_type_val);
+        assert(ty.is_type_val);
 
         const loc = offsets.tokenToPosition(&tree, tree.nodeMainToken(call.ast.params[real_param_idx]), .@"utf-8");
         try possible.append(asta.arena, .{
@@ -2887,7 +2888,7 @@ fn resolveTypeOfNodeUncached(asta: *Asta, options: ResolveOptions) Error!?Type {
                         error.OutOfMemory => return error.OutOfMemory,
                         else => break :blk null,
                     };
-                    std.debug.assert(ty == .comptime_int_type);
+                    assert(ty == .comptime_int_type);
                     break :blk try asta.ip.getBigInt(ty, big_int.toConst());
                 },
                 .failure => unreachable, // checked above
@@ -3563,7 +3564,7 @@ pub const Type = struct {
             const ctx: GenericContext = .{ .bound_params = bound_params };
             const gop = try visiting.getOrPutContext(asta.gpa, data, ctx);
             if (gop.found_existing) return data;
-            defer std.debug.assert(visiting.removeContext(data, ctx));
+            defer assert(visiting.removeContext(data, ctx));
             switch (data) {
                 .compile_error,
                 .ip_index,
@@ -3571,12 +3572,12 @@ pub const Type = struct {
                 => unreachable,
                 .type_parameter => |token_handle| {
                     const t = bound_params.get(token_handle) orelse return data;
-                    std.debug.assert(t.is_type_val);
+                    assert(t.is_type_val);
                     return t.data.resolveGeneric(asta, bound_params, visiting);
                 },
                 .anytype_parameter => |info| {
                     const t = bound_params.get(info.token_handle) orelse return data;
-                    std.debug.assert(t.is_type_val);
+                    assert(t.is_type_val);
                     return t.data.resolveGeneric(asta, bound_params, visiting);
                 },
                 .pointer => |info| return .{
@@ -3716,8 +3717,8 @@ pub const Type = struct {
     }
 
     pub fn fromIP(asta: *Asta, ty: InternPool.Index, index: ?InternPool.Index) Type {
-        std.debug.assert(asta.ip.isType(ty));
-        if (index) |idx| std.debug.assert(asta.ip.typeOf(idx) == ty);
+        assert(asta.ip.isType(ty));
+        if (index) |idx| assert(asta.ip.typeOf(idx) == ty);
         return .{
             .data = .{ .ip_index = .{ .type = ty, .index = index } },
             .is_type_val = ty == .type_type,
@@ -4048,7 +4049,7 @@ pub const Type = struct {
     }
 
     pub fn instanceUnchecked(self: Type, asta: *Asta) error{OutOfMemory}!Type {
-        std.debug.assert(self.is_type_val);
+        assert(self.is_type_val);
         return switch (self.data) {
             .ip_index => |payload| fromIP(asta, payload.index orelse try asta.ip.getUnknown(payload.type), null),
             .either => |old_entries| {
@@ -4215,7 +4216,7 @@ pub const Type = struct {
     }
 
     pub fn resolveDeclLiteralResultType(ty: Type) Type {
-        std.debug.assert(ty.is_type_val);
+        assert(ty.is_type_val);
         var result_type = ty;
         while (true) {
             result_type = switch (result_type.data) {
@@ -4279,7 +4280,7 @@ pub const Type = struct {
                         const init_node = full_decl.ast.init_node.unwrap() orelse continue;
                         if (!ast.isBuiltinCall(tree, init_node)) continue;
                         const builtin_name = tree.nodeMainToken(init_node);
-                        std.debug.assert(tree.tokenTag(builtin_name) == .builtin);
+                        assert(tree.tokenTag(builtin_name) == .builtin);
                         const builtin_name_text = tree.tokenSlice(builtin_name);
                         if (!std.mem.eql(u8, builtin_name_text, "@This")) continue;
 
@@ -4378,7 +4379,7 @@ pub const Type = struct {
     }
 
     pub fn stringifyTypeVal(ty: Type, asta: *Asta, options: FormatOptions) error{OutOfMemory}![]const u8 {
-        std.debug.assert(ty.data == .ip_index or ty.is_type_val);
+        assert(ty.data == .ip_index or ty.is_type_val);
         var aw: std.Io.Writer.Allocating = .init(asta.arena);
         defer aw.deinit();
         rawStringify(ty, &aw.writer, asta, options) catch |err| switch (err) {
@@ -4634,7 +4635,7 @@ pub const Type = struct {
                 const token = info.token_handle.token;
                 const handle = info.token_handle.handle;
                 const str = handle.tree.tokenSlice(token);
-                std.debug.assert(std.mem.eql(u8, str, "anytype"));
+                assert(std.mem.eql(u8, str, "anytype"));
                 try writer.writeAll("anytype");
             },
         }
@@ -5189,7 +5190,7 @@ const Stack = struct {
     };
 
     pub fn initCapacity(allocator: std.mem.Allocator, capacity: usize) error{OutOfMemory}!Stack {
-        std.debug.assert(capacity > 0); // See `peek`.
+        assert(capacity > 0); // See `peek`.
         return .{ .states = try .initCapacity(allocator, capacity) };
     }
 
@@ -5482,7 +5483,7 @@ pub fn getPositionContext(
             .keyword_switch,
             .keyword_while,
             => |tag| new_state: {
-                std.debug.assert(tree.tokenTag(current_token) == tag);
+                assert(tree.tokenTag(current_token) == tag);
                 break :new_state .{ .keyword = current_token };
             },
             .keyword_test => .{ .test_doctest_name = .{ .start = tok.loc.end, .end = tok.loc.end } },
@@ -6017,7 +6018,7 @@ pub fn collectAllSymbolsAtSourceIndex(
     /// allocated with `asta.arena`
     decl_collection: *std.ArrayList(DeclWithHandle),
 ) error{OutOfMemory}!void {
-    std.debug.assert(source_index <= handle.tree.source.len);
+    assert(source_index <= handle.tree.source.len);
 
     const document_scope = try handle.getDocumentScope();
     var scope_iterator = iterateEnclosingScopes(&document_scope, source_index);
@@ -6118,7 +6119,7 @@ pub fn lookupLabel(
         }).unwrap() orelse continue;
         const decl = document_scope.declarations.get(@backingInt(decl_index));
 
-        std.debug.assert(decl == .label);
+        assert(decl == .label);
 
         return .{ .decl = decl, .handle = handle };
     }
@@ -6142,7 +6143,7 @@ pub fn lookupSymbolGlobal(
             .kind = .field,
         }).unwrap()) |decl_index| {
             const decl = document_scope.declarations.get(@backingInt(decl_index));
-            std.debug.assert(decl == .ast_node);
+            assert(decl == .ast_node);
 
             var field = tree.fullContainerField(decl.ast_node).?;
             field.convertToNonTupleLike(tree);
@@ -6608,7 +6609,7 @@ pub fn resolveExpressionTypeFromAncestors(
         },
 
         .address_of => {
-            std.debug.assert(node == tree.nodeData(ancestors[0]).node);
+            assert(node == tree.nodeData(ancestors[0]).node);
 
             const expr_ty = try asta.resolveExpressionType(
                 handle,

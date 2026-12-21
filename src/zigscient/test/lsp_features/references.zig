@@ -1,4 +1,5 @@
 const std = @import("std");
+const assert = std.safety.assert;
 const ls_kit = @import("ls-kit");
 
 const helper = @import("../harness/helper.zig");
@@ -617,7 +618,7 @@ fn testSimpleReferences(source: []const u8) !void {
     var phr = try helper.collectClearPlaceholders(allocator, source);
     defer phr.deinit(allocator);
 
-    std.debug.assert(phr.locations.len % 2 == 1);
+    assert(phr.locations.len % 2 == 1);
     var expected_locations: std.ArrayList(offsets.Loc) = try .initCapacity(allocator, phr.locations.len / 2);
     defer expected_locations.deinit(allocator);
 
@@ -625,19 +626,19 @@ fn testSimpleReferences(source: []const u8) !void {
         const name = offsets.locToSlice(source, old);
         if (!std.mem.eql(u8, name, "<cursor>")) continue;
         phr.locations.orderedRemove(i);
-        std.debug.assert(new.start == new.end);
+        assert(new.start == new.end);
         break new.start;
     } else @panic("missing <cursor> placeholder");
 
     {
         var i: usize = 0;
         while (i != phr.locations.len) : (i += 2) {
-            std.debug.assert(std.mem.eql(u8, "<loc>", offsets.locToSlice(source, phr.locations.items(.old)[i])));
-            std.debug.assert(std.mem.eql(u8, "</loc>", offsets.locToSlice(source, phr.locations.items(.old)[i + 1])));
+            assert(std.mem.eql(u8, "<loc>", offsets.locToSlice(source, phr.locations.items(.old)[i])));
+            assert(std.mem.eql(u8, "</loc>", offsets.locToSlice(source, phr.locations.items(.old)[i + 1])));
             const start_loc = phr.locations.items(.new)[i];
             const end_loc = phr.locations.items(.new)[i + 1];
-            std.debug.assert(start_loc.start == start_loc.end);
-            std.debug.assert(end_loc.start == end_loc.end);
+            assert(start_loc.start == start_loc.end);
+            assert(end_loc.start == end_loc.end);
             expected_locations.appendAssumeCapacity(.{ .start = start_loc.start, .end = end_loc.start });
         }
     }
@@ -670,7 +671,7 @@ fn testSimpleReferences(source: []const u8) !void {
     defer visited.deinit(allocator);
 
     for (actual_locations) |response_location| {
-        std.debug.assert(std.mem.eql(u8, response_location.uri, file_uri));
+        assert(std.mem.eql(u8, response_location.uri, file_uri));
         const actual_loc = offsets.rangeToLoc(phr.new_source, response_location.range, ctx.server.offset_encoding);
 
         const index = found_index: {

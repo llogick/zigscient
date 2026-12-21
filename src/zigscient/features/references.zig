@@ -1,6 +1,7 @@
 //! LSP entry point and implementation for [`textDocument/references`](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#textDocument_references)
 
 const std = @import("std");
+const assert = std.safety.assert;
 const Ast = std.zig.Ast;
 
 const FeatureContext = @import("FeatureContext.zig");
@@ -23,7 +24,7 @@ fn labelReferences(
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
-    std.debug.assert(decl.decl == .label); // use `symbolReferences` instead
+    assert(decl.decl == .label); // use `symbolReferences` instead
     const handle = decl.handle;
     const tree = &handle.tree;
 
@@ -304,7 +305,7 @@ fn symbolReferences(
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
-    std.debug.assert(decl_handle.decl != .label); // use `labelReferences` instead
+    assert(decl_handle.decl != .label); // use `labelReferences` instead
 
     const doc_scope = try decl_handle.handle.getDocumentScope();
     const source_index = decl_handle.handle.tree.tokenStart(decl_handle.nameToken());
@@ -617,7 +618,7 @@ pub fn callsiteReferences(
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
-    std.debug.assert(decl_handle.decl == .ast_node);
+    assert(decl_handle.decl == .ast_node);
 
     var builder = CallBuilder{
         .allocator = allocator,

@@ -5,6 +5,7 @@
 const Server = @This();
 
 const std = @import("std");
+const assert = std.safety.assert;
 const hooks_mod = @import("../hooks.zig");
 
 const ls_kit = @import("ls-kit");
@@ -297,7 +298,7 @@ fn isCancellableRequest(message: Message) bool {
 /// it from the table before the arena deinits. `null` on OOM: the request
 /// runs un-cancellable, which must never fail the request (accepted residual).
 fn registerForCancel(server: *Server, arena: std.mem.Allocator, message: Message) ?*cancel.Token {
-    std.debug.assert(isCancellableRequest(message));
+    assert(isCancellableRequest(message));
     const request = switch (message) {
         .request => |request| request,
         else => unreachable, // guaranteed by the predicate
@@ -366,7 +367,7 @@ pub fn destroy(server: *Server) void {
     // before the arena deinits and the loop's disposal sites remove the
     // rest. `cancel` above blocks until the tasks finished, so a non-zero
     // count here is a forgotten deregistration.
-    std.debug.assert(server.cancel_table.count() == 0);
+    assert(server.cancel_table.count() == 0);
     server.cancel_table.deinit();
     server.preopen.deinit();
     server.document_store.deinit();
@@ -401,7 +402,7 @@ pub fn keepRunning(server: Server) bool {
 /// without `loop`) there is no loop thread, so the assertion is skipped.
 pub fn assertLoopThread(server: *const Server) void {
     const loop_thread = server.loop_thread orelse return;
-    std.debug.assert(loop_thread == std.Thread.getCurrentId());
+    assert(loop_thread == std.Thread.getCurrentId());
 }
 
 pub const LoopError = std.mem.Allocator.Error ||
@@ -413,8 +414,8 @@ pub const LoopError = std.mem.Allocator.Error ||
 
 /// The server's main loop
 pub fn loop(server: *Server) LoopError!void {
-    std.debug.assert(server.transport != null);
-    std.debug.assert(server.loop_thread == null); // one loop per server
+    assert(server.transport != null);
+    assert(server.loop_thread == null); // one loop per server
     server.loop_thread = std.Thread.getCurrentId();
     defer server.loop_thread = null;
     defer server.wait_group.cancel(server.io);
@@ -885,7 +886,7 @@ fn responseIdText(id: ?lsp.JsonRPCMessage.ID) []const u8 {
 }
 
 pub fn sendRequestSync(server: *Server, arena: std.mem.Allocator, comptime method: []const u8, params: lsp.ParamsType(method)) Error!lsp.ResultType(method) {
-    comptime std.debug.assert(lsp.isRequestMethod(method));
+    comptime assert(lsp.isRequestMethod(method));
     const tracy_zone = tracy.traceNamed(@src(), "sendRequestSync(" ++ method ++ ")");
     defer tracy_zone.end();
     tracy_zone.setName(method);
@@ -898,7 +899,7 @@ pub fn sendRequestSync(server: *Server, arena: std.mem.Allocator, comptime metho
 }
 
 pub fn sendNotificationSync(server: *Server, arena: std.mem.Allocator, comptime method: []const u8, params: lsp.ParamsType(method)) Error!void {
-    comptime std.debug.assert(lsp.isNotificationMethod(method));
+    comptime assert(lsp.isNotificationMethod(method));
     const tracy_zone = tracy.traceNamed(@src(), "sendNotificationSync(" ++ method ++ ")");
     defer tracy_zone.end();
     tracy_zone.setName(method);

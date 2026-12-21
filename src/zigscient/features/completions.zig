@@ -1,6 +1,7 @@
 //! LSP entry point and implementation for [`textDocument/completion`](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#textDocument_completion)
 
 const std = @import("std");
+const assert = std.safety.assert;
 const Ast = std.zig.Ast;
 const log = std.log.scoped(.ls_completions);
 
@@ -299,7 +300,7 @@ fn functionTypeCompletion(
     parent_container_ty: ?Asta.Type,
     func_ty: Asta.Type,
 ) error{OutOfMemory}!?types.completion.Item {
-    std.debug.assert(func_ty.isFunc());
+    assert(func_ty.isFunc());
 
     const info = func_ty.data.function;
 
@@ -316,7 +317,7 @@ fn functionTypeCompletion(
     const new_text = switch (new_text_format) {
         .only_name => func_name,
         .snippet => snippet: {
-            std.debug.assert(builder.use_snippets);
+            assert(builder.use_snippets);
 
             if (settings.enable_argument_placeholders) {
                 break :snippet try builder.asta.stringifyFunction(.{
@@ -409,7 +410,7 @@ fn functionTypeCompletion(
 }
 
 fn labelDeclToCompletion(builder: *Builder, decl_handle: Asta.DeclWithHandle) error{OutOfMemory}!void {
-    std.debug.assert(decl_handle.decl == .label);
+    assert(decl_handle.decl == .label);
 
     try builder.completions.append(builder.arena, .{
         .label = decl_handle.handle.tree.tokenSlice(decl_handle.nameToken()),
@@ -433,7 +434,7 @@ fn populateSnippedCompletions(builder: *Builder, kind: enum { generic, top_level
     try builder.completions.ensureUnusedCapacity(builder.arena, items.len + std.zig.Token.keywords.keys().len + std.zig.primitives.names.keys().len);
 
     for (items) |item| {
-        std.debug.assert(builder.use_snippets);
+        assert(builder.use_snippets);
         builder.completions.appendAssumeCapacity(.{
             .label = item.label,
             .kind = .Snippet,
@@ -463,10 +464,10 @@ fn populateSnippedCompletions(builder: *Builder, kind: enum { generic, top_level
 }
 
 fn createTextEdit(builder: *Builder, edit: types.completion.Item.InsertReplaceEdit) types.completion.Item.TextEdit {
-    std.debug.assert(edit.insert.start.line == edit.insert.end.line); // text edit range must be a single line
-    std.debug.assert(edit.replace.start.line == edit.replace.end.line); // text edit range must be a single line
-    std.debug.assert(offsets.orderPosition(edit.insert.start, edit.replace.start) == .eq); // insert and replace text edits must start at the same position
-    std.debug.assert(edit.insert.end.character <= edit.replace.end.character); // insert text edit must be a prefix of the replace text edit
+    assert(edit.insert.start.line == edit.insert.end.line); // text edit range must be a single line
+    assert(edit.replace.start.line == edit.replace.end.line); // text edit range must be a single line
+    assert(offsets.orderPosition(edit.insert.start, edit.replace.start) == .eq); // insert and replace text edits must start at the same position
+    assert(edit.insert.end.character <= edit.replace.end.character); // insert text edit must be a prefix of the replace text edit
     if (builder.ctx.client_capabilities.supports_completion_insert_replace_support) {
         return .{ .insert_replace_edit = edit };
     } else {
@@ -488,7 +489,7 @@ fn prepareCompletionLoc(tree: *const Ast, source_index: usize) offsets.Loc {
         .identifier, .builtin => |tag| {
             if (tag == .builtin and tree.tokenStart(token) == source_index) return fallback_loc;
             const token_loc = offsets.tokenToLoc(tree, token);
-            std.debug.assert(token_loc.start <= source_index and source_index <= token_loc.end);
+            assert(token_loc.start <= source_index and source_index <= token_loc.end);
             return offsets.identifierIndexToLoc(tree.source, token_loc.start, if (tag == .builtin) .name else .full);
         },
         else => |token_tag| {
@@ -567,7 +568,7 @@ fn completeBuiltin(builder: *Builder) error{OutOfMemory}!void {
         const new_text = switch (new_text_format) {
             .only_name => name,
             .snippet => snippet: {
-                std.debug.assert(builder.use_snippets);
+                assert(builder.use_snippets);
                 // The generated snippet is not being escaped here because we can
                 // assume that the builtin name has no characters that need to be escaped.
                 if (builtin.parameters.len == 0) break :snippet try std.fmt.allocPrint(builder.arena, "{s}()", .{name});
@@ -1025,7 +1026,7 @@ pub fn completionAtIndex(
     source_index: usize,
 ) Asta.Error!?types.completion.List {
     const arena = ctx.arena;
-    std.debug.assert(source_index <= handle.tree.source.len);
+    assert(source_index <= handle.tree.source.len);
 
     var builder: Builder = .{
         .ctx = ctx,

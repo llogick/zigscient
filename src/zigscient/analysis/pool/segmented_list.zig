@@ -23,7 +23,7 @@
 // THE SOFTWARE.
 
 const std = @import("std");
-const assert = std.debug.assert;
+const assert = std.safety.assert;
 const testing = std.testing;
 const mem = std.mem;
 const Allocator = std.mem.Allocator;

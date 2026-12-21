@@ -1,7 +1,7 @@
 const std = @import("std");
 const Ast = std.zig.Ast;
 const Allocator = std.mem.Allocator;
-const assert = std.debug.assert;
+const assert = std.safety.assert;
 
 const compiler = @import("compiler");
 const Compilation = compiler.Compilation;

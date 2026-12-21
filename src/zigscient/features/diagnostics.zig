@@ -1,6 +1,7 @@
 //! Implementation of [`textDocument/publishDiagnostics`](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#textDocument_publishDiagnostics)
 
 const std = @import("std");
+const assert = std.safety.assert;
 const hooks_mod = @import("../hooks.zig");
 const Ast = std.zig.Ast;
 const log = std.log.scoped(.ls_diagnostics);
@@ -99,7 +100,7 @@ pub fn generateOptionalDiagnostics(
         );
     }
 
-    std.debug.assert(ctx.client_capabilities.supports_publish_diagnostics);
+    assert(ctx.client_capabilities.supports_publish_diagnostics);
     ctx.diagnostics_collection.publishDiagnostics() catch |err| switch (err) {
         error.Canceled => return error.Canceled,
         else => log.err("failed to publish diagnostics: {}", .{err}),
@@ -398,7 +399,7 @@ pub fn getAstCheckDiagnostics(ctx: FeatureContext, handle: *DocumentStore.Handle
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
-    std.debug.assert(handle.tree.errors.len == 0);
+    assert(handle.tree.errors.len == 0);
 
     switch (handle.tree.mode) {
         .zig => {
@@ -431,7 +432,7 @@ fn getErrorBundleFromAstCheck(
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
-    comptime std.debug.assert(std.process.can_spawn);
+    comptime assert(std.process.can_spawn);
 
     var process = std.process.spawn(io, .{
         .argv = &.{ zig_exe_path, "ast-check", "--color", "off" },

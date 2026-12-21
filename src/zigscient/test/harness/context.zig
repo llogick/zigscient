@@ -1,4 +1,5 @@
 const std = @import("std");
+const assert = std.safety.assert;
 const ls_kit = @import("ls-kit");
 const builtin = @import("builtin");
 const test_options = @import("test_options");
@@ -56,11 +57,11 @@ pub fn createServerWithIo(server_io: std.Io, transport: ?*ls_kit.lsp.Transport) 
     });
     errdefer server.destroy();
 
-    std.debug.assert(server.settings_manager.zig_lib_dir != null);
-    std.debug.assert(server.document_store.settings.zig_lib_dir != null);
+    assert(server.settings_manager.zig_lib_dir != null);
+    assert(server.document_store.settings.zig_lib_dir != null);
 
-    std.debug.assert(server.settings_manager.global_cache_dir != null);
-    std.debug.assert(server.document_store.settings.global_cache_dir != null);
+    assert(server.settings_manager.global_cache_dir != null);
+    assert(server.document_store.settings.global_cache_dir != null);
 
     return server;
 }
@@ -95,7 +96,7 @@ pub const Context = struct {
     pub fn deinit(self: *Context) void {
         _ = self.server.sendRequestSync(self.arena.allocator(), "shutdown", {}) catch unreachable;
         self.server.sendNotificationSync(self.arena.allocator(), "exit", {}) catch unreachable;
-        std.debug.assert(self.server.status == .exiting_success);
+        assert(self.server.status == .exiting_success);
         self.server.destroy();
         self.arena.deinit();
     }

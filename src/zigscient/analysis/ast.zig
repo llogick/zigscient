@@ -3,6 +3,7 @@
 //! when there are parser errors.
 
 const std = @import("std");
+const assert = std.safety.assert;
 const offsets = @import("../util/offsets.zig");
 const Ast = std.zig.Ast;
 const Node = Ast.Node;
@@ -58,7 +59,7 @@ fn fullPtrTypeComponents(tree: *const Ast, info: full.PtrType.Components) full.P
 }
 
 pub fn ptrTypeSimple(tree: *const Ast, node: Node.Index) full.PtrType {
-    std.debug.assert(tree.nodeTag(node) == .ptr_type);
+    assert(tree.nodeTag(node) == .ptr_type);
     const extra_index, const child_type = tree.nodeData(node).extra_and_node;
     const extra = tree.extraData(extra_index, Node.PtrType);
     return fullPtrTypeComponents(tree, .{
@@ -73,7 +74,7 @@ pub fn ptrTypeSimple(tree: *const Ast, node: Node.Index) full.PtrType {
 }
 
 pub fn ptrTypeSentinel(tree: *const Ast, node: Node.Index) full.PtrType {
-    std.debug.assert(tree.nodeTag(node) == .ptr_type_sentinel);
+    assert(tree.nodeTag(node) == .ptr_type_sentinel);
     const sentinel, const child_type = tree.nodeData(node).opt_node_and_node;
     return fullPtrTypeComponents(tree, .{
         .main_token = tree.nodeMainToken(node),
@@ -87,7 +88,7 @@ pub fn ptrTypeSentinel(tree: *const Ast, node: Node.Index) full.PtrType {
 }
 
 pub fn ptrTypeAligned(tree: *const Ast, node: Node.Index) full.PtrType {
-    std.debug.assert(tree.nodeTag(node) == .ptr_type_aligned);
+    assert(tree.nodeTag(node) == .ptr_type_aligned);
     const align_node, const child_type = tree.nodeData(node).opt_node_and_node;
     return fullPtrTypeComponents(tree, .{
         .main_token = tree.nodeMainToken(node),
@@ -101,7 +102,7 @@ pub fn ptrTypeAligned(tree: *const Ast, node: Node.Index) full.PtrType {
 }
 
 pub fn ptrTypeBitRange(tree: *const Ast, node: Node.Index) full.PtrType {
-    std.debug.assert(tree.nodeTag(node) == .ptr_type_bit_range);
+    assert(tree.nodeTag(node) == .ptr_type_bit_range);
     const extra_index, const child_type = tree.nodeData(node).extra_and_node;
     const extra = tree.extraData(extra_index, Node.PtrTypeBitRange);
     return fullPtrTypeComponents(tree, .{
@@ -197,7 +198,7 @@ fn fullIfComponents(tree: *const Ast, info: full.If.Components) full.If {
 }
 
 pub fn ifFull(tree: *const Ast, node: Node.Index) full.If {
-    std.debug.assert(tree.nodeTag(node) == .@"if");
+    assert(tree.nodeTag(node) == .@"if");
     const cond_expr, const extra_index = tree.nodeData(node).node_and_extra;
     const extra = tree.extraData(extra_index, Node.If);
     return fullIfComponents(tree, .{
@@ -209,7 +210,7 @@ pub fn ifFull(tree: *const Ast, node: Node.Index) full.If {
 }
 
 pub fn ifSimple(tree: *const Ast, node: Node.Index) full.If {
-    std.debug.assert(tree.nodeTag(node) == .if_simple);
+    assert(tree.nodeTag(node) == .if_simple);
     const cond_expr, const then_expr = tree.nodeData(node).node_and_node;
     return fullIfComponents(tree, .{
         .cond_expr = cond_expr,
@@ -937,7 +938,7 @@ pub fn blockLabel(tree: *const Ast, node: Ast.Node.Index) ?Ast.TokenIndex {
 }
 
 pub fn errorSetFieldCount(tree: *const Ast, node: Ast.Node.Index) usize {
-    std.debug.assert(tree.nodeTag(node) == .error_set_decl);
+    assert(tree.nodeTag(node) == .error_set_decl);
     var count: usize = 0;
     const lbrace, const rbrace = tree.nodeData(node).token_and_token;
     for (lbrace + 1..rbrace) |tok_i| {
@@ -1258,8 +1259,8 @@ pub const Iterator = union(enum) {
             .ptr_type,
             => {
                 const ptr_type = fullPtrType(tree, node).?.ast;
-                std.debug.assert(ptr_type.bit_range_start == .none);
-                std.debug.assert(ptr_type.bit_range_end == .none);
+                assert(ptr_type.bit_range_start == .none);
+                assert(ptr_type.bit_range_end == .none);
                 return .initArray(.{
                     ptr_type.sentinel,
                     ptr_type.align_node,
@@ -1269,10 +1270,10 @@ pub const Iterator = union(enum) {
             },
             .ptr_type_bit_range => {
                 const ptr_type = tree.ptrTypeBitRange(node);
-                std.debug.assert(ptr_type.size == .one);
-                std.debug.assert(ptr_type.ast.sentinel == .none);
-                std.debug.assert(ptr_type.ast.bit_range_start != .none);
-                std.debug.assert(ptr_type.ast.bit_range_end != .none);
+                assert(ptr_type.size == .one);
+                assert(ptr_type.ast.sentinel == .none);
+                assert(ptr_type.ast.bit_range_start != .none);
+                assert(ptr_type.ast.bit_range_end != .none);
                 return .initArray(.{
                     ptr_type.ast.align_node,
                     ptr_type.ast.bit_range_start,
@@ -1504,10 +1505,10 @@ pub const Iterator = union(enum) {
 
     fn initArray(tuple: anytype) Iterator {
         var array: @FieldType(Iterator, "array") = @splat(.none);
-        comptime std.debug.assert(tuple.len <= array.len);
+        comptime assert(tuple.len <= array.len);
         var i: usize = 0;
         inline for (tuple) |item| {
-            std.debug.assert(item != .root);
+            assert(item != .root);
             switch (@TypeOf(item)) {
                 Ast.Node.OptionalIndex => {
                     if (item != .none) {
@@ -1556,7 +1557,7 @@ pub const Walker = struct {
                 walker.stack.items.len -= 1;
                 return .{ .close = node };
             };
-            std.debug.assert(node != .root);
+            assert(node != .root);
             try walker.stack.append(allocator, .{
                 .node = node,
                 .it = .init(tree, node),
@@ -1593,7 +1594,7 @@ pub const Walker = struct {
 /// sorted from smallest to largest.
 /// caller owns the returned memory.
 pub fn nodesOverlappingIndex(allocator: std.mem.Allocator, tree: *const Ast, index: usize) error{OutOfMemory}![]Ast.Node.Index {
-    std.debug.assert(index <= tree.source.len);
+    assert(index <= tree.source.len);
 
     var nodes: std.ArrayList(Ast.Node.Index) = .empty;
     defer nodes.deinit(allocator);
@@ -1652,7 +1653,7 @@ pub fn nodesOverlappingIndexIncludingParseErrors(allocator: std.mem.Allocator, t
 /// returns a list of nodes that together encloses the given source code range
 /// caller owns the returned memory
 pub fn nodesAtLoc(allocator: std.mem.Allocator, tree: *const Ast, loc: offsets.Loc) error{OutOfMemory}![]Ast.Node.Index {
-    std.debug.assert(loc.start <= loc.end and loc.end <= tree.source.len);
+    assert(loc.start <= loc.end and loc.end <= tree.source.len);
 
     const Context = struct {
         allocator: std.mem.Allocator,
@@ -1660,7 +1661,7 @@ pub fn nodesAtLoc(allocator: std.mem.Allocator, tree: *const Ast, loc: offsets.L
         locs: std.ArrayList(offsets.Loc) = .empty,
 
         pub fn append(self: *@This(), ast: *const Ast, node: Ast.Node.Index) error{OutOfMemory}!void {
-            std.debug.assert(node != .root);
+            assert(node != .root);
             try self.nodes.append(self.allocator, node);
             try self.locs.append(self.allocator, offsets.nodeToLoc(ast, node));
         }
@@ -1677,7 +1678,7 @@ pub fn nodesAtLoc(allocator: std.mem.Allocator, tree: *const Ast, loc: offsets.L
         while (it.next(tree)) |child| try context.append(tree, child);
 
         if (smallestEnclosingSubrange(context.locs.items, loc)) |subslice| {
-            std.debug.assert(subslice.len != 0);
+            assert(subslice.len != 0);
             const nodes = context.nodes.items[subslice.start .. subslice.start + subslice.len];
             if (nodes.len == 1) { // recurse over single child node
                 parent = nodes[0];
@@ -1715,8 +1716,8 @@ pub fn smallestEnclosingSubrange(children: []const offsets.Loc, loc: offsets.Loc
         else => {
             // TODO re-enable checks once parsing conforms to these assumptions
             // for (children[0 .. children.len - 1], children[1..]) |previous_loc, current_loc| {
-            //     std.debug.assert(previous_loc.end <= current_loc.start); // must be sorted
-            //     std.debug.assert(!offsets.locIntersect(previous_loc, current_loc)); // must be non-intersecting
+            //     assert(previous_loc.end <= current_loc.start); // must be sorted
+            //     assert(!offsets.locIntersect(previous_loc, current_loc)); // must be non-intersecting
             // }
         },
     }

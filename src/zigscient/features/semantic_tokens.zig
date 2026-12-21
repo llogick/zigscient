@@ -4,6 +4,7 @@ const FeatureContext = @import("FeatureContext.zig");
 const Error = FeatureContext.Error;
 
 const std = @import("std");
+const assert = std.safety.assert;
 const Ast = std.zig.Ast;
 
 const offsets = @import("../util/offsets.zig");
@@ -154,8 +155,8 @@ const Builder = struct {
     }
 
     fn addDirect(self: *Builder, token_type: TokenType, token_modifiers: TokenModifiers, loc: offsets.Loc) error{OutOfMemory}!void {
-        std.debug.assert(loc.start <= loc.end);
-        std.debug.assert(self.previous_source_index <= self.source_index);
+        assert(loc.start <= loc.end);
+        assert(self.previous_source_index <= self.source_index);
         if (loc.start < self.previous_source_index) return;
         if (!self.overlappingTokenSupport and loc.start < self.source_index) return;
         switch (token_type) {
@@ -198,7 +199,7 @@ const Builder = struct {
         const length = offsets.locLength(source, loc, self.encoding);
 
         // assert that the `@intCast(length)` below is safe
-        comptime std.debug.assert(std.zig.max_src_size == std.math.maxInt(u32));
+        comptime assert(std.zig.max_src_size == std.math.maxInt(u32));
 
         try self.token_buffer.appendSlice(self.arena, &.{
             delta.line,
@@ -227,7 +228,7 @@ fn fieldTokenType(
     handle: *DocumentStore.Handle,
     is_static_access: bool,
 ) ?TokenType {
-    std.debug.assert(ast.isContainer(&handle.tree, container_decl));
+    assert(ast.isContainer(&handle.tree, container_decl));
     if (handle.tree.nodeTag(container_decl) == .root) return .property;
     if (is_static_access and ast.isTaggedUnion(&handle.tree, container_decl))
         return .enumMember;
@@ -893,7 +894,7 @@ fn writeNodeTokens(builder: *Builder, node: Ast.Node.Index) Asta.Error!void {
             if (opt_end.unwrap()) |end| try writeNodeTokens(builder, end);
         },
         .identifier => {
-            std.debug.assert(main_token == (ast.identifierTokenFromIdentifierNode(tree, node) orelse return));
+            assert(main_token == (ast.identifierTokenFromIdentifierNode(tree, node) orelse return));
             try writeIdentifier(builder, main_token);
         },
         .field_access => {

@@ -192,9 +192,9 @@ pub fn runMaker(build_file: *BldDoc, ds: *DocumentStore) !void {
         !config.roots.explicitly_selected)
         return error.RootId0TestStepNotExplicitlySelected;
 
-    std.debug.assert(ds.settings.zig_exe_path != null);
-    std.debug.assert(ds.settings.global_cache_dir != null);
-    std.debug.assert(ds.settings.zig_lib_dir != null);
+    assert(ds.settings.zig_exe_path != null);
+    assert(ds.settings.global_cache_dir != null);
+    assert(ds.settings.zig_lib_dir != null);
 
     var arena_state = std.heap.ArenaAllocator.init(ds.allocator);
     defer arena_state.deinit();
@@ -464,6 +464,7 @@ const build_options = @import("build_options");
 const hooks_mod = @import("../hooks.zig");
 const ls_kit = @import("ls-kit");
 const std = @import("std");
+const assert = std.safety.assert;
 const uri_util = @import("../util/uri.zig");
 const BuildOptions = @import("BuildOptions.zig");
 const BuildSystemConfig = @import("../build_system_support/protocol.zig").BuildSystemConfig;

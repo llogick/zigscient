@@ -1,6 +1,7 @@
 //! A thread-safe container for all document related state like zig source files including `build.zig`.
 
 const std = @import("std");
+const assert = std.safety.assert;
 const builtin = @import("builtin");
 const ls_kit = @import("ls-kit");
 const URI = @import("../util/uri.zig");
@@ -428,7 +429,7 @@ fn loadOwned(self: *DocumentStore, uri: Uri, load: *InFlightLoad) error{ Cancele
         // published handle or retry.
         self.mutex.lockUncancelable(self.io);
         const removed = self.loads.fetchRemove(uri);
-        std.debug.assert(removed != null and removed.?.value == load);
+        assert(removed != null and removed.?.value == load);
         if (removed) |kv| self.allocator.free(kv.key);
         load.done = true;
         load.event.set(self.io);
@@ -453,7 +454,7 @@ fn loadOwned(self: *DocumentStore, uri: Uri, load: *InFlightLoad) error{ Cancele
 /// **Thread safe** takes a shared lock
 /// This function does not protect against data races from modifying the BldDoc
 pub fn getBuildFile(self: *DocumentStore, uri: Uri) ?*BldDoc {
-    comptime std.debug.assert(supports_build_system);
+    comptime assert(supports_build_system);
     self.mutex.lockUncancelable(self.io);
     defer self.mutex.unlock(self.io);
     return self.build_files.get(uri);
@@ -466,7 +467,7 @@ pub fn getBuildFile(self: *DocumentStore, uri: Uri) ?*BldDoc {
 /// slices remain valid. Caller frees the result. Single caller outside this
 /// file: `settings/manager.zig`.
 pub fn snapshotBuildFileUris(self: *DocumentStore, allocator: std.mem.Allocator) error{OutOfMemory}!std.ArrayList(Uri) {
-    comptime std.debug.assert(supports_build_system);
+    comptime assert(supports_build_system);
 
     var result: std.ArrayList(Uri) = .empty;
     errdefer result.deinit(allocator);
@@ -490,7 +491,7 @@ pub fn snapshotBuildFileUris(self: *DocumentStore, allocator: std.mem.Allocator)
 /// **Thread safe** takes an exclusive lock
 /// This function does not protect against data races from modifying the BldDoc
 pub fn getOrLoadBuildFile(self: *DocumentStore, uri: Uri) error{ Canceled, OutOfMemory }!*BldDoc {
-    comptime std.debug.assert(supports_build_system);
+    comptime assert(supports_build_system);
 
     if (self.getBuildFile(uri)) |build_file| return build_file;
 
@@ -688,7 +689,7 @@ pub fn refreshDocumentFromFileSystem(self: *DocumentStore, uri: Uri, should_dele
 /// **Thread safe** the only store map touched is `build_files`, read under a
 /// shared lock via `getBuildFile`.
 pub fn invalidateBuildFile(self: *DocumentStore, build_file_uri: Uri) void {
-    comptime std.debug.assert(supports_build_system);
+    comptime assert(supports_build_system);
 
     if (self.settings.bss_check != .success) return;
     if (self.settings.zig_exe_path == null) return;
@@ -1053,10 +1054,10 @@ fn loadBuildConfiguration(
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
-    std.debug.assert(self.settings.bss_check == .success);
-    std.debug.assert(self.settings.zig_exe_path != null);
-    std.debug.assert(self.settings.global_cache_dir != null and self.settings.global_cache_dir.?.path != null);
-    std.debug.assert(self.settings.zig_lib_dir != null and self.settings.zig_lib_dir.?.path != null);
+    assert(self.settings.bss_check == .success);
+    assert(self.settings.zig_exe_path != null);
+    assert(self.settings.global_cache_dir != null and self.settings.global_cache_dir.?.path != null);
+    assert(self.settings.zig_lib_dir != null and self.settings.zig_lib_dir.?.path != null);
 
     const io = self.io;
 
@@ -1509,7 +1510,7 @@ fn uriInImports(
     if (gop.found_existing) return false;
 
     const handle = try self.getOrLoadHandle(source_uri) orelse {
-        errdefer std.debug.assert(checked_uris.remove(source_uri));
+        errdefer assert(checked_uris.remove(source_uri));
         gop.key_ptr.* = try self.allocator.dupe(u8, source_uri);
         return false;
     };
@@ -1591,7 +1592,7 @@ fn createAndStoreDocument(
         defer self.mutex.unlock(self.io);
 
         const gop = try self.handles.getOrPut(self.allocator, uri);
-        errdefer if (!gop.found_existing) std.debug.assert(self.handles.swapRemove(uri));
+        errdefer if (!gop.found_existing) assert(self.handles.swapRemove(uri));
 
         if (gop.found_existing) {
             if (lsp_synced) {

@@ -14,6 +14,7 @@
 const WorkspaceStore = @This();
 
 const std = @import("std");
+const assert = std.safety.assert;
 const Workspace = @import("Workspace.zig");
 pub const WorkspaceId = Workspace.WorkspaceId;
 
@@ -29,7 +30,7 @@ next_id: u32 = 1,
 /// Frees every record and its URI. Handles and build documents that the
 /// records refer to are owned elsewhere and are not touched.
 pub fn deinit(self: *WorkspaceStore, allocator: std.mem.Allocator) void {
-    std.debug.assert(self.by_uri.count() == self.ordered.items.len);
+    assert(self.by_uri.count() == self.ordered.items.len);
     for (self.ordered.items) |workspace| {
         workspace.deinit(allocator);
         allocator.destroy(workspace);
@@ -117,7 +118,7 @@ pub fn removeLast(self: *WorkspaceStore, allocator: std.mem.Allocator) void {
     const workspace = self.ordered.pop() orelse
         @panic("removeLast called on an empty WorkspaceStore");
     const removed = self.by_uri.orderedRemove(workspace.uri);
-    std.debug.assert(removed);
+    assert(removed);
     workspace.deinit(allocator);
     allocator.destroy(workspace);
 }
@@ -133,7 +134,7 @@ pub fn remove(
     // Remove the index entry before freeing the record: the key points into
     // the record's owned URI.
     const removed = self.by_uri.orderedRemove(uri);
-    std.debug.assert(removed);
+    assert(removed);
     const index = std.mem.indexOfScalar(*Workspace, self.ordered.items, workspace) orelse
         unreachable;
     _ = self.ordered.orderedRemove(index);

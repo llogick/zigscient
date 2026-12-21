@@ -1,6 +1,7 @@
 //! Stores all Scopes and Declarations/Symbols inside a Zig source file.
 
 const std = @import("std");
+const assert = std.safety.assert;
 const ast = @import("ast.zig");
 const Ast = std.zig.Ast;
 const tracy = @import("tracy");
@@ -129,7 +130,7 @@ pub const Declaration = union(enum) {
 
     comptime {
         for (std.meta.fieldTypes(Declaration)) |field_type| {
-            std.debug.assert(@sizeOf(field_type) <= 8); // a Declaration without the union tag must be less than 8 bytes
+            assert(@sizeOf(field_type) <= 8); // a Declaration without the union tag must be less than 8 bytes
         }
     }
 
@@ -365,14 +366,14 @@ const ScopeContext = struct {
             declaration: Declaration,
             kind: DeclarationLookup.Kind,
         ) error{OutOfMemory}!void {
-            std.debug.assert((declaration == .label) == (kind == .label));
+            assert((declaration == .label) == (kind == .label));
             const name = offsets.identifierTokenToNameSlice(pushed.context.tree, identifier_token);
             if (std.mem.eql(u8, name, "_")) return;
-            defer std.debug.assert(pushed.context.doc_scope.declarations.len == pushed.context.doc_scope.declaration_lookup_map.count());
+            defer assert(pushed.context.doc_scope.declarations.len == pushed.context.doc_scope.declaration_lookup_map.count());
 
             if (@import("builtin").mode == .debug) {
                 // Check that nameToken works
-                std.debug.assert(identifier_token == declaration.nameToken(pushed.context.tree));
+                assert(identifier_token == declaration.nameToken(pushed.context.tree));
             }
 
             const context = pushed.context;
@@ -446,10 +447,10 @@ const ScopeContext = struct {
                 };
             }
 
-            std.debug.assert(context.current_scope.unwrap().? == pushed.scope);
+            assert(context.current_scope.unwrap().? == pushed.scope);
             context.current_scope = context.doc_scope.getScopeParent(pushed.scope);
 
-            std.debug.assert(context.doc_scope.declarations.len == context.doc_scope.declaration_lookup_map.count());
+            assert(context.doc_scope.declarations.len == context.doc_scope.declaration_lookup_map.count());
         }
     };
 
@@ -578,7 +579,7 @@ fn walkNodeEnsureScope(
     node_idx: Ast.Node.Index,
     start_token: Ast.TokenIndex,
 ) error{OutOfMemory}!ScopeContext.PushedScope {
-    std.debug.assert(node_idx != .root);
+    assert(node_idx != .root);
     switch (tree.nodeTag(node_idx)) {
         .block,
         .block_semicolon,

@@ -1,7 +1,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const Allocator = std.mem.Allocator;
-const assert = std.debug.assert;
+const assert = std.safety.assert;
 
 pub const Config = struct {
     /// Whether the StringPool may be used simultaneously from multiple threads.

@@ -7,6 +7,7 @@
 //! - `std.zig.Ast.Node.Index`
 
 const std = @import("std");
+const assert = std.safety.assert;
 const offsets = @import("lsp").offsets;
 const ast = @import("../analysis/ast.zig");
 const Ast = std.zig.Ast;
@@ -119,7 +120,7 @@ pub const SourceIndexToTokenIndexResult = union(enum) {
 };
 
 pub fn sourceIndexToTokenIndex(tree: *const Ast, source_index: usize) SourceIndexToTokenIndexResult {
-    std.debug.assert(source_index <= tree.source.len);
+    assert(source_index <= tree.source.len);
 
     var upper_index: Ast.TokenIndex = @intCast(tree.tokens.len - 1);
     var lower_index: Ast.TokenIndex = 0;
@@ -289,7 +290,7 @@ pub fn identifierIndexToSlice(text: [:0]const u8, source_index: usize, range: Id
 }
 
 pub fn identifierTokenToNameLoc(tree: *const Ast, identifier_token: Ast.TokenIndex) Loc {
-    std.debug.assert(switch (tree.tokenTag(identifier_token)) {
+    assert(switch (tree.tokenTag(identifier_token)) {
         .builtin => true, // The Zig parser likes to emit .builtin where a identifier would be expected
         .identifier => true,
         else => false,
@@ -320,7 +321,7 @@ pub fn identifierTokenAndLocFromIndex(tree: *const Ast, source_index: usize) ?st
         else => return null,
     }
     const token_loc = tokenToLoc(tree, token);
-    std.debug.assert(token_loc.start <= source_index and source_index <= token_loc.end);
+    assert(token_loc.start <= source_index and source_index <= token_loc.end);
     return .{ token, identifierIndexToLoc(tree.source, token_loc.start, .name) };
 }
 
@@ -338,7 +339,7 @@ test identifierLocFromIndex {
 
     {
         const expected_loc: Loc = .{ .start = 1, .end = 5 };
-        std.debug.assert(std.mem.eql(u8, "name", locToSlice(tree.source, expected_loc)));
+        assert(std.mem.eql(u8, "name", locToSlice(tree.source, expected_loc)));
 
         try std.testing.expectEqual(expected_loc, identifierLocFromIndex(&tree, 1));
         try std.testing.expectEqual(expected_loc, identifierLocFromIndex(&tree, 2));
@@ -347,7 +348,7 @@ test identifierLocFromIndex {
 
     {
         const expected_loc: Loc = .{ .start = 8, .end = 15 };
-        std.debug.assert(std.mem.eql(u8, "builtin", locToSlice(tree.source, expected_loc)));
+        assert(std.mem.eql(u8, "builtin", locToSlice(tree.source, expected_loc)));
 
         try std.testing.expectEqual(@as(?Loc, null), identifierLocFromIndex(&tree, 6));
         try std.testing.expectEqual(expected_loc, identifierLocFromIndex(&tree, 7));
@@ -359,7 +360,7 @@ test identifierLocFromIndex {
 
     {
         const expected_loc: Loc = .{ .start = 19, .end = 26 };
-        std.debug.assert(std.mem.eql(u8, "escaped", locToSlice(tree.source, expected_loc)));
+        assert(std.mem.eql(u8, "escaped", locToSlice(tree.source, expected_loc)));
 
         try std.testing.expectEqual(@as(?Loc, null), identifierLocFromIndex(&tree, 16));
         try std.testing.expectEqual(expected_loc, identifierLocFromIndex(&tree, 17));
@@ -372,7 +373,7 @@ test identifierLocFromIndex {
 
     {
         const expected_loc: Loc = .{ .start = 43, .end = 46 };
-        std.debug.assert(std.mem.eql(u8, "end", locToSlice(tree.source, expected_loc)));
+        assert(std.mem.eql(u8, "end", locToSlice(tree.source, expected_loc)));
 
         try std.testing.expectEqual(@as(?Loc, null), identifierLocFromIndex(&tree, 42));
         try std.testing.expectEqual(@as(?Loc, expected_loc), identifierLocFromIndex(&tree, 43));
@@ -428,7 +429,7 @@ pub fn tokenToLoc(tree: *const Ast, token_index: Ast.TokenIndex) Loc {
 
     const token = tokenizer.next();
     // A failure would indicate a corrupted tree.source
-    std.debug.assert(token.tag == tag);
+    assert(token.tag == tag);
     return token.loc;
 }
 
@@ -455,7 +456,7 @@ pub fn tokenToSlice(tree: *const Ast, token_index: Ast.TokenIndex) []const u8 {
 }
 
 pub fn tokensToSlice(tree: *const Ast, first_token: Ast.TokenIndex, last_token: Ast.TokenIndex) []const u8 {
-    std.debug.assert(first_token <= last_token);
+    assert(first_token <= last_token);
     return locToSlice(tree.source, tokensToLoc(tree, first_token, last_token));
 }
 
@@ -612,7 +613,7 @@ pub fn multilineSliceAtPosition(text: []const u8, position: Position, n: usize, 
 
 /// returns true if a and b intersect
 pub fn locIntersect(a: Loc, b: Loc) bool {
-    std.debug.assert(a.start <= a.end and b.start <= b.end);
+    assert(a.start <= a.end and b.start <= b.end);
     return a.start < b.end and a.end > b.start;
 }
 
@@ -628,7 +629,7 @@ test locIntersect {
 
 /// returns true if a is inside b
 pub fn locInside(inner: Loc, outer: Loc) bool {
-    std.debug.assert(inner.start <= inner.end and outer.start <= outer.end);
+    assert(inner.start <= inner.end and outer.start <= outer.end);
     return outer.start <= inner.start and inner.end <= outer.end;
 }
 
@@ -644,7 +645,7 @@ test locInside {
 
 /// returns the union of a and b
 pub fn locMerge(a: Loc, b: Loc) Loc {
-    std.debug.assert(a.start <= a.end and b.start <= b.end);
+    assert(a.start <= a.end and b.start <= b.end);
     return .{
         .start = @min(a.start, b.start),
         .end = @max(a.end, b.end),
@@ -662,7 +663,7 @@ test locMerge {
 }
 
 pub fn positionInsideRange(inner: Position, outer: Range) bool {
-    std.debug.assert(orderPosition(outer.start, outer.end) != .gt);
+    assert(orderPosition(outer.start, outer.end) != .gt);
     return orderPosition(outer.start, inner) != .gt and orderPosition(inner, outer.end) != .gt;
 }
 
@@ -728,7 +729,7 @@ pub const multiple = struct {
         result_positions: []Position,
         encoding: Encoding,
     ) error{OutOfMemory}!void {
-        std.debug.assert(source_indices.len == result_positions.len);
+        assert(source_indices.len == result_positions.len);
 
         // one mapping for every start and end position
         const mappings = try allocator.alloc(IndexToPositionMapping, source_indices.len);
@@ -766,7 +767,7 @@ pub const multiple = struct {
         ranges: []Range,
         encoding: Encoding,
     ) error{OutOfMemory}!void {
-        std.debug.assert(locs.len == ranges.len);
+        assert(locs.len == ranges.len);
 
         // one mapping for every start and end position
         var mappings = try allocator.alloc(IndexToPositionMapping, locs.len * 2);

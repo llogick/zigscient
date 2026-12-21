@@ -5,6 +5,7 @@
 //! policy are derived from this table, so there is no second list to update.
 
 const std = @import("std");
+const assert = std.safety.assert;
 
 const ls_kit = @import("ls-kit");
 const lsp = ls_kit.lsp;
@@ -186,7 +187,7 @@ test "method names are unique" {
         @setEvalBranchQuota(100_000);
         for (all, 0..) |method, index| {
             for (all[0..index]) |previous| {
-                std.debug.assert(!std.mem.eql(u8, method.name, previous.name));
+                assert(!std.mem.eql(u8, method.name, previous.name));
             }
         }
     }
@@ -196,8 +197,8 @@ test "every descriptor points at a handler" {
     comptime {
         @setEvalBranchQuota(100_000);
         for (all) |method| {
-            std.debug.assert(method.name.len != 0);
-            std.debug.assert(@hasDecl(method.Module, method.func));
+            assert(method.name.len != 0);
+            assert(@hasDecl(method.Module, method.func));
         }
     }
 }

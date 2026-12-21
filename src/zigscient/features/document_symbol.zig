@@ -5,6 +5,7 @@ const Error = FeatureContext.Error;
 const lsp = @import("lsp");
 
 const std = @import("std");
+const assert = std.safety.assert;
 const Ast = std.zig.Ast;
 
 const types = @import("lsp").types;
@@ -221,7 +222,7 @@ pub fn getDocumentSymbols(
         total_symbol_count += 1;
     }
 
-    std.debug.assert(stack.items.len == 0);
+    assert(stack.items.len == 0);
 
     return try convertSymbols(
         arena,
@@ -281,7 +282,7 @@ fn convertSymbols(
             });
         }
     }
-    std.debug.assert(symbol_buffer.items.len == total_symbol_count);
+    assert(symbol_buffer.items.len == total_symbol_count);
 
     offsets.multiple.indexToPositionWithMappings(tree.source, mappings.items, encoding);
 

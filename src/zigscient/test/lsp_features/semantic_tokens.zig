@@ -1,4 +1,5 @@
 const std = @import("std");
+const assert = std.safety.assert;
 const ls_kit = @import("ls-kit");
 
 const Context = @import("../harness/context.zig").Context;
@@ -2121,7 +2122,7 @@ const TokenIterator = struct {
     };
 
     pub fn init(source: []const u8, data: []const u32) TokenIterator {
-        std.debug.assert(data.len % 5 == 0);
+        assert(data.len % 5 == 0);
         return .{
             .it = std.mem.window(u32, data, 5, 5),
             .source = source,

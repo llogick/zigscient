@@ -1,4 +1,5 @@
 const std = @import("std");
+const assert = std.safety.assert;
 const ls_kit = @import("ls-kit");
 
 const helper = @import("../harness/helper.zig");
@@ -73,11 +74,11 @@ fn testNodesAtLoc(source: []const u8) !void {
     const old_locs = ccp.locations.items(.old);
     const locs = ccp.locations.items(.new);
 
-    std.debug.assert(ccp.locations.len == 4);
-    std.debug.assert(std.mem.eql(u8, offsets.locToSlice(source, old_locs[0]), "<outer>"));
-    std.debug.assert(std.mem.eql(u8, offsets.locToSlice(source, old_locs[1]), "<inner>"));
-    std.debug.assert(std.mem.eql(u8, offsets.locToSlice(source, old_locs[2]), "<inner>"));
-    std.debug.assert(std.mem.eql(u8, offsets.locToSlice(source, old_locs[3]), "<outer>"));
+    assert(ccp.locations.len == 4);
+    assert(std.mem.eql(u8, offsets.locToSlice(source, old_locs[0]), "<outer>"));
+    assert(std.mem.eql(u8, offsets.locToSlice(source, old_locs[1]), "<inner>"));
+    assert(std.mem.eql(u8, offsets.locToSlice(source, old_locs[2]), "<inner>"));
+    assert(std.mem.eql(u8, offsets.locToSlice(source, old_locs[3]), "<outer>"));
 
     const inner_loc: offsets.Loc = .{ .start = locs[1].start, .end = locs[2].start };
     const outer_loc: offsets.Loc = .{ .start = locs[0].start, .end = locs[3].end };

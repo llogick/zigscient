@@ -1,5 +1,6 @@
 const builtin = @import("builtin");
 const std = @import("std");
+const assert = std.safety.assert;
 const ls_kit = @import("ls-kit");
 
 const Logger = @This();
@@ -26,7 +27,7 @@ pub fn log(
     defer _ = io.swapCancelProtection(prev);
 
     var buffer: [4096]u8 = undefined;
-    comptime std.debug.assert(buffer.len >= ls_kit.lsp.minimum_logging_buffer_size);
+    comptime assert(buffer.len >= ls_kit.lsp.minimum_logging_buffer_size);
 
     if (self.lsp_transport) |transport| {
         const lsp_message_type: ls_kit.lsp.types.window.MessageType = switch (level) {

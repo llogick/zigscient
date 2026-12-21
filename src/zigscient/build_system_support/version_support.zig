@@ -1,4 +1,5 @@
 const std = @import("std");
+const assert = std.safety.assert;
 
 pub fn isBuildSystemSupported(runtime_zig_version: std.SemanticVersion) bool {
     const build_options = @import("build_options");
@@ -33,7 +34,7 @@ fn isBuildSystemSupportedInternal(
     }
 
     if (strict and !version_is_tagged) {
-        std.debug.assert(minimum_version_is_tagged);
+        assert(minimum_version_is_tagged);
         // A tagged release of this server must be used with a tagged release of Zig.
         return false;
     }
@@ -50,7 +51,7 @@ fn isBuildSystemSupportedInternal(
             };
             return zig_version.order(next_minor_release) == .lt;
         } else {
-            std.debug.assert(zig_version.patch == 0);
+            assert(zig_version.patch == 0);
             return zig_version.minor == 1 + minimum_zig_version.minor;
         }
     } else {

@@ -4,6 +4,7 @@ const FeatureContext = @import("FeatureContext.zig");
 const Error = FeatureContext.Error;
 
 const std = @import("std");
+const assert = std.safety.assert;
 const Ast = std.zig.Ast;
 
 const ast = @import("../analysis/ast.zig");
@@ -93,7 +94,7 @@ const Builder = struct {
             .exclusive_ignore_space => std.mem.findLastNone(u8, builder.tree.source[0..builder.tree.tokenStart(end)], " \t") orelse 0,
         };
 
-        std.debug.assert(start_index <= end_index);
+        assert(start_index <= end_index);
         if (start_index == end_index) return;
 
         try builder.locations.append(builder.allocator, .{

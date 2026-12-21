@@ -3,6 +3,7 @@
 //! See the `../analysis` subdirectory.
 
 const std = @import("std");
+const assert = std.safety.assert;
 const ls_kit = @import("ls-kit");
 const builtin = @import("builtin");
 
@@ -60,7 +61,7 @@ pub fn main(init: std.process.Init) Error!void {
             };
             zig_exe_path = try arena.dupe(u8, temp_zig_exe_path);
         } else if (std.mem.eql(u8, arg, "--zig-lib-path")) {
-            std.debug.assert(builtin.target.os.tag != .wasi);
+            assert(builtin.target.os.tag != .wasi);
             const zig_lib_path = arg_it.next() orelse {
                 std.log.err("expected argument after '--zig-lib-path'.", .{});
                 std.process.exit(1);

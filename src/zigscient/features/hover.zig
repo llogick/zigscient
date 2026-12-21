@@ -4,6 +4,7 @@ const FeatureContext = @import("FeatureContext.zig");
 const Error = FeatureContext.Error;
 
 const std = @import("std");
+const assert = std.safety.assert;
 const Ast = std.zig.Ast;
 
 pub const compiler = @import("compiler");
@@ -632,7 +633,7 @@ fn hoverKeyword(
     const args = b.zdoc.computed_data.typeDeclForBuild(build, nodes[0]) orelse return null;
     const zcu = compilation.zcu orelse return null;
 
-    std.debug.assert(switch (zcu.intern_pool.indexToKey(args.ty.toIntern())) {
+    assert(switch (zcu.intern_pool.indexToKey(args.ty.toIntern())) {
         .enum_type,
         .union_type,
         .struct_type,

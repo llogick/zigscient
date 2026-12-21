@@ -6,6 +6,7 @@
 //! `$ls root_id N` comments for documents that are associated with a build.zig.
 
 const std = @import("std");
+const assert = std.safety.assert;
 const builtin = @import("builtin");
 
 const tracy = @import("tracy");
@@ -403,21 +404,21 @@ pub fn getDocumentScope(self: *ZigDoc) error{OutOfMemory}!DocumentScope {
 /// Asserts that `getDocumentScope` has been previously called on `zig_doc`.
 pub fn getDocumentScopeCached(self: *ZigDoc) DocumentScope {
     if (builtin.mode == .debug) {
-        std.debug.assert(self.getStatus().has_document_scope);
+        assert(self.getStatus().has_document_scope);
     }
     return self.impl.document_scope;
 }
 
 /// Get the Zir of this (.zig) document. Asserts the document is a .zig file.
 pub fn getZir(self: *ZigDoc) error{OutOfMemory}!std.zig.Zir {
-    std.debug.assert(self.tree.mode == .zig);
+    assert(self.tree.mode == .zig);
     const zir_or_zoir = try self.getZirOrZoir();
     return zir_or_zoir.zig;
 }
 
 /// Get the Zoir of this (.zon) document. Asserts the document is a .zon file.
 pub fn getZoir(self: *ZigDoc) error{OutOfMemory}!std.zig.Zoir {
-    std.debug.assert(self.tree.mode == .zon);
+    assert(self.tree.mode == .zon);
     const zir_or_zoir = try self.getZirOrZoir();
     return zir_or_zoir.zon;
 }
@@ -468,7 +469,7 @@ pub fn getAssociatedBuildFileUri(self: *ZigDoc, document_store: *DocumentStore) 
 /// `DocumentStore.build_files` is guaranteed to contain the Uri.
 /// Uri memory is managed by its build_file.
 fn getAssociatedBuildFileResolution(self: *ZigDoc, document_store: *DocumentStore) error{ Canceled, OutOfMemory }!AssociatedBuildFileResolution {
-    comptime std.debug.assert(std.process.can_spawn);
+    comptime assert(std.process.can_spawn);
 
     // Only client-open (LspSync'd) documents resolve an associated build file.
     // Resolving reaches collectPotentialBuildFiles → getOrLoadBuildFile, which
@@ -589,7 +590,7 @@ fn getLazy(
         errdefer comptime unreachable;
 
         const old_has_data = self.impl.status.bitSet(@bitOffsetOf(Status, has_data_field_name), .release);
-        std.debug.assert(old_has_data == 0); // race condition
+        assert(old_has_data == 0); // race condition
 
         // wake up waiters
         self.impl.lazy_condition.broadcast(io);
@@ -798,7 +799,7 @@ pub fn applyContentChanges(
 
     try self.applyPartialChanges(changes, encoding, &idx_lo, &idx_hi);
 
-    std.debug.assert(self.ast.bytes.items[self.ast.bytes.items.len - 1] == 0);
+    assert(self.ast.bytes.items[self.ast.bytes.items.len - 1] == 0);
 
     if (self.ast.bytes.items.len > std.zig.max_src_size) {
         log.err("change document '{s}' failed: text size ({d}) is above maximum length ({d})", .{
