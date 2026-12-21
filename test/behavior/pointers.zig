@@ -353,6 +353,44 @@ test "assign null directly to C pointer and test null equality" {
     comptime assert((y1 orelse &othery) == y1);
 }
 
+test "cast pointer-to-zero to optional pointer and test null equality" {
+    if (builtin.zig_backend == .stage2_arm) return error.SkipZigTest;
+    if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
+
+    const S = struct {
+        fn doTheTest() !void {
+            var ptr: [*c]u8 = 0;
+            _ = &ptr;
+
+            var x: ?*u8 = ptr;
+            _ = &x;
+            try expect(x == null);
+
+            var x2: ?[*]u8 = ptr;
+            _ = &x2;
+            try expect(x2 == null);
+
+            var ptr1: *allowzero u8 = @ptrFromInt(0);
+            _ = &ptr1;
+
+            var y: ?*u8 = ptr1;
+            _ = &y;
+            try expect(y == null);
+
+            var ptr2: [*]allowzero u8 = @ptrFromInt(0);
+            _ = &ptr2;
+
+            var z: ?[*]u8 = ptr2;
+            _ = &z;
+            try expect(z == null);
+        }
+    };
+
+    try S.doTheTest();
+    try comptime S.doTheTest();
+}
+
 test "array initialization types" {
     if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
 

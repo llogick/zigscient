@@ -10287,7 +10287,30 @@ pub fn getCoerced(
                     .storage = .{ .u64 = @intCast(ptr.byte_offset) },
                 } }),
                 else => {},
+            }
+        else if (ip.isOptionalType(new_ty)) switch (ip.indexToKey(ip.childType(new_ty))) {
+            .ptr_type => |new_ptr_ty| zero_ptr: {
+                if (ptr.base_addr != .int or ptr.byte_offset != 0) break :zero_ptr;
+
+                const ptr_ty = ip.indexToKey(ptr.ty).ptr_type;
+                switch (ptr_ty.flags.size) {
+                    .many, .one => if (!ptr_ty.flags.is_allowzero) break :zero_ptr,
+                    .slice => break :zero_ptr,
+                    .c => {},
+                }
+
+                switch (new_ptr_ty.flags.size) {
+                    .many, .one => if (new_ptr_ty.flags.is_allowzero) break :zero_ptr,
+                    .slice, .c => break :zero_ptr,
+                }
+
+                return ip.get(gpa, io, tid, .{ .opt = .{
+                    .ty = new_ty,
+                    .val = .none,
+                } });
             },
+            else => {},
+        },
         .opt => |opt| switch (ip.indexToKey(new_ty)) {
             .ptr_type => |ptr_type| return switch (opt.val) {
                 .none => switch (ptr_type.flags.size) {
