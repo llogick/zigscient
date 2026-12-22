@@ -903,13 +903,9 @@ fn sendRootIdNotification(ds: *DocumentStore, config: *BldDoc.Configuration, zig
     ) catch return;
     defer ds.allocator.free(message);
 
-    ds.sendMessageToClient(
-        ds.transport.?,
-        lsp.TypedJsonRPCNotification(lsp.types.window.ShowMessageParams){
-            .method = "window/showMessage",
-            .params = lsp.types.window.ShowMessageParams{ .type = .Info, .message = message },
-        },
-    ) catch {};
+    // The pre-formatted message goes in as an argument, not the fmt string:
+    // compile-step names may contain `%`.
+    ds.showMessageToClient(.Info, "{s}", .{message});
 }
 
 fn setExtra(wip: *const std.zig.ErrorBundle, index: usize, extra: anytype) void {

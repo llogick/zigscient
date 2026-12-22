@@ -10,7 +10,7 @@ const tracy = @import("tracy");
 
 const log = std.log.scoped(.ls_transport);
 
-pub fn sendToClientResponse(server: *Server, id: lsp.JsonRPCMessage.ID, result: anytype) error{ Canceled, OutOfMemory }![]u8 {
+pub fn sendToClientResponse(server: *Server, id: lsp.JsonRPCMessage.ID, result: anytype) error{ Canceled, OutOfMemory }!void {
     const tracy_zone = tracy.traceNamed(@src(), "sendToClientResponse(" ++ @typeName(@TypeOf(result)) ++ ")");
     defer tracy_zone.end();
 
@@ -18,14 +18,15 @@ pub fn sendToClientResponse(server: *Server, id: lsp.JsonRPCMessage.ID, result: 
     // TODO validate response is from a client to server request
     // TODO validate result type
 
-    const response: lsp.TypedJsonRPCResponse(@TypeOf(result)) = .{
-        .id = id,
-        .result_or_error = .{ .result = result },
+    // Write errors are swallowed here — the message is gone either way and
+    // the log is the record; OOM propagates so the caller can report it.
+    server.channel.respond(id, result) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => log.err("failed to write message: {}", .{err}),
     };
-    return try sendToClientInternal(server, .response, response);
 }
 
-pub fn sendToClientRequest(server: *Server, id: lsp.JsonRPCMessage.ID, method: []const u8, params: anytype) error{ Canceled, OutOfMemory }![]u8 {
+pub fn sendToClientRequest(server: *Server, id: lsp.JsonRPCMessage.ID, method: []const u8, params: anytype) error{ Canceled, OutOfMemory }!void {
     const tracy_zone = tracy.traceNamed(@src(), "sendToClientRequest(" ++ @typeName(@TypeOf(params)) ++ ")");
     defer tracy_zone.end();
 
@@ -33,15 +34,15 @@ pub fn sendToClientRequest(server: *Server, id: lsp.JsonRPCMessage.ID, method: [
     // TODO validate method is server to client
     // TODO validate params type
 
-    const request: lsp.TypedJsonRPCRequest(@TypeOf(params)) = .{
-        .id = id,
-        .method = method,
-        .params = params,
+    // Write errors are swallowed here — the message is gone either way and
+    // the log is the record; OOM propagates so the caller can report it.
+    server.channel.request(id, method, params) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => log.err("failed to write message: {}", .{err}),
     };
-    return try sendToClientInternal(server, .request, request);
 }
 
-pub fn sendToClientNotification(server: *Server, method: []const u8, params: anytype) error{ Canceled, OutOfMemory }![]u8 {
+pub fn sendToClientNotification(server: *Server, method: []const u8, params: anytype) error{ Canceled, OutOfMemory }!void {
     const tracy_zone = tracy.traceNamed(@src(), "sendToClientNotification(" ++ @typeName(@TypeOf(params)) ++ ")");
     defer tracy_zone.end();
 
@@ -49,59 +50,20 @@ pub fn sendToClientNotification(server: *Server, method: []const u8, params: any
     // TODO validate method is server to client
     // TODO validate params type
 
-    const notification: lsp.TypedJsonRPCNotification(@TypeOf(params)) = .{
-        .method = method,
-        .params = params,
+    server.channel.notify(method, params) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => log.err("failed to write message: {}", .{err}),
     };
-    return try sendToClientInternal(server, .notification, notification);
 }
 
-pub fn sendToClientResponseError(server: *Server, id: lsp.JsonRPCMessage.ID, err: lsp.JsonRPCMessage.Response.Error) error{ Canceled, OutOfMemory }![]u8 {
+pub fn sendToClientResponseError(server: *Server, id: lsp.JsonRPCMessage.ID, err: lsp.JsonRPCMessage.Response.Error) error{ Canceled, OutOfMemory }!void {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
-    const response: lsp.JsonRPCMessage = .{
-        .response = .{ .id = id, .result_or_error = .{ .@"error" = err } },
+    server.channel.respondError(id, err) catch |send_err| switch (send_err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => log.err("failed to write message: {}", .{send_err}),
     };
-
-    return try sendToClientInternal(server, .response, response);
-}
-
-/// What kind of frame is being written. Only a `response` is still sent after
-/// `shutdown`: the client is owed the answer to its own `shutdown` request, and
-/// a request that arrives too late must be answered with `InvalidRequest`
-/// (LSP §shutdown). Notifications and server→client requests are announcements
-/// about a document set that is being torn down.
-const MessageKind = enum { response, request, notification };
-
-fn sendToClientInternal(server: *Server, kind: MessageKind, message: anytype) error{ Canceled, OutOfMemory }![]u8 {
-    const allocator = server.allocator;
-    const message_stringified = try std.json.Stringify.valueAlloc(allocator, message, .{
-        .emit_null_optional_fields = false,
-    });
-    errdefer allocator.free(message_stringified);
-
-    if (server.clientWritesClosed() and kind != .response) {
-        // Logged rather than silently discarded: dropping teardown output must
-        // stay diagnosable without changing the protocol behavior.
-        log.debug("dropping client-bound {t} after shutdown: {s}", .{ kind, message_stringified });
-        return message_stringified;
-    }
-
-    if (server.transport) |t| {
-        const tracy_zone = tracy.traceNamed(@src(), "Transport.writeJsonMessage");
-        defer tracy_zone.end();
-
-        // A client-bound frame is written atomically or not at all. A
-        // cancellation in the middle of a write would truncate the JSON-RPC
-        // frame and desync the stream, so the write must not be a cancel point
-        // (`lsp.Transport` recommends the uncancelable variant for this).
-        t.writeJsonMessageUncancelable(server.io, message_stringified) catch |err| {
-            log.err("failed to write message: {}", .{err});
-        };
-    }
-
-    return message_stringified;
 }
 
 /// Send a `window/showMessage` notification to the client that will display a message in the user interface.
@@ -139,12 +101,8 @@ pub fn showMessage(
         .exiting_failure,
         => return,
     }
-    if (sendToClientNotification(server, "window/showMessage", types.window.ShowMessageParams{
+    server.channel.notify("window/showMessage", types.window.ShowMessageParams{
         .type = message_type,
         .message = message,
-    })) |json_message| {
-        server.allocator.free(json_message);
-    } else |err| {
-        log.warn("failed to show message: {}", .{err});
-    }
+    }) catch |err| log.warn("failed to show message: {}", .{err});
 }

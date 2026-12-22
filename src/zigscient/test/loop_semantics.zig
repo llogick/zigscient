@@ -303,8 +303,9 @@ test "loop - a message read ahead waits for the serialized drain" {
 
 /// A task that starts when `shutdown` is read and finishes well after the
 /// response. It writes through the raw transport (never gated, so its position in
-/// the transcript is observable), through the server path and through the
-/// document store's progress path (both gated, so both must be dropped).
+/// the transcript is observable), through the server path, through the document
+/// store's progress path, and through the diagnostics publish path (the last
+/// three gated, so all must be dropped).
 const PostShutdownTask = struct {
     harness: *LoopHarness,
 
@@ -328,13 +329,11 @@ const PostShutdownTask = struct {
         ;
         self.harness.transport.transport.writeJsonMessage(self.harness.io, marker) catch {};
 
-        // Server-path notification: gated in `server/transport.zig`.
-        if (ls_kit.transport.sendToClientNotification(self.harness.server, "window/logMessage", ls_kit.lsp.types.window.LogMessageParams{
+        // Server-path notification: gated in the `ClientChannel`.
+        ls_kit.transport.sendToClientNotification(self.harness.server, "window/logMessage", ls_kit.lsp.types.window.LogMessageParams{
             .type = .Log,
             .message = "written after shutdown",
-        })) |json_message| {
-            self.harness.allocator.free(json_message);
-        } else |_| {}
+        }) catch {};
 
         // What an in-flight `comp.update` would do when it finishes: a progress
         // notification about work the client no longer cares about. Gated in
@@ -342,6 +341,19 @@ const PostShutdownTask = struct {
         var guard = self.harness.server.progress.start(.config_progress, "written after shutdown");
         guard.status = .success;
         guard.end();
+
+        // What a diagnostics collection finishing after the fact would do:
+        // publish its queued files. The gate is already set, so the channel
+        // drops the publish per write. The map takes ownership of the key.
+        const uri = self.harness.allocator.dupe(u8, "file:///after-shutdown.zig") catch return;
+        self.harness.server.diagnostics_collection.outdated_files.put(
+            self.harness.allocator,
+            uri,
+            {},
+        ) catch {
+            self.harness.allocator.free(uri);
+        };
+        self.harness.server.diagnostics_collection.publishDiagnostics() catch {};
     }
 };
 
@@ -379,11 +391,36 @@ test "loop - shutdown does not wait for in-flight work and drops late output" {
     try std.testing.expect(shutdown_response < marker);
 
     // Nothing else reached the client: the notifications the same task sent
-    // through the server and the document store were both dropped.
+    // through the server, the document store, and the diagnostics collection
+    // were all dropped.
     try std.testing.expectEqual(@as(?usize, null), try harness.notificationIndex("window/logMessage"));
     try std.testing.expectEqual(@as(?usize, null), try harness.notificationIndex("$/progress"));
     try std.testing.expectEqual(@as(?usize, null), try harness.notificationIndex("window/workDoneProgress/create"));
+    try std.testing.expectEqual(@as(?usize, null), try harness.notificationIndex("textDocument/publishDiagnostics"));
     try std.testing.expectEqual(@as(usize, 3), harness.outboundCount());
+}
+
+// Diagnostics publishing is gated per write: with the gate open, queued
+// files reach the wire; once the gate is set — what `shutdown` does — the
+// channel drops them, so a shutdown landing mid-publish drops every
+// remaining file instead of publishing it.
+test "diagnostics publish respects the shutdown gate" {
+    const harness = try LoopHarness.init();
+    defer harness.deinit();
+
+    const collection = &harness.server.diagnostics_collection;
+    // The map owns its keys: they must be heap-allocated.
+    try collection.outdated_files.put(harness.allocator, try harness.allocator.dupe(u8, "file:///before-shutdown.zig"), {});
+
+    // Gate open: the queued diagnostics reach the wire.
+    try collection.publishDiagnostics();
+    try std.testing.expectEqual(@as(usize, 1), try harness.countByMethod("textDocument/publishDiagnostics"));
+
+    // Gate set: the channel's per-write check drops the publish.
+    harness.server.client_writes_closed.store(true, .release);
+    try collection.outdated_files.put(harness.allocator, try harness.allocator.dupe(u8, "file:///after-shutdown.zig"), {});
+    try collection.publishDiagnostics();
+    try std.testing.expectEqual(@as(usize, 1), try harness.countByMethod("textDocument/publishDiagnostics"));
 }
 
 /// Starts a 100 ms task at the dispatch of the first draining
@@ -786,9 +823,9 @@ test "loop - initialized_observed is published at handler exit, not before the c
 // in for the server, which `Workspace.activate` allocates its path-
 // conversion arena from (the registered workspace folder makes activation
 // the handler's first work). The `defer` publication must still run — that
-// is the point of the defer. Transport write errors are swallowed by
-// `sendToClientInternal`, so they cannot force this; the allocator seam
-// can.
+// is the point of the defer. Transport write errors are swallowed by the
+// `server/transport.zig` front-ends, so they cannot force this; the
+// allocator seam can.
 test "initialized - handler failure still publishes initialized_observed" {
     const harness = try LoopHarness.init();
     defer harness.deinit();
@@ -973,13 +1010,12 @@ test "seam - processMessage answers RequestCancelled for a cancelled token" {
     {
         var arena: std.heap.ArenaAllocator = .init(harness.allocator);
         defer arena.deinit();
-        const result = try ls_kit.Server.testProcessMessage(
+        try ls_kit.Server.testProcessMessage(
             harness.server,
             arena.allocator(),
             cancel_hover_json,
             null,
         );
-        harness.allocator.free(result.?);
     }
     try std.testing.expectEqual(@as(usize, 1), handler_probe.calls);
 

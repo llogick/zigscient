@@ -20,6 +20,7 @@ const DocumentScope = @import("../analysis/DocumentScope.zig");
 const DiagnosticsCollection = @import("DiagnosticsCollection.zig");
 const WorkspaceStore = @import("../server/WorkspaceStore.zig");
 const Progress = @import("../server/Progress.zig");
+const ClientChannel = @import("../server/ClientChannel.zig");
 pub const Handle = @import("ZigDoc.zig");
 pub const BldDoc = @import("BldDoc.zig");
 const DocumentStore = @This();
@@ -53,16 +54,14 @@ loads: std.hash_map.String(*InFlightLoad) = .empty,
 test_hooks: TestHooks = .{},
 build_files: if (supports_build_system) std.array_hash_map.String(*BldDoc) else void = if (supports_build_system) .empty else {},
 diagnostics_collection: *DiagnosticsCollection,
-transport: ?*lsp.Transport = null,
-/// Non-null when the store belongs to a server: the server sets the pointee once
-/// it has handled `shutdown`, after which nothing may be announced to the client
-/// any more (see `Server.clientWritesClosed`). Null in standalone uses (tests),
-/// which never close their writes.
-write_gate: ?*const std.atomic.Value(bool) = null,
 /// Work-done progress surface, owned by the server. Progress is
 /// client-protocol surface, not document state; the store's config worker
 /// and the BldDoc maker path reach it through the store.
 progress: *Progress,
+/// Gated client-write chokepoint, owned by the server: every piece of
+/// client-bound traffic the store originates goes through it, and its
+/// per-call gate check is the only shutdown policy safe from worker lanes.
+channel: *ClientChannel,
 lsp_capabilities: struct {
     supports_semantic_tokens_refresh: bool = false,
     supports_inlay_hints_refresh: bool = false,
@@ -721,50 +720,24 @@ pub fn noteExternalBuildFileChange(self: *DocumentStore, uri: Uri) void {
     build_file.external_change_notified.store(true, .release);
 }
 
-/// Sends a notification or server→client request to the client, unless the
-/// owning server has already handled `shutdown` (`write_gate`).
-///
-/// All store-originated client traffic goes through here, which is what keeps the
-/// gate in one place: refresh requests, `window/showMessage`, and the messages
-/// tasks emit while the server is tearing down.
-pub fn sendMessageToClient(self: *DocumentStore, transport: *lsp.Transport, message: anytype) !void {
-    if (self.clientWritesClosed()) return;
-
-    const json_message = try std.json.Stringify.valueAlloc(
-        self.allocator,
-        message,
-        .{ .emit_null_optional_fields = false },
-    );
-    defer self.allocator.free(json_message);
-
-    try transport.writeJsonMessageUncancelable(self.io, json_message);
-}
-
 /// Best-effort `window/showMessage` for state no other channel surfaces: when
 /// the diagnostics bundle carries nothing, or the client simply needs to know
 /// (a failure that only reaches the log, an external change the session keeps
 /// working around), the editor would otherwise show nothing. Silently does
 /// nothing without a transport (standalone uses, tests) or once the client is
-/// tearing down.
+/// tearing down — the channel no-ops and drops, respectively.
+///
+/// Worker-lane front-end: no log mirroring or queueing — that policy belongs
+/// to the loop-thread `transport.zig showMessage`, whose state it cannot
+/// reach. Failures log at debug so they stay diagnosable without tripping
+/// the test runner's err-level failure contract.
 pub fn showMessageToClient(self: *DocumentStore, message_type: lsp.types.window.MessageType, comptime fmt: []const u8, args: anytype) void {
-    const transport = self.transport orelse return;
     const message = self.allocator.print(fmt, args) catch return;
     defer self.allocator.free(message);
-    self.sendMessageToClient(
-        transport,
-        lsp.TypedJsonRPCNotification(lsp.types.window.ShowMessageParams){
-            .method = "window/showMessage",
-            .params = .{ .type = message_type, .message = message },
-        },
-    ) catch {};
-}
-
-/// True when the owning server has handled `shutdown` and nothing more may be
-/// announced to the client (see `write_gate`). Always false in standalone uses
-/// (tests), which have no gate.
-fn clientWritesClosed(self: *const DocumentStore) bool {
-    const gate = self.write_gate orelse return false;
-    return gate.load(.acquire);
+    self.channel.notify("window/showMessage", lsp.types.window.ShowMessageParams{
+        .type = message_type,
+        .message = message,
+    }) catch |err| log.debug("failed to show message: {}", .{err});
 }
 
 /// `wait_group` task: reloads a build file's configuration. First claims the
@@ -877,33 +850,19 @@ fn invalidateBuildFileWorker(self: *DocumentStore, build_file: *BldDoc, trigger:
         };
     }
 
-    if (self.transport) |transport| {
-        if (self.lsp_capabilities.supports_semantic_tokens_refresh) {
-            self.sendMessageToClient(
-                transport,
-                lsp.TypedJsonRPCRequest(?void){
-                    .id = .{ .string = request_ids.semantic_tokens_refresh },
-                    .method = "workspace/semanticTokens/refresh",
-                    .params = @as(?void, null),
-                },
-            ) catch |err| switch (err) {
-                error.Canceled => comptime unreachable,
-                else => {},
-            };
-        }
-        if (self.lsp_capabilities.supports_inlay_hints_refresh) {
-            self.sendMessageToClient(
-                transport,
-                lsp.TypedJsonRPCRequest(?void){
-                    .id = .{ .string = request_ids.inlay_hints_refresh },
-                    .method = "workspace/inlayHint/refresh",
-                    .params = @as(?void, null),
-                },
-            ) catch |err| switch (err) {
-                error.Canceled => comptime unreachable,
-                else => {},
-            };
-        }
+    if (self.lsp_capabilities.supports_semantic_tokens_refresh) {
+        self.channel.request(
+            .{ .string = request_ids.semantic_tokens_refresh },
+            "workspace/semanticTokens/refresh",
+            @as(?void, null),
+        ) catch |err| log.debug("failed to send semanticTokens/refresh: {}", .{err});
+    }
+    if (self.lsp_capabilities.supports_inlay_hints_refresh) {
+        self.channel.request(
+            .{ .string = request_ids.inlay_hints_refresh },
+            "workspace/inlayHint/refresh",
+            @as(?void, null),
+        ) catch |err| log.debug("failed to send inlayHint/refresh: {}", .{err});
     }
 }
 

@@ -4,6 +4,7 @@ const tracy = @import("tracy");
 const offsets = @import("../util/offsets.zig");
 const URI = @import("../util/uri.zig");
 const DocumentStore = @import("DocumentStore.zig");
+const ClientChannel = @import("../server/ClientChannel.zig");
 const hooks_mod = @import("../hooks.zig");
 
 io: std.Io,
@@ -22,12 +23,9 @@ tag_set: std.array_hash_map.Auto(Tag, struct {
     }) = .empty,
 }) = .empty,
 outdated_files: std.array_hash_map.String(void) = .empty,
-transport: ?*lsp.Transport = null,
-/// Non-null when the collection belongs to a server: set once the server has
-/// handled `shutdown`, after which diagnostics describe a document set that is
-/// being torn down and must not be published (see `Server.clientWritesClosed`).
-/// Null in standalone uses (tests).
-write_gate: ?*const std.atomic.Value(bool) = null,
+/// Gated client-write chokepoint, owned by the server; publishes go through
+/// it per file, so the gate is re-checked per write.
+channel: *ClientChannel,
 offset_encoding: offsets.Encoding = .@"utf-16",
 
 const DiagnosticsCollection = @This();
@@ -439,22 +437,19 @@ pub fn pathToUri(allocator: std.mem.Allocator, base_path: ?[]const u8, src_path:
 }
 
 pub fn publishDiagnostics(collection: *DiagnosticsCollection) (std.mem.Allocator.Error || std.Io.File.Writer.Error)!void {
-    const transport = collection.transport orelse return;
-    if (collection.write_gate) |gate| {
-        if (gate.load(.acquire)) return;
-    }
+    if (collection.channel.transport == null) return;
+
     const io = collection.io;
 
     var arena_allocator: std.heap.ArenaAllocator = .init(collection.allocator);
     defer arena_allocator.deinit();
 
     while (true) {
-        const json_message = blk: {
+        const params = blk: {
             try collection.mutex.lock(io);
             defer collection.mutex.unlock(io);
 
             const entry = collection.outdated_files.pop() orelse break;
-            defer collection.allocator.free(entry.key);
             const document_uri = entry.key;
 
             _ = arena_allocator.reset(.retain_capacity);
@@ -462,23 +457,21 @@ pub fn publishDiagnostics(collection: *DiagnosticsCollection) (std.mem.Allocator
             var diagnostics: std.ArrayList(lsp.types.Diagnostic) = .empty;
             try collection.collectLspDiagnosticsForDocument(document_uri, collection.offset_encoding, arena_allocator.allocator(), &diagnostics);
 
-            const notification: lsp.TypedJsonRPCNotification(lsp.types.publish_diagnostics.Params) = .{
-                .method = "textDocument/publishDiagnostics",
-                .params = .{
-                    .uri = document_uri,
-                    .diagnostics = diagnostics.items,
-                },
+            break :blk lsp.types.publish_diagnostics.Params{
+                .uri = document_uri,
+                .diagnostics = diagnostics.items,
             };
-
-            // TODO make the diagnostics serializable without requiring the mutex to be locked
-            break :blk try std.json.Stringify.valueAlloc(collection.allocator, notification, .{ .emit_null_optional_fields = false });
         };
-        defer collection.allocator.free(json_message);
+        // The key outlives the write: the channel stringifies after the block
+        // exits, and the next iteration's arena reset only runs after this
+        // iteration finishes — sequential loop, so the key and the arena-
+        // backed diagnostics are both alive for the write.
+        defer collection.allocator.free(params.uri);
 
-        const old_cancel_protect = io.swapCancelProtection(.blocked);
-        defer _ = io.swapCancelProtection(old_cancel_protect);
-
-        try transport.writeJsonMessageUncancelable(io, json_message);
+        // The gate is re-checked per write: a shutdown landing mid-loop drops
+        // the remaining files (the channel debug-logs the drops) instead of
+        // publishing them.
+        try collection.channel.notify("textDocument/publishDiagnostics", params);
     }
 }
 
@@ -669,9 +662,11 @@ test DiagnosticsCollection {
 
     const arena = arena_allocator.allocator();
 
+    var channel: ClientChannel = .{ .io = std.testing.io, .allocator = std.testing.allocator };
     var collection: DiagnosticsCollection = .{
         .io = std.testing.io,
         .allocator = std.testing.allocator,
+        .channel = &channel,
     };
     defer collection.deinit();
 
@@ -744,9 +739,11 @@ test DiagnosticsCollection {
 }
 
 test "DiagnosticsCollection - compile_log_text" {
+    var channel: ClientChannel = .{ .io = std.testing.io, .allocator = std.testing.allocator };
     var collection: DiagnosticsCollection = .{
         .io = std.testing.io,
         .allocator = std.testing.allocator,
+        .channel = &channel,
     };
     defer collection.deinit();
 

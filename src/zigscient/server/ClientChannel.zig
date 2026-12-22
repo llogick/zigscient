@@ -13,6 +13,9 @@
 //! JSON-RPC frame and desync the stream. Announcements (notifications and
 //! server→client requests) are dropped — logged at debug level so the drop
 //! stays diagnosable — once the owning server has handled `shutdown`.
+//! Responses are never dropped: the client is owed the answer to its own
+//! `shutdown` request, and a request that arrives too late must be answered
+//! with `InvalidRequest` (LSP §shutdown).
 
 const std = @import("std");
 const lsp = @import("lsp");
@@ -43,7 +46,7 @@ pub fn request(
         .method = method,
         .params = params,
     };
-    try self.send(message);
+    try self.sendAnnouncement(message);
 }
 
 /// Sends a notification. An announcement: gated. Write errors propagate so
@@ -53,25 +56,68 @@ pub fn notify(self: *ClientChannel, method: []const u8, params: anytype) (std.me
         .method = method,
         .params = params,
     };
-    try self.send(message);
+    try self.sendAnnouncement(message);
 }
 
-fn send(self: *ClientChannel, message: anytype) (std.mem.Allocator.Error || lsp.Transport.WriteError)!void {
-    const json_message = try std.json.Stringify.valueAlloc(
-        self.allocator,
-        message,
-        .{ .emit_null_optional_fields = false },
-    );
+/// Sends a response to a client request. Not an announcement: the gate does
+/// not apply (see the module doc). Write errors propagate so the caller can
+/// log which message failed.
+pub fn respond(
+    self: *ClientChannel,
+    id: lsp.JsonRPCMessage.ID,
+    result: anytype,
+) (std.mem.Allocator.Error || lsp.Transport.WriteError)!void {
+    const message = lsp.TypedJsonRPCResponse(@TypeOf(result)){
+        .id = id,
+        .result_or_error = .{ .result = result },
+    };
+    try self.sendResponse(message);
+}
+
+/// Sends an error response. Same ungated policy as `respond`. Write errors
+/// propagate so the caller can log which message failed.
+pub fn respondError(
+    self: *ClientChannel,
+    id: lsp.JsonRPCMessage.ID,
+    err: lsp.JsonRPCMessage.Response.Error,
+) (std.mem.Allocator.Error || lsp.Transport.WriteError)!void {
+    const message = lsp.JsonRPCMessage{
+        .response = .{ .id = id, .result_or_error = .{ .@"error" = err } },
+    };
+    try self.sendResponse(message);
+}
+
+/// Announcements: dropped — debug-logged so the drop stays diagnosable —
+/// once the gate is set.
+fn sendAnnouncement(self: *ClientChannel, message: anytype) (std.mem.Allocator.Error || lsp.Transport.WriteError)!void {
+    const json_message = try self.stringify(message);
     defer self.allocator.free(json_message);
 
     if (self.gate) |gate| {
         if (gate.load(.acquire)) {
-            // Logged rather than silently discarded: dropping teardown output
-            // must stay diagnosable without changing the protocol behavior.
             log.debug("dropping client-bound message after shutdown: {s}", .{json_message});
             return;
         }
     }
+    try self.writeFrame(json_message);
+}
+
+/// Responses: never dropped — the gate governs announcements only.
+fn sendResponse(self: *ClientChannel, message: anytype) (std.mem.Allocator.Error || lsp.Transport.WriteError)!void {
+    const json_message = try self.stringify(message);
+    defer self.allocator.free(json_message);
+    try self.writeFrame(json_message);
+}
+
+fn stringify(self: *ClientChannel, message: anytype) std.mem.Allocator.Error![]u8 {
+    return std.json.Stringify.valueAlloc(
+        self.allocator,
+        message,
+        .{ .emit_null_optional_fields = false },
+    );
+}
+
+fn writeFrame(self: *ClientChannel, json_message: []const u8) lsp.Transport.WriteError!void {
     const transport = self.transport orelse return;
     // A client-bound frame is written atomically or not at all: the write is
     // not a cancel point (`lsp.Transport` recommends the uncancelable

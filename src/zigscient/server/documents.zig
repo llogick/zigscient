@@ -103,7 +103,7 @@ pub fn saveDocumentHandler(server: *Server, arena: std.mem.Allocator, notificati
         var workspace_edit: types.WorkspaceEdit = .{ .changes = .{} };
         try workspace_edit.changes.?.map.putNoClobber(arena, uri, try text_edits.toOwnedSlice(arena));
 
-        const json_message = try transport.sendToClientRequest(
+        try transport.sendToClientRequest(
             server,
             .{ .string = request_ids.apply_edit },
             "workspace/applyEdit",
@@ -112,7 +112,6 @@ pub fn saveDocumentHandler(server: *Server, arena: std.mem.Allocator, notificati
                 .edit = workspace_edit,
             },
         );
-        server.allocator.free(json_message);
     }
 
     if (BuildOnSaveSupport.isSupportedComptime()) {

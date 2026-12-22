@@ -94,9 +94,12 @@ pub fn main(init: std.process.Init) Error!void {
     var ip: InternPool = try .init(io, gpa);
     defer ip.deinit(gpa);
 
+    var client_channel: ls_kit.ClientChannel = .{ .io = io, .allocator = gpa };
+
     var diagnostics_collection: ls_kit.DiagnosticsCollection = .{
         .io = io,
         .allocator = gpa,
+        .channel = &client_channel,
     };
     defer diagnostics_collection.deinit();
 
@@ -128,7 +131,6 @@ pub fn main(init: std.process.Init) Error!void {
     }
 
     var workspaces: ls_kit.WorkspaceStore = .{};
-    var client_channel: ls_kit.ClientChannel = .{ .io = io, .allocator = gpa };
     var default_settings: ls_kit.Settings = .{};
     var progress: ls_kit.Progress = ls_kit.Progress.init(&client_channel, &default_settings);
     var document_store: ls_kit.DocumentStore = .{
@@ -138,6 +140,7 @@ pub fn main(init: std.process.Init) Error!void {
         .diagnostics_collection = &diagnostics_collection,
         .workspaces = &workspaces,
         .progress = &progress,
+        .channel = &client_channel,
     };
     defer workspaces.deinit(gpa);
     defer document_store.deinit();

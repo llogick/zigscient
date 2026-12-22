@@ -60,11 +60,9 @@ pub fn initializeHandler(server: *Server, arena: std.mem.Allocator, request: typ
 
     {
         for (server.pending_show_messages.items) |params| {
-            if (transport.sendToClientNotification(server, "window/showMessage", params)) |json_message| {
-                server.allocator.free(json_message);
-            } else |err| {
+            transport.sendToClientNotification(server, "window/showMessage", params) catch |err| {
                 initialize_log.warn("failed to show message: {}", .{err});
-            }
+            };
         }
         for (server.pending_show_messages.items) |params| server.allocator.free(params.message);
         server.pending_show_messages.clearAndFree(server.allocator);
@@ -180,7 +178,7 @@ pub fn registerCapability(server: *Server, method: []const u8, registersOptions:
 
     initialize_log.debug("dynamically registering method '{s}'", .{method});
 
-    const json_message = try transport.sendToClientRequest(
+    try transport.sendToClientRequest(
         server,
         .{ .string = id },
         "client/registerCapability",
@@ -192,7 +190,6 @@ pub fn registerCapability(server: *Server, method: []const u8, registersOptions:
             },
         } },
     );
-    server.allocator.free(json_message);
 }
 
 /// Why a `workspace/configuration` request is being sent. Only used for logging.
@@ -233,7 +230,7 @@ pub fn requestConfiguration(server: *Server, reason: ConfigurationRequestReason)
         },
     };
 
-    const json_message = transport.sendToClientRequest(
+    transport.sendToClientRequest(
         server,
         .{ .string = request_ids.configuration },
         "workspace/configuration",
@@ -245,7 +242,6 @@ pub fn requestConfiguration(server: *Server, reason: ConfigurationRequestReason)
         server.config_request_in_flight = false;
         return err;
     };
-    server.allocator.free(json_message);
 }
 
 /// Handle the response of the `workspace/configuration` request.

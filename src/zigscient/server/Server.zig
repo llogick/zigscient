@@ -351,13 +351,13 @@ pub fn create(options: CreateOptions) std.mem.Allocator.Error!*Server {
             .settings = undefined, // set below
             .workspaces = &server.workspaces,
             .diagnostics_collection = &server.diagnostics_collection,
-            .write_gate = &server.client_writes_closed,
             .progress = &server.progress,
+            .channel = &server.channel,
         },
         .diagnostics_collection = .{
             .io = io,
             .allocator = allocator,
-            .write_gate = &server.client_writes_closed,
+            .channel = &server.channel,
         },
         .channel = .{
             .io = io,
@@ -401,8 +401,6 @@ pub fn destroy(server: *Server) void {
 
 pub fn setTransport(server: *Server, transport: *lsp.Transport) void {
     server.transport = transport;
-    server.diagnostics_collection.transport = transport;
-    server.document_store.transport = transport;
     server.channel.transport = transport;
 }
 
@@ -823,8 +821,7 @@ fn answerShutdown(server: *Server, id: lsp.JsonRPCMessage.ID) error{ Canceled, O
     // is owed this response even though its `exit` is not read yet.
     server.client_writes_closed.store(true, .release);
 
-    const json_message = try jsonrpc.sendToClientResponse(server, id, @as(?void, null));
-    server.allocator.free(json_message);
+    try jsonrpc.sendToClientResponse(server, id, @as(?void, null));
 }
 
 fn shutdownObserved(server: *const Server) bool {
@@ -867,11 +864,10 @@ pub fn setInitializedObserved(server: *Server, value: bool) void {
 /// Test-only seam for the post-handler cancellation verdict: a cancel during a
 /// running handler is hard to make deterministic through real dispatch, so
 /// this exercises `processMessage` directly with a token the test pre-cancels.
-/// Parses `json` in `arena`; a returned message, if any, is caller-owned (free
-/// it with `server.allocator`). Production code never calls this.
-pub fn testProcessMessage(server: *Server, arena: std.mem.Allocator, json: []const u8, token: ?*cancel.Token) Error!?[]u8 {
+/// Parses `json` in `arena`. Production code never calls this.
+pub fn testProcessMessage(server: *Server, arena: std.mem.Allocator, json: []const u8, token: ?*cancel.Token) Error!void {
     const message = parseMessage(arena, json) catch return error.ParseError;
-    return server.processMessage(arena, message, token);
+    try server.processMessage(arena, message, token);
 }
 
 /// Test hook call sites; the only readers of `test_hooks`. Comptime-
@@ -950,7 +946,7 @@ pub fn sendNotificationSync(server: *Server, arena: std.mem.Allocator, comptime 
     return @field(descriptor.Module, descriptor.func)(server, arena, params);
 }
 
-fn processMessage(server: *Server, arena: std.mem.Allocator, message: Message, token: ?*cancel.Token) Error!?[]u8 {
+fn processMessage(server: *Server, arena: std.mem.Allocator, message: Message, token: ?*cancel.Token) Error!void {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
@@ -960,7 +956,7 @@ fn processMessage(server: *Server, arena: std.mem.Allocator, message: Message, t
 
     switch (message) {
         .request => |request| switch (request.params) {
-            .other => return try jsonrpc.sendToClientResponse(server, request.id, @as(?void, null)),
+            .other => try jsonrpc.sendToClientResponse(server, request.id, @as(?void, null)),
             inline else => |params, method| {
                 const result = try server.sendRequestSync(arena, @tagName(method), params);
                 if (hooks_mod.enabled) server.reportHandler(@tagName(method));
@@ -973,7 +969,7 @@ fn processMessage(server: *Server, arena: std.mem.Allocator, message: Message, t
                 if (token) |t| {
                     if (t.isCancelled()) return error.RequestCancelled;
                 }
-                return try jsonrpc.sendToClientResponse(server, request.id, result);
+                try jsonrpc.sendToClientResponse(server, request.id, result);
             },
         },
         .notification => |notification| switch (notification.params) {
@@ -982,7 +978,6 @@ fn processMessage(server: *Server, arena: std.mem.Allocator, message: Message, t
         },
         .response => |response| try server.handleResponse(response),
     }
-    return null;
 }
 
 /// Runs one already-validated message. `arena` must stay alive until this
@@ -1000,12 +995,10 @@ fn processMessageReportError(
     // its defer before calling. Keep both orderings.
     defer if (token) |t| server.cancel_table.remove(t);
 
-    if (server.processMessage(arena, message, token)) |json_message| {
-        if (json_message) |jm| server.allocator.free(jm);
-    } else |err| {
+    server.processMessage(arena, message, token) catch |err| {
         if (err == error.Canceled) return error.Canceled;
         try server.reportMessageError(message, err);
-    }
+    };
 }
 
 /// Detached-task entry point. The loop hands over the parse arena by value so
@@ -1056,7 +1049,10 @@ fn rejectMessage(server: *Server, message: Message, err: Error) std.Io.Cancelabl
 fn sendErrorMessage(server: *Server, message: Message, err: Error) std.Io.Cancelable!void {
     switch (message) {
         .request => |request| {
-            const json_message = jsonrpc.sendToClientResponseError(server, request.id, .{
+            // Best-effort: if the error response itself cannot be written
+            // there is no channel left to report it on — the log line above
+            // is the record.
+            jsonrpc.sendToClientResponseError(server, request.id, .{
                 .code = @fromBackingInt(@intCast(switch (err) {
                     error.Canceled => unreachable, // checked by the caller
                     error.OutOfMemory => @backingInt(types.ErrorCodes.InternalError),
@@ -1072,11 +1068,7 @@ fn sendErrorMessage(server: *Server, message: Message, err: Error) std.Io.Cancel
                     error.RequestCancelled => @backingInt(types.LSPErrorCodes.RequestCancelled),
                 })),
                 .message = @errorName(err),
-            }) catch |send_err| switch (send_err) {
-                error.Canceled => return error.Canceled,
-                else => return,
-            };
-            server.allocator.free(json_message);
+            }) catch {};
         },
         .notification, .response => return,
     }
