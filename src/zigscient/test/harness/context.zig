@@ -9,7 +9,7 @@ const types = ls_kit.lsp.types;
 const io = std.testing.io;
 const allocator = std.testing.allocator;
 
-const default_settings: ls_kit.settings.UnresolvedSettings = .{
+const default_settings: ls_kit.settings_helpers.UnresolvedSettings = .{
     .semantic_tokens = .full,
     .prefer_ast_check_as_child_process = false,
     .inlay_hints_exclude_single_argument = false,

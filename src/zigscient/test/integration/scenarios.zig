@@ -68,7 +68,7 @@ pub fn createSettingsManager(
     else
         try std.fs.path.resolveAlloc(allocator, &.{ cwd, argv0 });
 
-    var settings: ls_kit.settings.UnresolvedSettings = .{
+    var settings: ls_kit.settings_helpers.UnresolvedSettings = .{
         .semantic_tokens = .full,
         .prefer_ast_check_as_child_process = false,
         .inlay_hints_exclude_single_argument = false,

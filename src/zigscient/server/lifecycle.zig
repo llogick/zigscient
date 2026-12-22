@@ -8,11 +8,10 @@ const types = ls_kit.lsp.types;
 const Server = @import("Server.zig");
 const Error = Server.Error;
 const capabilities = @import("capabilities.zig");
-const settings = ls_kit.settings;
+const settings_helpers = ls_kit.settings_helpers;
 const request_ids = @import("../util/request_ids.zig");
 const logkv = @import("../util/logkv.zig");
 const transport = @import("transport.zig");
-const server_settings = @import("settings.zig");
 const uri_util = ls_kit.uri_util;
 const tracy = @import("tracy");
 const BuildOnSaveSupport = @import("../build_system_support/protocol.zig").BuildOnSaveSupport;
@@ -70,14 +69,14 @@ pub fn initializeHandler(server: *Server, arena: std.mem.Allocator, request: typ
     }
 
     if (request.initializationOptions) |initialization_options| {
-        if (std.json.parseFromValueLeaky(settings.UnresolvedSettings, arena, initialization_options, .{
+        if (std.json.parseFromValueLeaky(settings_helpers.UnresolvedSettings, arena, initialization_options, .{
             .ignore_unknown_fields = true,
         })) |*new_settings| {
             try server.settings_manager.setSettings(.lsp_initialization, new_settings);
             if (server.client_capabilities.supports_configuration) {
                 // Do not resolve settings until we received `workspace/configuration`.
             } else {
-                try server_settings.resolveAndApply(server);
+                try server.resolveAndApply();
             }
         } else |err| {
             initialize_log.err("failed to read initialization_options: {}", .{err});
@@ -145,7 +144,7 @@ pub fn initializedHandler(server: *Server, arena: std.mem.Allocator, notificatio
         // and it is unknown whether the client will use the
         // `workspace/didChangeConfiguration` (push model) notification instead.
         // In case they don't, we resolve settings early and re-resolve if push model is used.
-        try server_settings.resolveAndApply(server);
+        try server.resolveAndApply();
     }
 }
 
@@ -270,7 +269,7 @@ pub fn handleConfiguration(server: *Server, json: std.json.Value) error{ Cancele
             break :blk null;
         },
     } orelse {
-        try server_settings.resolveAndApply(server);
+        try server.resolveAndApply();
         return;
     };
 
@@ -279,13 +278,13 @@ pub fn handleConfiguration(server: *Server, json: std.json.Value) error{ Cancele
     const arena = arena_allocator.allocator();
 
     var new_settings = std.json.parseFromValueLeaky(
-        settings.UnresolvedSettings,
+        settings_helpers.UnresolvedSettings,
         arena,
         result,
         .{ .ignore_unknown_fields = true },
     ) catch |err| {
         configuration_log.err("failed to parse response from 'workspace/configuration': {}", .{err});
-        try server_settings.resolveAndApply(server);
+        try server.resolveAndApply();
         return;
     };
 
@@ -299,7 +298,7 @@ pub fn handleConfiguration(server: *Server, json: std.json.Value) error{ Cancele
         };
     };
 
-    inline for (settings.file_system_settings) |file_setting| {
+    inline for (settings_helpers.file_system_settings) |file_setting| {
         const field: *?[]const u8 = &@field(new_settings, file_setting.name);
         if (field.*) |maybe_relative| resolve: {
             if (maybe_relative.len == 0) break :resolve;
@@ -319,7 +318,7 @@ pub fn handleConfiguration(server: *Server, json: std.json.Value) error{ Cancele
     }
 
     try server.settings_manager.setSettings(.lsp_configuration, &new_settings);
-    try server_settings.resolveAndApply(server);
+    try server.resolveAndApply();
 }
 
 pub fn addWorkspace(
@@ -454,7 +453,7 @@ pub fn didChangeConfigurationHandler(server: *Server, arena: std.mem.Allocator, 
     };
 
     const new_settings = std.json.parseFromValueLeaky(
-        settings.UnresolvedSettings,
+        settings_helpers.UnresolvedSettings,
         arena,
         changed_settings,
         .{ .ignore_unknown_fields = true },
@@ -464,5 +463,5 @@ pub fn didChangeConfigurationHandler(server: *Server, arena: std.mem.Allocator, 
     };
 
     try server.settings_manager.setSettings(.lsp_configuration, &new_settings);
-    try server_settings.resolveAndApply(server);
+    try server.resolveAndApply();
 }

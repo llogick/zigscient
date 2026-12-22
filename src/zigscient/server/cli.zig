@@ -163,7 +163,7 @@ fn cmdEnv(
     };
     defer if (local_config_dir) |path| allocator.free(path);
 
-    var settings_result = try ls_kit.settings.loadFromSystem(io, allocator, environ_map);
+    var settings_result = try ls_kit.settings_helpers.loadFromSystem(io, allocator, environ_map);
     defer settings_result.deinit(allocator);
 
     const settings_file_path: ?[]const u8 = switch (settings_result) {
