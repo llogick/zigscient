@@ -1200,6 +1200,7 @@ pub const F = switch (native_os) {
         pub const GETLK = 7;
         pub const SETLK = 8;
         pub const SETLKW = 9;
+        pub const DUPFD_CLOEXEC = 10;
 
         pub const RDLCK = 1;
         pub const UNLCK = 2;
