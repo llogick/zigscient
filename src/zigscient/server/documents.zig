@@ -75,8 +75,7 @@ pub fn changeDocumentHandler(server: *Server, _: std.mem.Allocator, notification
 /// `textDocument/didOpen` for its open buffers.
 fn failFastOnDesync(server: *Server, method: []const u8, uri: []const u8, err: anyerror) noreturn {
     log.err("failed to apply '{s}' for '{s}': {}; document is out of sync with the client, exiting", .{ method, uri, err });
-    transport.showMessage(
-        server,
+    server.showMessage(
         .Error,
         "Zigscient lost sync with the editor buffer and must restart. If the language server does not restart automatically, reload the window.",
         .{},

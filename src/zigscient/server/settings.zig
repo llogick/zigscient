@@ -9,7 +9,6 @@ const std = @import("std");
 const builtin = @import("builtin");
 
 const Server = @import("Server.zig");
-const jsonrpc = @import("transport.zig");
 const DocumentStore = @import("../documents/DocumentStore.zig");
 const build_options = @import("build_options");
 const build_system_support = @import("../build_system_support/protocol.zig");
@@ -26,7 +25,7 @@ pub fn loadFrontendSettings(server: *Server, maybe_settings_path: ?[]const u8) e
     var loaded = try server.settings_manager.loadValues(server.allocator, maybe_settings_path);
     defer loaded.deinit(server.allocator);
     for (loaded.messages) |msg| {
-        jsonrpc.showMessage(server, .Error, "{s}", .{msg});
+        server.showMessage(.Error, "{s}", .{msg});
     }
 }
 
@@ -40,7 +39,7 @@ pub fn resolveAndApply(server: *Server) error{ Canceled, OutOfMemory }!void {
     defer result.deinit(server.allocator);
 
     for (result.messages) |msg| {
-        jsonrpc.showMessage(server, .Error, "{s}", .{msg});
+        server.showMessage(.Error, "{s}", .{msg});
     }
 
     const new_zig_exe_path: bool = result.did_change.zig_exe_path;
@@ -121,9 +120,9 @@ pub fn resolveAndApply(server: *Server) error{ Canceled, OutOfMemory }!void {
 
         // TODO there should a way to suppress this message
         if (server.settings_manager.zig_info == null) {
-            jsonrpc.showMessage(server, .Warning, "The `zig` executable could not be found.", .{});
+            server.showMessage(.Warning, "The `zig` executable could not be found.", .{});
         } else if (server.settings_manager.zig_lib_dir == null) {
-            jsonrpc.showMessage(server, .Warning, "The Zig standard library directory could not be resolved.", .{});
+            server.showMessage(.Warning, "The Zig standard library directory could not be resolved.", .{});
         }
     }
 
@@ -133,8 +132,7 @@ pub fn resolveAndApply(server: *Server) error{ Canceled, OutOfMemory }!void {
         switch (server.settings_manager.bss_check) {
             .pending, .success => break :check,
             .failure_self_exe_path_null => {
-                jsonrpc.showMessage(
-                    server,
+                server.showMessage(
                     .Warning,
                     "Zigscient: build system: could not determine the path to the server executable; build-system support is unavailable.",
                     .{},
@@ -143,8 +141,7 @@ pub fn resolveAndApply(server: *Server) error{ Canceled, OutOfMemory }!void {
             .failure_unsupported_zig_version => {
                 const zig_version = server.settings_manager.zig_info.?.version;
 
-                jsonrpc.showMessage(
-                    server,
+                server.showMessage(
                     .Warning,
                     "Zigscient: build system: unsupported Zig version `{f}`. Minimum supported Zig version is {q}.",
                     .{ zig_version, build_options.minimum_runtime_zig_version_string },
@@ -153,8 +150,7 @@ pub fn resolveAndApply(server: *Server) error{ Canceled, OutOfMemory }!void {
             .failure_unsupported_config_format => {
                 const zig_version = server.settings_manager.zig_info.?.version;
 
-                jsonrpc.showMessage(
-                    server,
+                server.showMessage(
                     .Warning,
                     "Zigscient: build system: Zig `{f}` writes build configurations in a format this Zigscient cannot read (built against Zig `{f}`); build-system support is unavailable. Check for a newer Zigscient version.",
                     .{ zig_version, builtin.zig_version },

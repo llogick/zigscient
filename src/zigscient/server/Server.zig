@@ -39,6 +39,7 @@ const Progress = @import("Progress.zig");
 
 const loop_log = std.log.scoped(.ls_loop);
 const configuration_log = std.log.scoped(.ls_configuration);
+const show_log = std.log.scoped(.ls_transport);
 
 // public fields
 io: std.Io,
@@ -183,6 +184,49 @@ pub fn createResolvedSettings(settings_manager: *const settings.Manager) Documen
         .disable_compilations = settings_manager.settings.disable_compilations,
         .disable_aira = settings_manager.settings.disable_aira,
     };
+}
+
+/// Send a `window/showMessage` notification to the client that will display a message in the user interface.
+/// Loop-thread policy: the queueing decision reads and writes `status` and
+/// `pending_show_messages`, which only the loop thread touches.
+pub fn showMessage(
+    server: *Server,
+    message_type: types.window.MessageType,
+    comptime fmt: []const u8,
+    args: anytype,
+) void {
+    var message = server.allocator.print(fmt, args) catch return;
+    defer server.allocator.free(message);
+    switch (message_type) {
+        .Error => show_log.err("{s}", .{message}),
+        .Warning => show_log.warn("{s}", .{message}),
+        .Info => show_log.info("{s}", .{message}),
+        .Log, .Debug => show_log.debug("{s}", .{message}),
+        _ => show_log.debug("{s}", .{message}),
+    }
+    switch (server.status) {
+        .uninitialized => {
+            server.pending_show_messages.ensureUnusedCapacity(server.allocator, 1) catch return;
+            server.pending_show_messages.appendAssumeCapacity(.{
+                .type = message_type,
+                .message = message,
+            });
+            // Ownership moved into `pending_show_messages`; clear so the defer above does not free it.
+            message = "";
+            return;
+        },
+        .initializing,
+        .initialized,
+        => {},
+        .shutdown,
+        .exiting_success,
+        .exiting_failure,
+        => return,
+    }
+    server.channel.notify("window/showMessage", types.window.ShowMessageParams{
+        .type = message_type,
+        .message = message,
+    }) catch |err| show_log.warn("failed to show message: {}", .{err});
 }
 
 const SupportedRequests = registry.Requests;
