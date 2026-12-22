@@ -31,7 +31,7 @@ pub fn initializeHandler(server: *Server, arena: std.mem.Allocator, request: typ
     server.offset_encoding = parsed.offset_encoding;
     server.diagnostics_collection.offset_encoding = parsed.offset_encoding;
     if (parsed.work_done_progress) |work_done_progress| {
-        server.document_store.lsp_capabilities.supports_work_done_progress = work_done_progress;
+        server.progress.supports_work_done_progress = work_done_progress;
     }
     server.document_store.lsp_capabilities.supports_semantic_tokens_refresh = parsed.semantic_tokens_refresh;
     server.document_store.lsp_capabilities.supports_inlay_hints_refresh = parsed.inlay_hints_refresh;

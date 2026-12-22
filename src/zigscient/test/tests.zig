@@ -11,6 +11,7 @@ comptime {
 
     _ = @import("lifecycle.zig");
     _ = @import("loop_semantics.zig");
+    _ = @import("progress.zig");
     _ = @import("document_store.zig");
     _ = @import("preopen.zig");
     _ = @import("workspace_store.zig");
@@ -29,6 +30,7 @@ comptime {
     _ = @import("lsp_features/folding_range.zig");
     _ = @import("lsp_features/hover.zig");
     _ = @import("lsp_features/inlay_hints.zig");
+    _ = @import("lsp_features/project_diagnostics.zig");
     _ = @import("lsp_features/references.zig");
     _ = @import("lsp_features/selection_range.zig");
     _ = @import("lsp_features/semantic_tokens.zig");

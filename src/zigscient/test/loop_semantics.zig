@@ -338,11 +338,10 @@ const PostShutdownTask = struct {
 
         // What an in-flight `comp.update` would do when it finishes: a progress
         // notification about work the client no longer cares about. Gated in
-        // `DocumentStore.sendMessageToClient`.
-        const store = &self.harness.server.document_store;
-        if (store.notifyProgressStart(.config_progress, "written after shutdown")) |token| {
-            store.notifyProgressEnd(token, .success);
-        }
+        // `ClientChannel`.
+        var guard = self.harness.server.progress.start(.config_progress, "written after shutdown");
+        guard.status = .success;
+        guard.end();
     }
 };
 
@@ -350,7 +349,7 @@ test "loop - shutdown does not wait for in-flight work and drops late output" {
     const harness = try LoopHarness.init();
     defer harness.deinit();
 
-    harness.server.document_store.lsp_capabilities.supports_work_done_progress = true;
+    harness.server.progress.supports_work_done_progress = true;
     // Pre-set the bit: the lane must answer `shutdown` at receipt even if the
     // loop has not dispatched `initialized` yet — the response must not wait
     // for the drain. (The later serialized `exit` drains the task, so its

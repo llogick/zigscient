@@ -19,15 +19,9 @@ const tracy = @import("tracy");
 const DocumentScope = @import("../analysis/DocumentScope.zig");
 const DiagnosticsCollection = @import("DiagnosticsCollection.zig");
 const WorkspaceStore = @import("../server/WorkspaceStore.zig");
+const Progress = @import("../server/Progress.zig");
 pub const Handle = @import("ZigDoc.zig");
 pub const BldDoc = @import("BldDoc.zig");
-/// window/workDoneProgress Notification Data
-const ProgressNotification = struct {
-    /// Prefix with "s2c-wdp-" (see Server.handleResponse). A suffix of "-{count}" will be added to it
-    id: []const u8,
-    title: []const u8,
-};
-
 const DocumentStore = @This();
 
 io: std.Io,
@@ -65,31 +59,14 @@ transport: ?*lsp.Transport = null,
 /// any more (see `Server.clientWritesClosed`). Null in standalone uses (tests),
 /// which never close their writes.
 write_gate: ?*const std.atomic.Value(bool) = null,
+/// Work-done progress surface, owned by the server. Progress is
+/// client-protocol surface, not document state; the store's config worker
+/// and the BldDoc maker path reach it through the store.
+progress: *Progress,
 lsp_capabilities: struct {
-    supports_work_done_progress: bool = false,
     supports_semantic_tokens_refresh: bool = false,
     supports_inlay_hints_refresh: bool = false,
 } = .{},
-progress_notifications: [@typeInfo(ProgressNotificationIndex).@"enum".field_names.len]ProgressNotification = .{
-    .{
-        .id = request_ids.progress_prefix ++ "config",
-        .title = "Retrieving Configuration",
-    },
-    .{
-        .id = request_ids.progress_prefix ++ "maker",
-        .title = "Preparing Build",
-    },
-    .{
-        .id = request_ids.progress_prefix ++ "compilations",
-        .title = "Updating Compilation",
-    },
-},
-// Keep in sync with the `progress_notifications` field
-const ProgressNotificationIndex = enum {
-    config_progress,
-    maker_progress,
-    compilation_progress,
-};
 
 pub const Uri = []const u8;
 
@@ -748,7 +725,7 @@ pub fn noteExternalBuildFileChange(self: *DocumentStore, uri: Uri) void {
 /// owning server has already handled `shutdown` (`write_gate`).
 ///
 /// All store-originated client traffic goes through here, which is what keeps the
-/// gate in one place: progress notifications, refresh requests, and the messages
+/// gate in one place: refresh requests, `window/showMessage`, and the messages
 /// tasks emit while the server is tearing down.
 pub fn sendMessageToClient(self: *DocumentStore, transport: *lsp.Transport, message: anytype) !void {
     if (self.clientWritesClosed()) return;
@@ -790,111 +767,6 @@ fn clientWritesClosed(self: *const DocumentStore) bool {
     return gate.load(.acquire);
 }
 
-/// Announces the start of a work-done progress notification: sends
-/// `window/workDoneProgress/create` and a `$/progress` begin for the entry in
-/// `progress_notifications`. Returns a token that **must** be passed to
-/// `notifyProgressEnd`, which frees the token string; returns `null` when
-/// progress is unsupported or disabled, no transport is set, the token string
-/// cannot be allocated, or either send fails — no token means nothing to end.
-/// Token ids come from a global atomic counter, so starts from multiple lanes
-/// do not collide; sends go through `sendMessageToClient` and are gated on
-/// client writes being open.
-pub fn notifyProgressStart(
-    self: *DocumentStore,
-    progress_notification_id: ProgressNotificationIndex,
-    message: []const u8,
-) ?lsp.types.ProgressToken {
-    if (!self.lsp_capabilities.supports_work_done_progress) return null;
-    if (self.settings.disable_notifications) return null;
-
-    const transport = self.transport orelse return null;
-    const pn = self.progress_notifications[@backingInt(progress_notification_id)];
-
-    const global = struct {
-        var work_done_progress_token_count: std.atomic.Value(i32) = .init(0);
-    };
-    const token_id = global.work_done_progress_token_count.fetchAdd(1, .acq_rel);
-
-    // freed in notifyProgressEnd
-    const token_string = self.allocator.print("{s}-{d}", .{ pn.id, token_id }) catch return null;
-    const token: lsp.types.ProgressToken = .{ .string = token_string };
-
-    self.sendMessageToClient(transport, .{
-        .jsonrpc = "2.0",
-        .id = token_string,
-        .method = "window/workDoneProgress/create",
-        .params = lsp.types.window.work_done_progress.CreateParams{
-            .token = token,
-        },
-    }) catch |err| switch (err) {
-        error.Canceled => comptime unreachable,
-        else => |e| {
-            log.err("WorkDoneProgress: failed to send a CreateParams message: {}", .{e});
-            return null;
-        },
-    };
-
-    self.sendMessageToClient(transport, .{
-        .jsonrpc = "2.0",
-        .method = "$/progress",
-        .params = .{
-            .token = token,
-            .value = lsp.types.window.work_done_progress.Begin{
-                .title = pn.title,
-                .message = message,
-            },
-        },
-    }) catch |err| switch (err) {
-        error.Canceled => comptime unreachable,
-        else => |e| {
-            log.err("WorkDoneProgress: failed to send a Begin message: {}", .{e});
-            return null;
-        },
-    };
-    return token;
-}
-
-pub const EndStatus = enum { success, failure };
-
-/// Announces the end of a work-done progress notification and takes ownership
-/// of the token, freeing its string on every path past the early returns. The
-/// early returns (unsupported, disabled, no transport) can only be reached
-/// when `notifyProgressStart` would have returned `null`, so no token string
-/// leaks through them.
-pub fn notifyProgressEnd(
-    self: *DocumentStore,
-    token: lsp.types.ProgressToken,
-    status: EndStatus,
-) void {
-    if (!self.lsp_capabilities.supports_work_done_progress) return;
-    if (self.settings.disable_notifications) return;
-
-    const transport = self.transport orelse return;
-
-    const message = switch (status) {
-        .failure => "Failure",
-        .success => "Success",
-    };
-
-    defer self.allocator.free(token.string);
-    self.sendMessageToClient(transport, .{
-        .jsonrpc = "2.0",
-        .method = "$/progress",
-        .params = .{
-            .token = token,
-            .value = lsp.types.window.work_done_progress.End{
-                .message = message,
-            },
-        },
-    }) catch |err| switch (err) {
-        error.Canceled => comptime unreachable,
-        else => |e| {
-            log.err("WorkDoneProgress: failed to send an End message: {}", .{e});
-            return;
-        },
-    };
-}
-
 /// `wait_group` task: reloads a build file's configuration. First claims the
 /// loader state under the `BldDoc` configuration mutex: `.ready` becomes
 /// `.running` and the load proceeds; if a load is already running this just
@@ -924,8 +796,12 @@ fn invalidateBuildFileWorker(self: *DocumentStore, build_file: *BldDoc, trigger:
         }
     }
 
-    var token = self.notifyProgressStart(.config_progress, build_file.flat_uri);
-    errdefer if (token) |t| self.notifyProgressEnd(t, .failure);
+    var guard = self.progress.start(.config_progress, build_file.flat_uri);
+    // The token ends exactly once: explicitly at each terminal point below —
+    // their wire order is load-bearing — and `defer guard.end()` backstops
+    // every other exit, including cancellation. Status defaults to failure;
+    // the success points mark it before ending.
+    defer guard.end();
 
     while (true) {
         build_file.configuration.version += 1;
@@ -939,15 +815,13 @@ fn invalidateBuildFileWorker(self: *DocumentStore, build_file: *BldDoc, trigger:
                 build_file.configuration.loader_state = .ready;
                 // The cache matches disk again: the staleness episode is over.
                 build_file.external_change_notified.store(false, .release);
-                if (token) |t| self.notifyProgressEnd(t, .success);
-                token = null;
+                guard.status = .success;
                 return;
             },
             else => |e| {
                 if (e != error.RunFailed) { // already logged
                     log.err("failed to load build configuration for {q} : {t}", .{ build_file.flat_uri, e });
                 }
-                if (token) |t| self.notifyProgressEnd(t, .failure);
                 build_file.configuration.mutex.lockUncancelable(self.io);
                 defer build_file.configuration.mutex.unlock(self.io);
                 build_file.configuration.loader_state = .ready;
@@ -965,8 +839,11 @@ fn invalidateBuildFileWorker(self: *DocumentStore, build_file: *BldDoc, trigger:
                 build_file.configuration.mutex.unlock(self.io);
 
                 old_roots.deinit(self.allocator);
-                if (token) |t| self.notifyProgressEnd(t, .success);
-                token = null;
+                // End explicitly here: the wire order closes the progress
+                // token before the post-loop refresh traffic, and a defer-only
+                // end would reorder them.
+                guard.status = .success;
+                guard.end();
                 break;
             },
             .running_but_result_already_outdated => {

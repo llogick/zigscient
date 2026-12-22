@@ -33,6 +33,8 @@ const diagnostics_gen = ls_kit.diagnostics;
 pub const Workspace = @import("Workspace.zig");
 const WorkspaceStore = @import("WorkspaceStore.zig");
 const Preopen = @import("Preopen.zig");
+const ClientChannel = @import("ClientChannel.zig");
+const Progress = @import("Progress.zig");
 
 const loop_log = std.log.scoped(.ls_loop);
 const configuration_log = std.log.scoped(.ls_configuration);
@@ -106,6 +108,13 @@ ip: InternPool = undefined,
 pending_show_messages: std.ArrayList(types.window.ShowMessageParams) = .empty,
 client_capabilities: capabilities.ClientCapabilities = .{},
 diagnostics_collection: DiagnosticsCollection,
+/// Gated client-write chokepoint for component-originated traffic
+/// (notifications, server→client requests). Components hold a
+/// `*ClientChannel`; the server owns the value, so it outlives every
+/// holder (`destroy` cancels the groups before teardown).
+channel: ClientChannel,
+/// Work-done progress surface; components hold a `*Progress`.
+progress: Progress,
 workspaces: WorkspaceStore = .{},
 /// One cancellable background walk per registered workspace. Loop-owned like
 /// `workspaces`; `destroy` cancels and waits for it before the store deinits.
@@ -140,6 +149,7 @@ pub fn featureContext(server: *Server, arena: std.mem.Allocator) FeatureContext 
         .client_capabilities = &server.client_capabilities,
         .offset_encoding = server.offset_encoding,
         .diagnostics_collection = &server.diagnostics_collection,
+        .progress = &server.progress,
     };
 }
 
@@ -342,12 +352,19 @@ pub fn create(options: CreateOptions) std.mem.Allocator.Error!*Server {
             .workspaces = &server.workspaces,
             .diagnostics_collection = &server.diagnostics_collection,
             .write_gate = &server.client_writes_closed,
+            .progress = &server.progress,
         },
         .diagnostics_collection = .{
             .io = io,
             .allocator = allocator,
             .write_gate = &server.client_writes_closed,
         },
+        .channel = .{
+            .io = io,
+            .allocator = allocator,
+            .gate = &server.client_writes_closed,
+        },
+        .progress = Progress.init(&server.channel, &server.settings_manager.settings),
         .cancel_table = cancel.Table.init(io, allocator),
         .preopen = Preopen.init(io, allocator),
     };
@@ -386,6 +403,7 @@ pub fn setTransport(server: *Server, transport: *lsp.Transport) void {
     server.transport = transport;
     server.diagnostics_collection.transport = transport;
     server.document_store.transport = transport;
+    server.channel.transport = transport;
 }
 
 pub fn keepRunning(server: Server) bool {

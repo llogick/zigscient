@@ -9,6 +9,7 @@ const std = @import("std");
 const Asta = @import("../analysis/Asta.zig");
 const DiagnosticsCollection = @import("../documents/DiagnosticsCollection.zig");
 const DocumentStore = @import("../documents/DocumentStore.zig");
+const Progress = @import("../server/Progress.zig");
 const InternPool = @import("../analysis/pool/InternPool.zig");
 const Settings = @import("../settings/Default.zig");
 const capabilities = @import("../server/capabilities.zig");
@@ -69,6 +70,7 @@ settings: *const Settings,
 client_capabilities: *const capabilities.ClientCapabilities,
 offset_encoding: offsets.Encoding,
 diagnostics_collection: *DiagnosticsCollection,
+progress: *Progress,
 
 /// Returns the open document for `uri`, if any.
 pub fn getHandle(self: FeatureContext, uri: []const u8) ?*DocumentStore.Handle {

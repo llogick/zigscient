@@ -128,12 +128,16 @@ pub fn main(init: std.process.Init) Error!void {
     }
 
     var workspaces: ls_kit.WorkspaceStore = .{};
+    var client_channel: ls_kit.ClientChannel = .{ .io = io, .allocator = gpa };
+    var default_settings: ls_kit.Settings = .{};
+    var progress: ls_kit.Progress = ls_kit.Progress.init(&client_channel, &default_settings);
     var document_store: ls_kit.DocumentStore = .{
         .io = io,
         .allocator = gpa,
         .settings = settings,
         .diagnostics_collection = &diagnostics_collection,
         .workspaces = &workspaces,
+        .progress = &progress,
     };
     defer workspaces.deinit(gpa);
     defer document_store.deinit();

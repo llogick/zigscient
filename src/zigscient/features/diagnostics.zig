@@ -134,13 +134,12 @@ pub fn generateProjectDiagnostics(
             break :proj_diags;
         };
 
-        const token = ctx.document_store.notifyProgressStart(.compilation_progress, project_root_path);
+        var guard = ctx.progress.start(.compilation_progress, project_root_path);
         // Ending the progress token is this defer's single responsibility:
-        // every exit after `notifyProgressStart` ends the token exactly once.
-        // The status defaults to failure, so a missing success marker ends the
+        // every exit after `start` ends the token exactly once. The guard's
+        // status defaults to failure, so a missing success marker ends the
         // token as a failure instead of leaving it dangling.
-        var progress_status = DocumentStore.EndStatus.failure;
-        defer if (token) |t| ctx.document_store.notifyProgressEnd(t, progress_status);
+        defer guard.end();
 
         comp.file_system_inputs.?.clearRetainingCapacity();
         compiler.Compilation.Zcu.PerThread.Id.recursive_depth = 1;
@@ -148,8 +147,11 @@ pub fn generateProjectDiagnostics(
         runUpdate(comp) catch |err| {
             switch (err) {
                 error.Canceled => return error.Canceled,
-                error.OutOfMemory => log.err("generateDiagnostics: out of memory updating compilation", .{}),
-                error.Unexpected => |e| log.err("generateDiagnostics: compilation update failed: {}", .{e}),
+                // Handled degradation: the guard ends the token as Failure
+                // and the fall-through below serves parse diagnostics, so
+                // the update failure is a warn, not an alarm.
+                error.OutOfMemory => log.warn("generateDiagnostics: out of memory updating compilation; falling back to parse diagnostics", .{}),
+                error.Unexpected => |e| log.warn("generateDiagnostics: compilation update failed: {}; falling back to parse diagnostics", .{e}),
             }
             break :proj_diags;
         };
@@ -192,7 +194,7 @@ pub fn generateProjectDiagnostics(
                 return;
             },
         };
-        progress_status = .success;
+        guard.status = .success;
         return;
     }
 

@@ -231,15 +231,11 @@ pub fn runMaker(build_file: *BldDoc, ds: *DocumentStore) !void {
         try arena.print("{s}{}", .{ ls_kit.Maker.step_index_arg_prefix, step_index }),
     });
 
-    var token = ds.notifyProgressStart(.maker_progress, build_file.flat_uri);
-    defer if (token) |t| {
-        ds.notifyProgressEnd(t, .success);
-        token = null;
-    };
-    errdefer if (token) |t| {
-        ds.notifyProgressEnd(t, .failure);
-        token = null;
-    };
+    var guard = ds.progress.start(.maker_progress, build_file.flat_uri);
+    // Ending the progress token is this defer's single responsibility: every
+    // exit after `start` ends it exactly once. The status defaults to
+    // failure, so only the normal-exit marker below ends it as a success.
+    defer guard.end();
 
     const maker_run_result = blk: {
         const tracy_zone2 = tracy.trace(@src());
@@ -318,6 +314,11 @@ pub fn runMaker(build_file: *BldDoc, ds: *DocumentStore) !void {
             try cs.mods.append(ds.allocator, .{ .name = try ds.allocator.dupe(u8, mod.name), .path = try ds.allocator.dupe(u8, mod.path) });
         }
     }
+
+    // Everything fallible is done — the maker ran and the config parsed — so
+    // a normal exit from here is a success end; any earlier error return
+    // leaves the guard at its default failure.
+    guard.status = .success;
 
     config.roots.maker_run_state = .success;
 
