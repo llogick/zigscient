@@ -273,7 +273,10 @@ pub const Manager = struct {
 
         if (zig_unchanged) {
             // Values from the configuration still win: only fill the gaps.
-            if (settings.zig_lib_path == null) settings.zig_lib_path = manager.settings.zig_lib_path;
+            // `zig_lib_path` is deliberately not gap-filled: re-deriving it
+            // from the cached `zig_info` below costs no subprocess, and
+            // filling the gap here would make unsetting the setting a no-op —
+            // the previously resolved value would stick until restart.
             if (settings.global_cache_path == null) settings.global_cache_path = manager.settings.global_cache_path;
             if (settings.builtin_path == null) settings.builtin_path = manager.settings.builtin_path;
         }
@@ -322,22 +325,35 @@ pub const Manager = struct {
             [_]enum { open, create }{ .open, .create },
             [_][]const u8{ "zig library", "global cache" },
         ) |opt_path, result_dir, action, name| {
-            const path = opt_path.* orelse continue;
+            const path = opt_path.* orelse {
+                // No usable path: the resolved directory goes null with it, so
+                // consumers gate out instead of reading a stale directory.
+                swapResolvedDirectory(result_dir, null, io);
+                continue;
+            };
+            // An unchanged path keeps its handle: reopening would churn the fd
+            // for nothing, and a transient reopen failure would otherwise drop
+            // a perfectly good directory.
+            if (result_dir.*) |current| {
+                if (current.path != null and std.mem.eql(u8, current.path.?, path)) continue;
+            }
             if (builtin.target.os.tag == .wasi) {
                 // TODO The path could be a subdirectory of a preopen directory
                 const resource = manager.wasi_preopens.get(path) orelse {
                     log.warn("failed to resolve '{s}' WASI preopen", .{path});
                     opt_path.* = null;
+                    swapResolvedDirectory(result_dir, null, io);
                     continue;
                 };
                 switch (resource) {
                     .dir => |dir| {
-                        result_dir.* = .{ .handle = dir, .path = path };
+                        swapResolvedDirectory(result_dir, .{ .handle = dir, .path = path }, io);
                         continue;
                     },
                     .file => {
                         log.err("failed to resolve {s} directory '{s}': {}", .{ name, path, std.Io.File.OpenError.NotDir });
                         opt_path.* = null;
+                        swapResolvedDirectory(result_dir, null, io);
                         continue;
                     },
                 }
@@ -350,10 +366,11 @@ pub const Manager = struct {
                     else => {
                         log.err("failed to {t} {s} directory '{s}': {}", .{ action, name, path, err });
                         opt_path.* = null;
+                        swapResolvedDirectory(result_dir, null, io);
                         continue;
                     },
                 };
-                result_dir.* = .{ .handle = dir, .path = path };
+                swapResolvedDirectory(result_dir, .{ .handle = dir, .path = path }, io);
                 continue;
             }
             comptime unreachable;
@@ -581,6 +598,23 @@ pub const Manager = struct {
         }
     }
 };
+
+/// Installs `new` (or null) as the resolved directory, closing the previous
+/// handle when this build owns it. Every `resolveSettings` path is a
+/// serialized dispatch that drains in-flight workers first, and the store's
+/// copy is only swapped after resolution returns, so no reader can still hold
+/// the old handle. On WASI the handles belong to preopens and are never
+/// closed here.
+fn swapResolvedDirectory(
+    result_dir: *?std.Build.Cache.Directory,
+    new: ?std.Build.Cache.Directory,
+    io: std.Io,
+) void {
+    if (result_dir.*) |old| {
+        if (builtin.target.os.tag != .wasi) old.handle.close(io);
+    }
+    result_dir.* = new;
+}
 
 /// Helper functions to manage a single setting.
 pub const option = struct {
