@@ -13,7 +13,7 @@ const autofix = @import("../features/autofix.zig");
 const request_ids = @import("../util/request_ids.zig");
 const transport = @import("transport.zig");
 
-const log = std.log.scoped(.ls_server);
+const log = std.log.scoped(.ls_documents);
 
 pub fn openDocumentHandler(server: *Server, _: std.mem.Allocator, notification: types.TextDocument.DidOpenParams) Error!void {
     server.assertLoopThread();

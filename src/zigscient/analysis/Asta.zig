@@ -4917,7 +4917,7 @@ pub fn getFieldAccessType(
                         current_type = (try asta.resolveOptionalUnwrap(current_type orelse return null)) orelse return null;
                     },
                     else => {
-                        log.debug("Unrecognized token {} after period.", .{after_period.tag});
+                        log.debug("unrecognized token {} after period", .{after_period.tag});
                         return null;
                     },
                 }
@@ -5050,7 +5050,7 @@ pub fn getFieldAccessType(
                     continue; // Outermost `while`
                 }
 
-                log.debug("Unhandled builtin: {s}", .{offsets.locToSlice(tokenizer.buffer, tok.loc)});
+                log.debug("unhandled builtin: {s}", .{offsets.locToSlice(tokenizer.buffer, tok.loc)});
                 return null;
             },
             // only hit when `(try foo())` otherwise getPositionContext never includes the `try` keyword
@@ -5082,7 +5082,7 @@ pub fn getFieldAccessType(
                 return try asta.resolveOptionalUnwrap(ct);
             },
             else => {
-                log.debug("Asta.getFieldAccessType: Unimplemented token: {}", .{tok.tag});
+                log.debug("Asta.getFieldAccessType: unimplemented token: {}", .{tok.tag});
                 return null;
             },
         }

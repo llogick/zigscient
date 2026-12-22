@@ -31,6 +31,7 @@ pub const settings = @import("settings/manager.zig");
 pub const compiler_args = @import("util/compiler_args.zig");
 pub const diff = @import("util/diff.zig");
 pub const offsets = @import("util/offsets.zig");
+pub const logkv = @import("util/logkv.zig");
 pub const request_ids = @import("util/request_ids.zig");
 pub const snippets = @import("features/snippets.zig");
 pub const uri_util = @import("util/uri.zig");

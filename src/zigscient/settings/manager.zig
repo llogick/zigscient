@@ -7,11 +7,12 @@ const builtin = @import("builtin");
 
 const zig_util = @import("zig_util.zig");
 const Default = @import("Default.zig");
+const logkv = @import("../util/logkv.zig");
 
 const known_folders = @import("known-folders");
 const tracy = @import("tracy");
 
-const log = std.log.scoped(.ls_sett);
+const log = std.log.scoped(.ls_settings);
 
 pub const Manager = struct {
     io: std.Io,
@@ -126,7 +127,7 @@ pub const Manager = struct {
 
             switch (result) {
                 .success => |*ok| {
-                    log.info("$ Loaded {q}", .{ok.path});
+                    logkv.info(log, "loaded", .{ .path = ok.path });
                     settings = ok.values;
                     arena.state = ok.arena;
                     ok.arena = .{};
@@ -238,10 +239,29 @@ pub const Manager = struct {
             .zig_lib_path = if (builtin.os.tag == .wasi) "/lib" else null,
             .global_cache_path = if (builtin.os.tag == .wasi) "/cache" else null,
         };
-        for (manager.impl.settings.values) |unresolved_settings| {
-            inline for (comptime std.meta.fieldNames(UnresolvedSettings)) |field_name| {
+        // Tags apply in increasing priority; the last tag setting a field wins.
+        // A field left `null` here was filled by derivation or gap-filling
+        // below, not provided by any source, and logs as derived.
+        const field_count = comptime @typeInfo(UnresolvedSettings).@"struct".field_names.len;
+        comptime std.safety.assert(field_count == @typeInfo(Default).@"struct".field_names.len);
+        var winning_sources: [field_count]?Tag = undefined;
+        for (&winning_sources) |*source| source.* = null;
+        // `EnumArray.values` is ordered by tag declaration; pairing the tags
+        // with the values keeps attribution correct even if `Tag` ever gains
+        // explicit, non-contiguous backing values.
+        const tag_names = @typeInfo(Tag).@"enum".field_names;
+        const source_tags: [tag_names.len]Tag = comptime blk: {
+            var tags: [tag_names.len]Tag = undefined;
+            for (tag_names, 0..) |tag_name, i| {
+                tags[i] = @field(Tag, tag_name);
+            }
+            break :blk tags;
+        };
+        for (source_tags, manager.impl.settings.values) |source_tag, unresolved_settings| {
+            inline for (comptime std.meta.fieldNames(UnresolvedSettings), 0..) |field_name, field_index| {
                 if (@field(unresolved_settings, field_name)) |new_value| {
                     @field(settings, field_name) = new_value;
+                    winning_sources[field_index] = source_tag;
                 }
             }
         }
@@ -455,7 +475,11 @@ pub const Manager = struct {
 
         var did_change: DidChange = .{};
 
-        inline for (comptime std.meta.fieldNames(Default), comptime std.meta.fieldTypes(Default)) |field_name, field_type| {
+        inline for (
+            comptime std.meta.fieldNames(Default),
+            comptime std.meta.fieldTypes(Default),
+            0..,
+        ) |field_name, field_type, field_index| {
             const old_value = &@field(manager.settings, field_name);
             const new_value = @field(settings, field_name);
 
@@ -463,6 +487,20 @@ pub const Manager = struct {
             @field(did_change, field_name) = !is_eql;
 
             if (!is_eql) {
+                // Every change logs its full transition: the old value is the
+                // previously resolved value, the declared default on a field's
+                // first change.
+                const source = if (winning_sources[field_index]) |tag| switch (tag) {
+                    .frontend => "file",
+                    .lsp_initialization => "init",
+                    .lsp_configuration => "workspace",
+                } else "derived";
+                logkv.info(log, "changed", .{
+                    .source = source,
+                    .field = field_name,
+                    .old = old_value.*,
+                    .new = new_value,
+                });
                 old_value.* = try option.dupe(field_type, new_value, arena_allocator.allocator());
             }
         }
@@ -900,13 +938,6 @@ pub fn resolveSettings(server: *Server) error{ Canceled, OutOfMemory }!void {
 
     for (result.messages) |msg| {
         jsonrpc.showMessage(server, .Error, "{s}", .{msg});
-    }
-
-    inline for (comptime std.meta.fieldNames(Default)) |field_name| {
-        if (@field(result.did_change, field_name)) {
-            const new_value = @field(server.settings_manager.settings, field_name);
-            log.info("$ {s} -> [{f}]", .{ field_name, std.json.fmt(new_value, .{}) });
-        }
     }
 
     const new_zig_exe_path: bool = result.did_change.zig_exe_path;

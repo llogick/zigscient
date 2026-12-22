@@ -39,7 +39,7 @@ fn logFn(
     Logger.log(&logger, level, scope, format, args);
 }
 
-const log = std.log.scoped(.ls_main);
+const log = std.log.scoped(.ls_start);
 
 pub const RuntimeContext = struct {
     gpa_name: []const u8,
@@ -192,6 +192,7 @@ pub fn main(init: InitMini) anyerror!u8 {
         break :sp std.fs.path.resolve(rtctx.arena, &.{ cur_path, cli_opts.argv0 }) catch null;
     };
 
+    // "Hello" + "o/": the last `o` doubles as the waver's head.
     log.info("Hello/", .{});
     log.info("", .{});
     log.info("Zigscient {s} ({t}) [gpa: {s}, io: {t}] @", .{

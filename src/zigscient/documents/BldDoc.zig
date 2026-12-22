@@ -169,10 +169,10 @@ pub fn triggerMakerRun(self: *BldDoc, ds: *DocumentStore) std.Io.Cancelable!void
     self.runMaker(ds) catch |err| switch (err) {
         error.Canceled => |e| return e,
         error.RootId0TestStepNotExplicitlySelected => {
-            log.warn("Skipped extracting compile step info for {q}: compile step index 0 is a test and not explicitly selected with '// $ls root_id 0'", .{self.flat_uri});
+            log.warn("skipped extracting compile step info for {q}: compile step index 0 is a test and not explicitly selected with '// $ls root_id 0'", .{self.flat_uri});
         },
         else => |e| {
-            log.err("Failed to extract full compile steps info for {q}: {t}", .{ self.flat_uri, e });
+            log.err("failed to extract full compile steps info for {q}: {t}", .{ self.flat_uri, e });
             // This path publishes no diagnostics, so without a message the
             // failure would only reach the log.
             ds.showMessageToClient(
@@ -264,7 +264,7 @@ pub fn runMaker(build_file: *BldDoc, ds: *DocumentStore) !void {
         const joined = try std.mem.join(arena, " ", args.items);
 
         log.err(
-            "Failed to compile {q} from {q}\nDIR: {s}\nCMD: {s}\nERR:\n{s}",
+            "failed to compile {q} from {q}\nDIR: {s}\nCMD: {s}\nERR:\n{s}",
             .{ map.values()[config.roots.index].name, build_file.flat_uri, cwd, joined, maker_run_result.stderr },
         );
 
@@ -285,14 +285,14 @@ pub fn runMaker(build_file: *BldDoc, ds: *DocumentStore) !void {
         maker_run_result.stdout[if (std.mem.findLast(u8, maker_run_result.stdout, ls_kit.Maker.custom_json_data_prefix ++ "{")) |cjdi| cjdi + ls_kit.Maker.custom_json_data_prefix.len else 0..],
         parse_options,
     ) catch {
-        log.err("Unexpected Maker output:\n{s}", .{maker_run_result.stdout});
+        log.err("unexpected Maker output:\n{s}", .{maker_run_result.stdout});
         return error.InvalidBuildConfig;
     };
     defer json.deinit();
 
     for (json.value.compile_steps_info) |csi| {
         const cs = config.roots.map.getPtr(@backingInt(csi.index)) orelse {
-            log.debug("runMaker: received data for an inactive compile step index: {}", .{csi.index});
+            log.debug("runMaker: received data for an inactive compile step index: {d}", .{@backingInt(csi.index)});
             continue;
         };
 
@@ -347,7 +347,7 @@ fn destroyCompilation(self: *BldDoc, ds: *DocumentStore, do_retain_capacity: boo
     defer self.build.mutex.unlock(ds.io);
     self.build.compilation_id = CompilationId.next();
     if (self.build.compilation) |comp| {
-        log.info("Destroying the compilation for {q}", .{self.flat_uri});
+        log.info("destroying the compilation for {q}", .{self.flat_uri});
         comp.destroy();
     }
     if (self.build.state) |state| {
@@ -402,7 +402,8 @@ fn initCompilation(self: *BldDoc, ds: *DocumentStore) error{ Canceled, OutOfMemo
     });
     self.build.args = try args_dups.toOwnedSlice(arena);
 
-    log.info("Creating a compilation for {s}\n{s}", .{ self.flat_uri, try std.json.Stringify.valueAlloc(arena, self.build.args, .{}) });
+    logkv.info(log, "compilation_creating", .{ .uri = self.flat_uri });
+    logkv.debug(log, "compilation_args", .{ .uri = self.flat_uri, .args = self.build.args });
 
     self.build.state = try arena.create(CompilationState);
     const cs_ptr = self.build.state.?;
@@ -481,12 +482,13 @@ const ls_kit = @import("ls-kit");
 const std = @import("std");
 const assert = std.safety.assert;
 const uri_util = @import("../util/uri.zig");
+const logkv = @import("../util/logkv.zig");
 const BuildOptions = @import("BuildOptions.zig");
 const BuildSystemConfig = @import("../build_system_support/protocol.zig").BuildSystemConfig;
 const DocumentStore = @import("DocumentStore.zig");
 const tracy = @import("tracy");
 
-const log = std.log.scoped(.ls_bdoc);
+const log = std.log.scoped(.ls_build_doc);
 
 /// Compiler and Compilation declarations
 pub const compiler = @import("compiler");

@@ -10,13 +10,17 @@ const Error = Server.Error;
 const capabilities = @import("capabilities.zig");
 const settings = ls_kit.settings;
 const request_ids = @import("../util/request_ids.zig");
+const logkv = @import("../util/logkv.zig");
 const transport = @import("transport.zig");
 const uri_util = ls_kit.uri_util;
 const tracy = @import("tracy");
 const BuildOnSaveSupport = @import("../build_system_support/protocol.zig").BuildOnSaveSupport;
 const DocumentStore = @import("../documents/DocumentStore.zig");
 
-const log = std.log.scoped(.ls_server);
+const initialize_log = std.log.scoped(.ls_initialize);
+const configuration_log = std.log.scoped(.ls_configuration);
+const workspace_log = std.log.scoped(.ls_workspace);
+const filewatch_log = std.log.scoped(.ls_filewatch);
 
 pub fn initializeHandler(server: *Server, arena: std.mem.Allocator, request: types.InitializeParams) Error!types.InitializeResult {
     const old_cancel_protect = server.io.swapCancelProtection(.blocked);
@@ -59,7 +63,7 @@ pub fn initializeHandler(server: *Server, arena: std.mem.Allocator, request: typ
             if (transport.sendToClientNotification(server, "window/showMessage", params)) |json_message| {
                 server.allocator.free(json_message);
             } else |err| {
-                log.warn("failed to show message: {}", .{err});
+                initialize_log.warn("failed to show message: {}", .{err});
             }
         }
         for (server.pending_show_messages.items) |params| server.allocator.free(params.message);
@@ -77,7 +81,7 @@ pub fn initializeHandler(server: *Server, arena: std.mem.Allocator, request: typ
                 try settings.resolveSettings(server);
             }
         } else |err| {
-            log.err("failed to read initialization_options: {}", .{err});
+            initialize_log.err("failed to read initialization_options: {}", .{err});
         }
     }
 
@@ -88,7 +92,7 @@ pub fn initializedHandler(server: *Server, arena: std.mem.Allocator, notificatio
     _ = notification;
 
     if (server.status != .initializing) {
-        log.warn("received an initialized notification but the server has not sent an initialize request", .{});
+        initialize_log.warn("received an initialized notification but the server has not sent an initialize request", .{});
     }
 
     server.status = .initialized;
@@ -109,7 +113,7 @@ pub fn initializedHandler(server: *Server, arena: std.mem.Allocator, notificatio
     var first_error: ?Error = null;
     for (server.workspaces.values()) |workspace| {
         workspace.activate(server) catch |err| {
-            log.warn("failed to activate workspace {s}: {}", .{ workspace.uri, err });
+            workspace_log.warn("failed to activate workspace {s}: {}", .{ workspace.uri, err });
             if (first_error == null) first_error = err;
         };
     }
@@ -174,7 +178,7 @@ pub fn registerCapability(server: *Server, method: []const u8, registersOptions:
     const id = try server.allocator.print(request_ids.register_format, .{method});
     defer server.allocator.free(id);
 
-    log.debug("Dynamically registering method '{s}'", .{method});
+    initialize_log.debug("dynamically registering method '{s}'", .{method});
 
     const json_message = try transport.sendToClientRequest(
         server,
@@ -210,7 +214,7 @@ pub fn requestConfiguration(server: *Server, reason: ConfigurationRequestReason)
     if (server.config_request_in_flight) {
         if (!server.config_request_pending) {
             server.config_request_pending = true;
-            log.debug("configuration: request already in flight, will re-request once it is answered", .{});
+            configuration_log.debug("request already in flight, will re-request once it is answered", .{});
         }
         return;
     }
@@ -220,7 +224,7 @@ pub fn requestConfiguration(server: *Server, reason: ConfigurationRequestReason)
     // Any send supersedes a remembered change, so a dropped follow-up cannot
     // leave the flag stuck.
     server.config_request_pending = false;
-    log.debug("configuration: request #{d} sent ({t})", .{ server.config_request_seq, reason });
+    logkv.debug(configuration_log, "request_sent", .{ .seq = server.config_request_seq, .reason = reason });
 
     const configuration_items: [1]types.workspace.configuration.Item = .{
         .{
@@ -252,20 +256,20 @@ pub fn handleConfiguration(server: *Server, json: std.json.Value) error{ Cancele
     const result: std.json.Value = switch (json) {
         .array => |arr| blk: {
             if (arr.items.len != 1) {
-                log.err("Response to 'workspace/configuration' expects an array of size 1 but received {d}", .{arr.items.len});
+                configuration_log.err("response to 'workspace/configuration' expects an array of size 1 but received {d}", .{arr.items.len});
                 break :blk null;
             }
             break :blk switch (arr.items[0]) {
                 .object => arr.items[0],
                 .null => null,
                 else => {
-                    log.err("Response to 'workspace/configuration' expects an array of objects but got an array of {t}", .{json});
+                    configuration_log.err("response to 'workspace/configuration' expects an array of objects but got an array of {t}", .{json});
                     break :blk null;
                 },
             };
         },
         else => blk: {
-            log.err("Response to 'workspace/configuration' expects an array but received {t}", .{json});
+            configuration_log.err("response to 'workspace/configuration' expects an array but received {t}", .{json});
             break :blk null;
         },
     } orelse {
@@ -283,7 +287,7 @@ pub fn handleConfiguration(server: *Server, json: std.json.Value) error{ Cancele
         result,
         .{ .ignore_unknown_fields = true },
     ) catch |err| {
-        log.err("Failed to parse response from 'workspace/configuration': {}", .{err});
+        configuration_log.err("failed to parse response from 'workspace/configuration': {}", .{err});
         try settings.resolveSettings(server);
         return;
     };
@@ -291,7 +295,7 @@ pub fn handleConfiguration(server: *Server, json: std.json.Value) error{ Cancele
     const maybe_root_dir: ?[]const u8 = dir: {
         const workspace = server.workspaces.single() orelse break :dir null;
         break :dir uri_util.toFsPath(arena, workspace.uri) catch |err| {
-            log.err("failed to parse root uri for workspace {s}: {}", .{
+            configuration_log.err("failed to parse root uri for workspace {s}: {}", .{
                 workspace.uri, err,
             });
             break :dir null;
@@ -305,7 +309,7 @@ pub fn handleConfiguration(server: *Server, json: std.json.Value) error{ Cancele
             if (std.fs.path.isAbsolute(maybe_relative)) break :resolve;
 
             const root_dir = maybe_root_dir orelse {
-                log.err("relative path only supported for {s} with exactly one workspace", .{file_setting.name});
+                configuration_log.err("relative path only supported for {s} with exactly one workspace", .{file_setting.name});
                 break;
             };
 
@@ -329,7 +333,7 @@ pub fn addWorkspace(
     // registered, and re-activating it would re-enqueue a duplicate walk
     // and leak the committed build file link.
     if (server.workspaces.find(uri) != null) {
-        log.debug("workspace already registered: {q}", .{uri});
+        workspace_log.debug("workspace already registered: {q}", .{uri});
         return;
     }
 
@@ -339,7 +343,7 @@ pub fn addWorkspace(
 
     try workspace.activate(server);
 
-    log.info("added workspace: {q}", .{uri});
+    logkv.info(workspace_log, "added", .{ .uri = uri });
 
     // if (BuildOnSaveSupport.isSupportedComptime() and
     //     // Don't initialize build on save until initialization finished.
@@ -361,9 +365,9 @@ pub fn removeWorkspace(server: *Server, uri: types.URI) void {
         // cancelling first means no walk outlives its workspace.
         server.preopen.cancel(workspace.id);
         _ = server.workspaces.remove(server.allocator, uri);
-        log.info("removed workspace: {q}", .{uri});
+        logkv.info(workspace_log, "removed", .{ .uri = uri });
     } else {
-        log.warn("failed to remove workspace: {q}: not found", .{uri});
+        workspace_log.warn("failed to remove workspace: {q}: not found", .{uri});
     }
 }
 
@@ -373,7 +377,7 @@ pub fn didChangeWatchedFilesHandler(server: *Server, arena: std.mem.Allocator, n
         const file_path = uri_util.toFsPath(arena, change.uri) catch |err| switch (err) {
             error.UnsupportedScheme => continue,
             else => {
-                log.err("failed to parse URI '{s}': {}", .{ change.uri, err });
+                filewatch_log.err("failed to parse URI '{s}': {}", .{ change.uri, err });
                 continue;
             },
         };
@@ -388,14 +392,14 @@ pub fn didChangeWatchedFilesHandler(server: *Server, arena: std.mem.Allocator, n
                 if (DocumentStore.supports_build_system) server.document_store.noteExternalBuildFileChange(change.uri);
                 if (try server.document_store.refreshDocumentFromFileSystem(change.uri, kind == .Deleted)) {
                     num_files_updated += 1;
-                    log.debug("FileWatch: {t}: '{s}'", .{ kind, change.uri });
+                    filewatch_log.debug("{t}: '{s}'", .{ kind, change.uri });
                 }
             },
             else => {},
         }
     }
     if (num_files_updated != 0) {
-        log.debug("FileWatch: Updated {d} document(s).", .{num_files_updated});
+        filewatch_log.debug("updated {d} document(s)", .{num_files_updated});
     }
 }
 
@@ -411,7 +415,7 @@ pub fn didChangeWorkspaceFoldersHandler(server: *Server, arena: std.mem.Allocato
     var first_error: ?Error = null;
     for (notification.event.added) |folder| {
         addWorkspace(server, folder.uri) catch |err| {
-            log.warn("failed to add workspace {s}: {}", .{ folder.uri, err });
+            workspace_log.warn("failed to add workspace {s}: {}", .{ folder.uri, err });
             if (first_error == null) first_error = err;
         };
     }
@@ -424,7 +428,7 @@ pub fn didChangeWorkspaceFoldersHandler(server: *Server, arena: std.mem.Allocato
 }
 
 pub fn didChangeConfigurationHandler(server: *Server, arena: std.mem.Allocator, notification: types.workspace.configuration.did_change.Params) Error!void {
-    log.debug("configuration: change received (in_flight={}, pending={})", .{
+    configuration_log.debug("change received (in_flight={}, pending={})", .{
         server.config_request_in_flight, server.config_request_pending,
     });
 
@@ -443,7 +447,7 @@ pub fn didChangeConfigurationHandler(server: *Server, arena: std.mem.Allocator, 
             if (server.client_capabilities.supports_configuration and
                 server.client_capabilities.supports_workspace_did_change_configuration_dynamic_registration)
             {
-                log.debug("Ignoring 'workspace/didChangeConfiguration' notification in favor of 'workspace/configuration'", .{});
+                configuration_log.debug("ignoring 'workspace/didChangeConfiguration' notification in favor of 'workspace/configuration'", .{});
                 try requestConfiguration(server, .did_change_configuration);
                 return;
             }
@@ -458,7 +462,7 @@ pub fn didChangeConfigurationHandler(server: *Server, arena: std.mem.Allocator, 
         changed_settings,
         .{ .ignore_unknown_fields = true },
     ) catch |err| {
-        log.err("failed to parse 'workspace/didChangeConfiguration' response: {}", .{err});
+        configuration_log.err("failed to parse 'workspace/didChangeConfiguration' response: {}", .{err});
         return error.ParseError;
     };
 

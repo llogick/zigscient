@@ -23,7 +23,7 @@
 const std = @import("std");
 const config_format_probe = @import("config_format_probe.zig");
 
-const log = std.log.scoped(.ls_bss_cfgfmt);
+const log = std.log.scoped(.ls_config_probe);
 
 /// Fingerprint of the vendored `std.Build.Configuration` serialization graph,
 /// evaluated at comptime against the std this build reads with (the walk's

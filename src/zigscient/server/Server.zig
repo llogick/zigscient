@@ -21,6 +21,7 @@ const tracy = @import("tracy");
 const InternPool = ls_kit.asta.InternPool;
 const DiagnosticsCollection = ls_kit.DiagnosticsCollection;
 const request_ids = @import("../util/request_ids.zig");
+const logkv = @import("../util/logkv.zig");
 const registry = @import("registry.zig");
 const cancel = @import("cancel.zig");
 const FeatureContext = @import("../features/FeatureContext.zig");
@@ -33,7 +34,8 @@ pub const Workspace = @import("Workspace.zig");
 const WorkspaceStore = @import("WorkspaceStore.zig");
 const Preopen = @import("Preopen.zig");
 
-const log = std.log.scoped(.ls_server);
+const loop_log = std.log.scoped(.ls_loop);
+const configuration_log = std.log.scoped(.ls_configuration);
 
 // public fields
 io: std.Io,
@@ -472,7 +474,7 @@ pub fn loop(server: *Server) LoopError!void {
             // the arena are disposed here, in the same order.
             if (inbound.token) |token| {
                 if (token.isCancelled()) {
-                    log.debug("skipping {f}: cancelled before dispatch", .{fmtMessage(inbound.message)});
+                    loop_log.debug("skipping {f}: cancelled before dispatch", .{fmtMessage(inbound.message)});
                     // Cleanup is a `defer`, not a trailing sequence: `try`
                     // propagates `error.Canceled` in the type even though the
                     // current write path cannot produce it. If that ever
@@ -530,12 +532,34 @@ pub fn loop(server: *Server) LoopError!void {
                     // Debug-only, so an editor session can be profiled after the fact
                     // without changing behavior. 1ms threshold keeps it quiet.
                     if (handled_ns > std.time.ns_per_ms) {
-                        log.debug("{t} {f}: waited {d}us for in-flight work, handled in {d}us", .{
-                            dispatch,
-                            fmtMessage(inbound.message),
-                            @divTrunc(waited_ns, std.time.ns_per_us),
-                            @divTrunc(handled_ns - waited_ns, std.time.ns_per_us),
-                        });
+                        const waited_us = @divTrunc(waited_ns, std.time.ns_per_us);
+                        const handled_us = @divTrunc(handled_ns - waited_ns, std.time.ns_per_us);
+                        // Requests and notifications are identified by their LSP
+                        // method; responses by the id of the request they answer
+                        // (null only on parse-error responses).
+                        switch (inbound.message) {
+                            .response => |response| logkv.debug(loop_log, "dispatch", .{
+                                .mode = dispatch,
+                                .type = "response",
+                                .id = response.id,
+                                .waited_us = waited_us,
+                                .handled_us = handled_us,
+                            }),
+                            .request => |request| logkv.debug(loop_log, "dispatch", .{
+                                .mode = dispatch,
+                                .type = "request",
+                                .method = methodName(request.params),
+                                .waited_us = waited_us,
+                                .handled_us = handled_us,
+                            }),
+                            .notification => |notification| logkv.debug(loop_log, "dispatch", .{
+                                .mode = dispatch,
+                                .type = "notification",
+                                .method = methodName(notification.params),
+                                .waited_us = waited_us,
+                                .handled_us = handled_us,
+                            }),
+                        }
                     }
                 },
             }
@@ -651,7 +675,7 @@ fn readerLoop(server: *Server, queue: *std.Io.Queue(Entry)) LoopError!void {
                     // move this after the send.
                     shutdown_seen = true;
                     server.answerShutdown(id) catch |err| {
-                        log.debug("reader lane could not answer shutdown: {}", .{err});
+                        loop_log.debug("reader lane could not answer shutdown: {}", .{err});
                         // Hand it to the loop's ordered path instead; it will answer.
                         try enqueue(server, queue, .{ .message = .{ .message = message, .arena = arena.state, .json = json, .token = token } });
                         continue;
@@ -714,7 +738,7 @@ fn discardBacklog(server: *Server, reader: *Reader) LoopError!void {
                 return;
             },
             .message => |inbound| {
-                log.debug("discarding {f} read before shutdown", .{fmtMessage(inbound.message)});
+                loop_log.debug("discarding {f} read before shutdown", .{fmtMessage(inbound.message)});
                 disposeInbound(server, inbound);
             },
         }
@@ -740,7 +764,7 @@ fn destroyReader(server: *Server, reader: *Reader) void {
 
 fn stopReader(server: *Server, reader: *Reader) void {
     if (reader.future.cancel(server.io)) |_| {} else |err| {
-        log.debug("reader lane stopped with: {}", .{err});
+        loop_log.debug("reader lane stopped with: {}", .{err});
     }
     destroyReader(server, reader);
 }
@@ -985,10 +1009,10 @@ fn reportMessageError(server: *Server, message: Message, err: Error) std.Io.Canc
     // A cancellation is expected client behavior, not a server failure: log
     // at debug and skip the error-return trace.
     if (err == error.RequestCancelled) {
-        log.debug("discarding the result of {f}: cancelled", .{fmtMessage(message)});
+        loop_log.debug("discarding the result of {f}: cancelled", .{fmtMessage(message)});
         return server.sendErrorMessage(message, err);
     }
-    log.err("failed to process {f}: {}", .{ fmtMessage(message), err });
+    loop_log.err("failed to process {f}: {}", .{ fmtMessage(message), err });
     if (@errorReturnTrace()) |trace| {
         std.debug.dumpErrorReturnTrace(trace);
     }
@@ -1001,9 +1025,9 @@ fn reportMessageError(server: *Server, message: Message, err: Error) std.Io.Canc
 /// error. A request still gets the protocol-mandated `InvalidRequest`.
 fn rejectMessage(server: *Server, message: Message, err: Error) std.Io.Cancelable!void {
     if (server.status == .shutdown) {
-        log.debug("rejecting {f} after shutdown: {}", .{ fmtMessage(message), err });
+        loop_log.debug("rejecting {f} after shutdown: {}", .{ fmtMessage(message), err });
     } else {
-        log.err("failed to process {f}: {}", .{ fmtMessage(message), err });
+        loop_log.err("failed to process {f}: {}", .{ fmtMessage(message), err });
         if (@errorReturnTrace()) |trace| {
             std.debug.dumpErrorReturnTrace(trace);
         }
@@ -1097,14 +1121,14 @@ fn handleResponse(server: *Server, response: lsp.JsonRPCMessage.Response) Error!
     defer tracy_zone.end();
 
     if (response.id == null) {
-        log.warn("received response from client without id", .{});
+        loop_log.warn("received response from client without id", .{});
         return;
     }
 
     const id: []const u8 = switch (response.id.?) {
         .string => |id| id,
         .number => |id| {
-            log.warn("received response from client with numeric id '{d}' that has no handler", .{id});
+            loop_log.warn("received response from client with numeric id '{d}' that has no handler", .{id});
             return;
         },
     };
@@ -1112,16 +1136,16 @@ fn handleResponse(server: *Server, response: lsp.JsonRPCMessage.Response) Error!
     const result = switch (response.result_or_error) {
         .result => |result| result,
         .@"error" => |err| {
-            log.err("error response for '{s}': {}, {s}", .{ id, err.code, err.message });
+            loop_log.err("error response for '{s}': {}, {s}", .{ id, err.code, err.message });
             if (std.mem.eql(u8, id, request_ids.configuration)) {
-                log.debug("configuration: response #{d} failed", .{server.config_request_seq});
+                logkv.debug(configuration_log, "response_failed", .{ .seq = server.config_request_seq });
                 server.config_request_in_flight = false;
                 // Do not re-request here: a client that errors on
                 // `workspace/configuration` would then be asked forever. A later
                 // change starts a fresh round.
                 if (server.config_request_pending) {
                     server.config_request_pending = false;
-                    log.warn("dropping a pending configuration request after the client returned an error", .{});
+                    configuration_log.warn("dropping a pending configuration request after the client returned an error", .{});
                 }
                 try settings.resolveSettings(server);
             }
@@ -1130,14 +1154,14 @@ fn handleResponse(server: *Server, response: lsp.JsonRPCMessage.Response) Error!
     };
 
     if (std.mem.eql(u8, id, request_ids.configuration)) {
-        log.debug("configuration: response #{d} handled", .{server.config_request_seq});
+        logkv.debug(configuration_log, "response_handled", .{ .seq = server.config_request_seq });
         const handled = lifecycle.handleConfiguration(server, result orelse .null);
         // Clear the in-flight flag *before* the follow-up, otherwise
         // `requestConfiguration` would see it still set and only re-arm `pending`.
         server.config_request_in_flight = false;
         if (handled) |_| {
             server.sendPendingConfigurationRequest() catch |err| {
-                log.err("failed to send follow-up configuration request: {}", .{err});
+                configuration_log.err("failed to send follow-up configuration request: {}", .{err});
             };
         } else |_| {}
         try handled;
@@ -1149,7 +1173,7 @@ fn handleResponse(server: *Server, response: lsp.JsonRPCMessage.Response) Error!
     {
         // Responses we deliberately ignore; the request itself already did its job.
     } else {
-        log.warn("received response from client with string id '{s}' that has no handler", .{id});
+        loop_log.warn("received response from client with string id '{s}' that has no handler", .{id});
     }
 }
 
@@ -1170,4 +1194,10 @@ fn formatMessage(message: Message, writer: *std.Io.Writer) std.Io.Writer.Error!v
 
 fn fmtMessage(message: Message) std.fmt.Alt(Message, formatMessage) {
     return .{ .data = message };
+}
+
+/// The LSP method name for a params union: the union's active tag is the
+/// method name (`other` for methods not in the registry).
+fn methodName(params: anytype) []const u8 {
+    return @tagName(std.meta.activeTag(params));
 }

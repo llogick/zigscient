@@ -7,8 +7,9 @@ const ls_kit = @import("ls-kit");
 const URI = @import("../util/uri.zig");
 const request_ids = @import("../util/request_ids.zig");
 const offsets = @import("../util/offsets.zig");
+const logkv = @import("../util/logkv.zig");
 const hooks_mod = @import("../hooks.zig");
-const log = std.log.scoped(.ls_store);
+const log = std.log.scoped(.ls_doc_store);
 const lsp = @import("lsp");
 const Ast = std.zig.Ast;
 const extd_zccs = @import("extended-zccs");
@@ -828,7 +829,7 @@ pub fn notifyProgressStart(
     }) catch |err| switch (err) {
         error.Canceled => comptime unreachable,
         else => |e| {
-            log.err("WorkDoneProgress: Failed to send a CreateParams message: {}", .{e});
+            log.err("WorkDoneProgress: failed to send a CreateParams message: {}", .{e});
             return null;
         },
     };
@@ -846,7 +847,7 @@ pub fn notifyProgressStart(
     }) catch |err| switch (err) {
         error.Canceled => comptime unreachable,
         else => |e| {
-            log.err("WorkDoneProgress: Failed to send a Begin message: {}", .{e});
+            log.err("WorkDoneProgress: failed to send a Begin message: {}", .{e});
             return null;
         },
     };
@@ -888,7 +889,7 @@ pub fn notifyProgressEnd(
     }) catch |err| switch (err) {
         error.Canceled => comptime unreachable,
         else => |e| {
-            log.err("WorkDoneProgress: Failed to send an End message: {}", .{e});
+            log.err("WorkDoneProgress: failed to send an End message: {}", .{e});
             return;
         },
     };
@@ -944,7 +945,7 @@ fn invalidateBuildFileWorker(self: *DocumentStore, build_file: *BldDoc, trigger:
             },
             else => |e| {
                 if (e != error.RunFailed) { // already logged
-                    log.err("Failed to load build configuration for {q} : {t}", .{ build_file.flat_uri, e });
+                    log.err("failed to load build configuration for {q} : {t}", .{ build_file.flat_uri, e });
                 }
                 if (token) |t| self.notifyProgressEnd(t, .failure);
                 build_file.configuration.mutex.lockUncancelable(self.io);
@@ -1164,7 +1165,7 @@ fn loadBuildConfiguration(
             },
         ) catch |err| {
             const jargs = try std.mem.join(arena, " ", args.items);
-            log.err("Failed to run the integrated Maker: {t}\nCMD: {s}", .{ err, jargs });
+            log.err("failed to run the integrated Maker: {t}, cmd: {s}", .{ err, jargs });
             // Nothing else will surface this: no diagnostics are pushed on a
             // spawn failure, and the log alone is easy to miss.
             self.showMessageToClient(
@@ -1191,7 +1192,7 @@ fn loadBuildConfiguration(
         const joined = try std.mem.join(arena, " ", args.items);
 
         log.err(
-            "Failed to get configuration path for {q}\nDIR: {s}\nCMD: {s}\nERR:\n{s}",
+            "failed to get configuration path for {q}\nDIR: {s}\nCMD: {s}\nERR:\n{s}",
             .{ build_file.flat_uri, cwd, joined, get_cfg_path_run_result.stderr },
         );
 
@@ -1252,12 +1253,12 @@ fn loadBuildConfiguration(
 
     const serialized = c: {
         var file = std.Io.Dir.openFile(.cwd(), io, path, .{}) catch |err| {
-            log.err("Failed to open configuration file {q}: {t}", .{ path, err });
+            log.err("failed to open configuration file {q}: {t}", .{ path, err });
             return err;
         };
         defer file.close(self.io);
         break :c std.Build.Configuration.loadFile(arena, io, file) catch |err| {
-            log.err("Failed to load configuration file {q}: {t}", .{ path, err });
+            log.err("failed to load configuration file {q}: {t}", .{ path, err });
             return err;
         };
     };
@@ -1385,13 +1386,13 @@ fn loadBuildConfiguration(
 
     blk: {
         const file = std.Io.Dir.createFileAbsolute(io, roots_info_file_path, .{}) catch |err| {
-            log.err("Failed to open {q} for writing: {t}", .{ roots_info_file_path, err });
+            log.err("failed to open {q} for writing: {t}", .{ roots_info_file_path, err });
             break :blk;
         };
         defer file.close(io);
         var fw = file.writer(io, &.{});
         fw.interface.writeAll(roots_info.items) catch {
-            log.err("Failed to write roots info to {q}: {t}", .{ roots_info_file_path, fw.err.? });
+            log.err("failed to write roots info to {q}: {t}", .{ roots_info_file_path, fw.err.? });
             break :blk;
         };
         roots.info_file_path = roots_info_file_path;
@@ -1544,11 +1545,11 @@ fn createBuildFile(self: *DocumentStore, uri: Uri) error{ Canceled, OutOfMemory 
         error.Canceled => return error.Canceled,
         error.FileNotFound => {},
         else => {
-            log.debug("Failed to load config associated with build file {s} (error: {})", .{ build_file.flat_uri, err });
+            log.debug("failed to load config associated with build file {s} (error: {})", .{ build_file.flat_uri, err });
         },
     }
 
-    log.info("Loaded build file '{s}'", .{build_file.flat_uri});
+    logkv.info(log, "loaded", .{ .path = build_file.flat_uri });
 
     return build_file;
 }

@@ -4,8 +4,10 @@ comptime {
     _ = @import("utility/ast.zig");
     _ = @import("utility/position_context.zig");
     _ = @import("utility/diff.zig");
+    _ = @import("utility/logkv.zig");
 
     _ = @import("log_scopes.zig");
+    _ = @import("log_grammar.zig");
 
     _ = @import("lifecycle.zig");
     _ = @import("loop_semantics.zig");

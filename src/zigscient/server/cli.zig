@@ -78,18 +78,18 @@ pub const Options = struct {
 
             if (std.mem.eql(u8, arg, "--config-path")) {
                 const path = args_it.next() orelse {
-                    log.err("Expected settings file path after --config-path argument.", .{});
+                    log.err("expected settings file path after --config-path argument", .{});
                     std.process.exit(1);
                 };
                 if (options.settings_file_path) |prev_fp| allocator.free(prev_fp);
                 options.settings_file_path = try allocator.dupe(u8, path);
             } else if (std.mem.eql(u8, arg, "--log-level")) {
                 const log_level_name = args_it.next() orelse {
-                    log.err("Expected an argument after --log-level.", .{});
+                    log.err("expected an argument after --log-level", .{});
                     std.process.exit(1);
                 };
                 options.log_level = std.meta.stringToEnum(std.log.Level, log_level_name) orelse {
-                    log.err("Invalid --log-level argument. Expected one of 'debug', 'info', 'warn', 'err', but got '{s}'.", .{log_level_name});
+                    log.err("invalid --log-level argument: expected one of 'debug', 'info', 'warn', 'err', got '{s}'", .{log_level_name});
                     std.process.exit(1);
                 };
             } else if (std.mem.eql(u8, arg, "--enable-stderr-logs")) {
@@ -97,7 +97,7 @@ pub const Options = struct {
             } else if (std.mem.eql(u8, arg, "--disable-lsp-logs")) {
                 options.disable_logging_to_jsonio = true;
             } else {
-                log.err("Unrecognized argument: '{s}'.", .{arg});
+                log.err("unrecognized argument: '{s}'", .{arg});
                 std.process.exit(1);
             }
         }
@@ -171,7 +171,7 @@ fn cmdEnv(
         .failure => |payload| blk: {
             const message = try payload.toMessage(allocator) orelse break :blk null;
             defer allocator.free(message);
-            log.err("Failed to load settings.", .{});
+            log.err("failed to load settings", .{});
             log.err("{s}", .{message});
             break :blk null;
         },

@@ -782,11 +782,11 @@ pub const BuildOnSave = struct {
         state.child_process.stdin = null;
 
         const term = state.child_process.wait(io) catch |err| {
-            log.warn("Failed to await zig build-on-save runner: {}", .{err});
+            log.warn("failed to await zig build-on-save runner: {}", .{err});
             return;
         };
 
-        const stderr_msg_prefix = if (stderr.bufferedLen() > 0) "and stderr:\n" else "";
+        const stderr_msg_prefix = if (stderr.bufferedLen() > 0) " and stderr:\n" else "";
 
         switch (term) {
             .exited => |code| if (code != 0) log.warn("zig build-on-save runner exited with code: {d}{s}{s}", .{ code, stderr_msg_prefix, stderr.buffered() }),
@@ -859,7 +859,7 @@ fn terminateChildProcessReportError(
 
     const term = switch (kind) {
         .wait => child_process.wait(io) catch |err| {
-            log.warn("Failed to await {s}: {}", .{ name, err });
+            log.warn("failed to await {s}: {}", .{ name, err });
             return false;
         },
         .kill => blk: {

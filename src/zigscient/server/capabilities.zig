@@ -11,7 +11,7 @@ const code_actions = ls_kit.code_actions;
 const semantic_tokens = ls_kit.semantic_tokens;
 const build_options = @import("build_options");
 
-const log = std.log.scoped(.ls_server);
+const log = std.log.scoped(.ls_initialize);
 
 pub const ClientCapabilities = struct {
     supports_snippets: bool = false,
@@ -72,7 +72,7 @@ pub fn parse(
     var parsed: Parsed = .{ .offset_encoding = fallback_encoding };
 
     if (request.clientInfo) |clientInfo| {
-        log.info("Client init: Name: {s} ({s})", .{ clientInfo.name, clientInfo.version orelse "unknown version" });
+        log.info("client init: name: {s} ({s})", .{ clientInfo.name, clientInfo.version orelse "unknown version" });
         parsed.client.client_name = try allocator.dupe(u8, clientInfo.name);
 
         if (std.mem.startsWith(u8, clientInfo.name, "Visual Studio Code") or
@@ -93,7 +93,7 @@ pub fn parse(
 
     if (request.capabilities.general) |general| {
         if (general.positionEncodings) |position_encodings| {
-            log.debug("Client init: Proposed `PositionEncodingKinds`: {any}", .{position_encodings});
+            log.debug("client init: proposed `PositionEncodingKinds`: {any}", .{position_encodings});
             parsed.offset_encoding = outer: for (position_encodings) |encoding| {
                 switch (encoding) {
                     .@"utf-8" => break :outer .@"utf-8",
@@ -104,7 +104,7 @@ pub fn parse(
             } else fallback_encoding;
         }
     }
-    log.debug("Client init: Selected `PositionEncodingKind`: '{t}'", .{parsed.offset_encoding});
+    log.debug("client init: selected `PositionEncodingKind`: '{t}'", .{parsed.offset_encoding});
 
     if (request.capabilities.textDocument) |textDocument| {
         parsed.client.supports_publish_diagnostics = textDocument.publishDiagnostics != null;

@@ -1,7 +1,7 @@
 const builtin = @import("builtin");
 
 const std = @import("std");
-const log = std.log.scoped(.ls_zig_util);
+const log = std.log.scoped(.ls_toolchain);
 
 pub const ZigEnv = struct {
     zig_exe: []const u8,
@@ -25,7 +25,7 @@ pub fn getZigEnv(
     ) catch |err| switch (err) {
         error.Canceled => return error.Canceled,
         else => {
-            log.err("Failed to run 'zig env': {}", .{err});
+            log.err("failed to run 'zig env': {}", .{err});
             return null;
         },
     };
@@ -63,7 +63,7 @@ pub fn getZigEnv(
         ) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             else => {
-                log.err("Failed to parse 'zig env' output as JSON: {}", .{err});
+                log.err("failed to parse 'zig env' output as JSON: {}", .{err});
                 return null;
             },
         };
@@ -81,7 +81,7 @@ pub fn getZigEnv(
         }) catch |err| switch (err) {
             error.OutOfMemory => |e| return e,
             error.ParseZon => {
-                log.err("Failed to parse 'zig env' output as ZON: {}", .{err});
+                log.err("failed to parse 'zig env' output as ZON: {}", .{err});
                 diagnostics.log("zig env");
                 return null;
             },

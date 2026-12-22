@@ -15,13 +15,14 @@ const extd_zccs = @import("extended-zccs");
 const Asta = @import("../analysis/Asta.zig");
 const BldDoc = @import("BldDoc.zig");
 const DocumentStore = @import("DocumentStore.zig");
+const logkv = @import("../util/logkv.zig");
 const DocumentScope = @import("../analysis/DocumentScope.zig");
 const DiagnosticsCollection = @import("DiagnosticsCollection.zig");
 const offsets = @import("../util/offsets.zig");
 
 const Ast = std.zig.Ast;
 const ZigDoc = @This();
-const log = std.log.scoped(.ls_zdoc);
+const log = std.log.scoped(.ls_zig_doc);
 
 /// Compiler and Compilation declarations
 pub const compiler = @import("compiler");
@@ -509,7 +510,7 @@ fn getAssociatedBuildFileResolution(self: *ZigDoc, document_store: *DocumentStor
     // special case when there is only one potential build file
     if (unresolved.potential_build_files.len == 1) {
         const build_file = unresolved.potential_build_files[0];
-        log.debug("Resolved build file of '{s}' as '{s}'", .{ self.uri, build_file.flat_uri });
+        logkv.debug(log, "build_file_resolved", .{ .doc = self.uri, .build_file = build_file.flat_uri });
         unresolved.deinit(document_store.allocator);
         self.impl.associated_build_file = .{ .resolved = build_file };
         return .{ .resolved = build_file };
@@ -534,7 +535,7 @@ fn getAssociatedBuildFileResolution(self: *ZigDoc, document_store: *DocumentStor
             continue;
         }
 
-        log.debug("Resolved build file of '{s}' as '{s}'", .{ self.uri, build_file.flat_uri });
+        logkv.debug(log, "build_file_resolved", .{ .doc = self.uri, .build_file = build_file.flat_uri });
         unresolved.deinit(document_store.allocator);
         self.impl.associated_build_file = .{ .resolved = build_file };
         return .{ .resolved = build_file };

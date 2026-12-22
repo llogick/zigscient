@@ -8,7 +8,7 @@ const types = lsp.types;
 const Server = @import("Server.zig");
 const tracy = @import("tracy");
 
-const log = std.log.scoped(.ls_server);
+const log = std.log.scoped(.ls_transport);
 
 pub fn sendToClientResponse(server: *Server, id: lsp.JsonRPCMessage.ID, result: anytype) error{ Canceled, OutOfMemory }![]u8 {
     const tracy_zone = tracy.traceNamed(@src(), "sendToClientResponse(" ++ @typeName(@TypeOf(result)) ++ ")");
