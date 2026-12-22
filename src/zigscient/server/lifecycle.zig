@@ -14,6 +14,7 @@ const transport = @import("transport.zig");
 const uri_util = ls_kit.uri_util;
 const tracy = @import("tracy");
 const BuildOnSaveSupport = @import("../build_system_support/protocol.zig").BuildOnSaveSupport;
+const DocumentStore = @import("../documents/DocumentStore.zig");
 
 const log = std.log.scoped(.ls_server);
 
@@ -381,6 +382,10 @@ pub fn didChangeWatchedFilesHandler(server: *Server, arena: std.mem.Allocator, n
 
         switch (change.type) {
             .Created, .Changed, .Deleted => |kind| {
+                // An external change to a build input: tell the client once
+                // per staleness episode; the loaded configuration stays in
+                // use until a reload. Independent of the text refresh below.
+                if (DocumentStore.supports_build_system) server.document_store.noteExternalBuildFileChange(change.uri);
                 if (try server.document_store.refreshDocumentFromFileSystem(change.uri, kind == .Deleted)) {
                     num_files_updated += 1;
                     log.debug("FileWatch: {t}: '{s}'", .{ kind, change.uri });

@@ -10,6 +10,14 @@ builtin_uri: ?FlatUri = null,
 options: ?std.json.Parsed(BuildOptions) = null,
 build: Build = .{},
 configuration: Configuration = .{},
+/// Dedupe latch for external-change notifications (see
+/// `DocumentStore.noteExternalBuildFileChange`): set when the client has been
+/// told a build input changed on disk, cleared when a configuration reload
+/// succeeds — one notification per staleness episode. Touched from the loop
+/// thread (set) and from `wait_group` workers (clear); atomic and lock-free
+/// on purpose: the notifier must never wait on `configuration.mutex`, which a
+/// worker holds for the whole reload.
+external_change_notified: std.atomic.Value(bool) = .init(false),
 
 pub const Configuration = struct {
     mutex: std.Io.Mutex = .init,
@@ -167,7 +175,8 @@ pub fn triggerMakerRun(self: *BldDoc, ds: *DocumentStore) std.Io.Cancelable!void
             log.err("Failed to extract full compile steps info for {q}: {t}", .{ self.flat_uri, e });
             // This path publishes no diagnostics, so without a message the
             // failure would only reach the log.
-            ds.showWarningToClient(
+            ds.showMessageToClient(
+                .Warning,
                 "Zigscient: build system: could not extract compile steps for {s} ({t}). See the log for details.",
                 .{ self.flat_uri, e },
             );

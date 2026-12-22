@@ -708,6 +708,41 @@ pub fn invalidateBuildFile(self: *DocumentStore, build_file_uri: Uri, trigger: C
     self.wait_group.async(self.io, invalidateBuildFileWorker, .{ self, build_file, trigger });
 }
 
+/// Notes that a build input — `build.zig` or its `build.zig.zon` — changed on
+/// disk without this server being the writer. The session keeps using the
+/// loaded configuration; the client is told once per staleness episode via the
+/// `BldDoc` latch, which `invalidateBuildFileWorker` clears when a reload
+/// succeeds. No-op when no build file is loaded for the path, when the changed
+/// file is open and LSP-synced (the client's own save already drives the
+/// reload), or when the episode was already announced.
+/// **Thread safe** `getBuildFile`/`getHandle` take the store mutex shared;
+/// the latch is atomic and takes no lock.
+pub fn noteExternalBuildFileChange(self: *DocumentStore, uri: Uri) void {
+    comptime assert(supports_build_system);
+    if (!isBuildFile(uri) and !isBuildZonFile(uri)) return;
+
+    // A `build.zig.zon` change feeds the configuration of the `build.zig`
+    // beside it (the mapping `saveDocumentHandler` uses for saves).
+    const build_zig_uri = if (isBuildZonFile(uri)) uri[0 .. uri.len - 4] else uri;
+    const build_file = self.getBuildFile(build_zig_uri) orelse return;
+
+    // A watch event for a file the client has open and synced is the echo of
+    // the client's own save; checking sync here (rather than correlating
+    // events with saves) is order-independent.
+    if (self.getHandle(uri)) |handle| {
+        if (handle.isLspSynced()) return;
+    }
+
+    if (build_file.external_change_notified.load(.acquire)) return;
+
+    self.showMessageToClient(
+        .Info,
+        "Zigscient: {s} changed on disk. This session is unaffected — it keeps using the loaded configuration until it's reloaded (e.g. on save or reopen).",
+        .{uri},
+    );
+    build_file.external_change_notified.store(true, .release);
+}
+
 /// Sends a notification or server→client request to the client, unless the
 /// owning server has already handled `shutdown` (`write_gate`).
 ///
@@ -727,12 +762,13 @@ pub fn sendMessageToClient(self: *DocumentStore, transport: *lsp.Transport, mess
     try transport.writeJsonMessageUncancelable(self.io, json_message);
 }
 
-/// Best-effort `window/showMessage` (Warning) for a failure that no other
-/// channel surfaces: when the diagnostics bundle carries nothing and the
-/// failure only reaches the log, the editor would otherwise show nothing.
-/// Silently does nothing without a transport (standalone uses, tests) or
-/// once the client is tearing down.
-pub fn showWarningToClient(self: *DocumentStore, comptime fmt: []const u8, args: anytype) void {
+/// Best-effort `window/showMessage` for state no other channel surfaces: when
+/// the diagnostics bundle carries nothing, or the client simply needs to know
+/// (a failure that only reaches the log, an external change the session keeps
+/// working around), the editor would otherwise show nothing. Silently does
+/// nothing without a transport (standalone uses, tests) or once the client is
+/// tearing down.
+pub fn showMessageToClient(self: *DocumentStore, message_type: lsp.types.window.MessageType, comptime fmt: []const u8, args: anytype) void {
     const transport = self.transport orelse return;
     const message = self.allocator.print(fmt, args) catch return;
     defer self.allocator.free(message);
@@ -740,7 +776,7 @@ pub fn showWarningToClient(self: *DocumentStore, comptime fmt: []const u8, args:
         transport,
         lsp.TypedJsonRPCNotification(lsp.types.window.ShowMessageParams){
             .method = "window/showMessage",
-            .params = .{ .type = .Warning, .message = message },
+            .params = .{ .type = message_type, .message = message },
         },
     ) catch {};
 }
@@ -900,6 +936,8 @@ fn invalidateBuildFileWorker(self: *DocumentStore, build_file: *BldDoc, trigger:
                 build_file.configuration.mutex.lockUncancelable(self.io);
                 defer build_file.configuration.mutex.unlock(self.io);
                 build_file.configuration.loader_state = .ready;
+                // The cache matches disk again: the staleness episode is over.
+                build_file.external_change_notified.store(false, .release);
                 if (token) |t| self.notifyProgressEnd(t, .success);
                 token = null;
                 return;
@@ -941,6 +979,11 @@ fn invalidateBuildFileWorker(self: *DocumentStore, build_file: *BldDoc, trigger:
             },
         }
     }
+
+    // Only the success path reaches here (errors and coalescing return from
+    // inside the loop): the published roots come from the current disk state,
+    // so the staleness episode is over.
+    build_file.external_change_notified.store(false, .release);
 
     const old_cancel_protect = self.io.swapCancelProtection(.blocked);
     defer _ = self.io.swapCancelProtection(old_cancel_protect);
@@ -1124,7 +1167,8 @@ fn loadBuildConfiguration(
             log.err("Failed to run the integrated Maker: {t}\nCMD: {s}", .{ err, jargs });
             // Nothing else will surface this: no diagnostics are pushed on a
             // spawn failure, and the log alone is easy to miss.
-            self.showWarningToClient(
+            self.showMessageToClient(
+                .Warning,
                 "Zigscient: build system: could not run the build configuration process for {s} ({t}). See the log for details.",
                 .{ build_file.flat_uri, err },
             );
@@ -1164,7 +1208,8 @@ fn loadBuildConfiguration(
             // An empty ErrorBundle (both arrays empty) means stderr parsed to no
             // diagnostics — a crash trace or no output at all — so the editor
             // shows nothing; surface the failure directly instead.
-            self.showWarningToClient(
+            self.showMessageToClient(
+                .Warning,
                 "Zigscient: build system: could not load the build configuration for {s}; the Zig process produced no recognizable diagnostics. See the log for details.",
                 .{build_file.flat_uri},
             );
@@ -1174,7 +1219,8 @@ fn loadBuildConfiguration(
             // view — so also pop a window, unless the user just saved and is
             // looking at the file (there the diagnostics are the intended
             // channel).
-            self.showWarningToClient(
+            self.showMessageToClient(
+                .Warning,
                 "Zigscient: build system: could not load the build configuration for {s}; see the diagnostics on the build file and the log for details.",
                 .{build_file.flat_uri},
             );
