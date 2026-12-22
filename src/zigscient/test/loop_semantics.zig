@@ -330,7 +330,7 @@ const PostShutdownTask = struct {
         self.harness.transport.transport.writeJsonMessage(self.harness.io, marker) catch {};
 
         // Server-path notification: gated in the `ClientChannel`.
-        ls_kit.transport.sendToClientNotification(self.harness.server, "window/logMessage", ls_kit.lsp.types.window.LogMessageParams{
+        ls_kit.transport.sendToClientNotification(&self.harness.server.channel, "window/logMessage", ls_kit.lsp.types.window.LogMessageParams{
             .type = .Log,
             .message = "written after shutdown",
         }) catch {};

@@ -103,7 +103,7 @@ pub fn saveDocumentHandler(server: *Server, arena: std.mem.Allocator, notificati
         try workspace_edit.changes.?.map.putNoClobber(arena, uri, try text_edits.toOwnedSlice(arena));
 
         try transport.sendToClientRequest(
-            server,
+            &server.channel,
             .{ .string = request_ids.apply_edit },
             "workspace/applyEdit",
             types.workspace.apply_workspace_edit.Params{

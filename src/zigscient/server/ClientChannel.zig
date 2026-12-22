@@ -4,7 +4,7 @@
 //! The channel owns only write state that is safe to touch from any lane: the
 //! transport, the shutdown gate (atomic), the io, and the allocator. Server
 //! lifecycle policy — `showMessage`'s pending queue, log mirroring,
-//! status-dependent behavior — lives in `transport.zig` and must not move
+//! status-dependent behavior — lives in `Server.zig` and must not move
 //! here: the gate is safe for worker lanes to read *because* it is atomic,
 //! while `Server.status` is loop-thread confined.
 //!

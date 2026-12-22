@@ -1,15 +1,18 @@
-//! Writing JSON-RPC messages to the client.
+//! Writing JSON-RPC messages to the client. The frontends take the
+//! `ClientChannel` to write through and carry only tracing and error
+//! logging; lifecycle policy (message queueing, shutdown drops) lives on
+//! `Server`.
 
 const std = @import("std");
 
+const ClientChannel = @import("ClientChannel.zig");
 const ls_kit = @import("ls-kit");
 const lsp = ls_kit.lsp;
-const Server = @import("Server.zig");
 const tracy = @import("tracy");
 
 const log = std.log.scoped(.ls_transport);
 
-pub fn sendToClientResponse(server: *Server, id: lsp.JsonRPCMessage.ID, result: anytype) error{ Canceled, OutOfMemory }!void {
+pub fn sendToClientResponse(channel: *ClientChannel, id: lsp.JsonRPCMessage.ID, result: anytype) error{ Canceled, OutOfMemory }!void {
     const tracy_zone = tracy.traceNamed(@src(), "sendToClientResponse(" ++ @typeName(@TypeOf(result)) ++ ")");
     defer tracy_zone.end();
 
@@ -19,13 +22,13 @@ pub fn sendToClientResponse(server: *Server, id: lsp.JsonRPCMessage.ID, result: 
 
     // Write errors are swallowed here — the message is gone either way and
     // the log is the record; OOM propagates so the caller can report it.
-    server.channel.respond(id, result) catch |err| switch (err) {
+    channel.respond(id, result) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => log.err("failed to write message: {}", .{err}),
     };
 }
 
-pub fn sendToClientRequest(server: *Server, id: lsp.JsonRPCMessage.ID, method: []const u8, params: anytype) error{ Canceled, OutOfMemory }!void {
+pub fn sendToClientRequest(channel: *ClientChannel, id: lsp.JsonRPCMessage.ID, method: []const u8, params: anytype) error{ Canceled, OutOfMemory }!void {
     const tracy_zone = tracy.traceNamed(@src(), "sendToClientRequest(" ++ @typeName(@TypeOf(params)) ++ ")");
     defer tracy_zone.end();
 
@@ -35,13 +38,13 @@ pub fn sendToClientRequest(server: *Server, id: lsp.JsonRPCMessage.ID, method: [
 
     // Write errors are swallowed here — the message is gone either way and
     // the log is the record; OOM propagates so the caller can report it.
-    server.channel.request(id, method, params) catch |err| switch (err) {
+    channel.request(id, method, params) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => log.err("failed to write message: {}", .{err}),
     };
 }
 
-pub fn sendToClientNotification(server: *Server, method: []const u8, params: anytype) error{ Canceled, OutOfMemory }!void {
+pub fn sendToClientNotification(channel: *ClientChannel, method: []const u8, params: anytype) error{ Canceled, OutOfMemory }!void {
     const tracy_zone = tracy.traceNamed(@src(), "sendToClientNotification(" ++ @typeName(@TypeOf(params)) ++ ")");
     defer tracy_zone.end();
 
@@ -49,17 +52,17 @@ pub fn sendToClientNotification(server: *Server, method: []const u8, params: any
     // TODO validate method is server to client
     // TODO validate params type
 
-    server.channel.notify(method, params) catch |err| switch (err) {
+    channel.notify(method, params) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => log.err("failed to write message: {}", .{err}),
     };
 }
 
-pub fn sendToClientResponseError(server: *Server, id: lsp.JsonRPCMessage.ID, err: lsp.JsonRPCMessage.Response.Error) error{ Canceled, OutOfMemory }!void {
+pub fn sendToClientResponseError(channel: *ClientChannel, id: lsp.JsonRPCMessage.ID, err: lsp.JsonRPCMessage.Response.Error) error{ Canceled, OutOfMemory }!void {
     const tracy_zone = tracy.trace(@src());
     defer tracy_zone.end();
 
-    server.channel.respondError(id, err) catch |send_err| switch (send_err) {
+    channel.respondError(id, err) catch |send_err| switch (send_err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => log.err("failed to write message: {}", .{send_err}),
     };

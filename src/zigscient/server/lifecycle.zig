@@ -61,7 +61,7 @@ pub fn initializeHandler(server: *Server, arena: std.mem.Allocator, request: typ
 
     {
         for (server.pending_show_messages.items) |params| {
-            transport.sendToClientNotification(server, "window/showMessage", params) catch |err| {
+            transport.sendToClientNotification(&server.channel, "window/showMessage", params) catch |err| {
                 initialize_log.warn("failed to show message: {}", .{err});
             };
         }
@@ -180,7 +180,7 @@ pub fn registerCapability(server: *Server, method: []const u8, registersOptions:
     initialize_log.debug("dynamically registering method '{s}'", .{method});
 
     try transport.sendToClientRequest(
-        server,
+        &server.channel,
         .{ .string = id },
         "client/registerCapability",
         types.Registration.Params{ .registrations = &.{
@@ -232,7 +232,7 @@ pub fn requestConfiguration(server: *Server, reason: ConfigurationRequestReason)
     };
 
     transport.sendToClientRequest(
-        server,
+        &server.channel,
         .{ .string = request_ids.configuration },
         "workspace/configuration",
         types.workspace.configuration.Params{

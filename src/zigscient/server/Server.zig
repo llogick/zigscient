@@ -866,7 +866,7 @@ fn answerShutdown(server: *Server, id: lsp.JsonRPCMessage.ID) error{ Canceled, O
     // is owed this response even though its `exit` is not read yet.
     server.client_writes_closed.store(true, .release);
 
-    try jsonrpc.sendToClientResponse(server, id, @as(?void, null));
+    try jsonrpc.sendToClientResponse(&server.channel, id, @as(?void, null));
 }
 
 fn shutdownObserved(server: *const Server) bool {
@@ -1001,7 +1001,7 @@ fn processMessage(server: *Server, arena: std.mem.Allocator, message: Message, t
 
     switch (message) {
         .request => |request| switch (request.params) {
-            .other => try jsonrpc.sendToClientResponse(server, request.id, @as(?void, null)),
+            .other => try jsonrpc.sendToClientResponse(&server.channel, request.id, @as(?void, null)),
             inline else => |params, method| {
                 const result = try server.sendRequestSync(arena, @tagName(method), params);
                 if (hooks_mod.enabled) server.reportHandler(@tagName(method));
@@ -1014,7 +1014,7 @@ fn processMessage(server: *Server, arena: std.mem.Allocator, message: Message, t
                 if (token) |t| {
                     if (t.isCancelled()) return error.RequestCancelled;
                 }
-                try jsonrpc.sendToClientResponse(server, request.id, result);
+                try jsonrpc.sendToClientResponse(&server.channel, request.id, result);
             },
         },
         .notification => |notification| switch (notification.params) {
@@ -1097,7 +1097,7 @@ fn sendErrorMessage(server: *Server, message: Message, err: Error) std.Io.Cancel
             // Best-effort: if the error response itself cannot be written
             // there is no channel left to report it on — the log line above
             // is the record.
-            jsonrpc.sendToClientResponseError(server, request.id, .{
+            jsonrpc.sendToClientResponseError(&server.channel, request.id, .{
                 .code = @fromBackingInt(@intCast(switch (err) {
                     error.Canceled => unreachable, // checked by the caller
                     error.OutOfMemory => @backingInt(types.ErrorCodes.InternalError),
