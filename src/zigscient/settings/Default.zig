@@ -67,7 +67,7 @@ prefer_ast_check_as_child_process: bool = true,
 /// Override the path to the `builtin` module. Automatically resolved if unset.
 builtin_path: ?[]const u8 = null,
 
-/// Override the Zig library path. Automatically resolved from the `zig_exe_path` (via `zig env`) if unset.
+/// Override the Zig library path; must be the library root — the directory containing `std/` (the `lib_dir` reported by `zig env`). Automatically resolved from the `zig_exe_path` (via `zig env`) if unset.
 zig_lib_path: ?[]const u8 = null,
 
 /// Path to the Zig executable (not the directory), e.g. `/path/to/zig/zig`. If unset, `zig` is looked up in `PATH`.

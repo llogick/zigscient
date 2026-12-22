@@ -252,7 +252,7 @@ pub const Manager = struct {
             messages.deinit(result_allocator);
         }
 
-        try validateSettings(io, result_allocator, &settings, &messages);
+        try validateSettings(io, result_allocator, &settings, &manager.settings, &messages);
 
         if (settings.zig_exe_path == null) blk: {
             if (!std.process.can_spawn) break :blk;
@@ -478,16 +478,19 @@ pub const Manager = struct {
         io: std.Io,
         allocator: std.mem.Allocator,
         settings: *Default,
+        previous: *const Default,
         messages: *std.ArrayList([]const u8),
     ) error{ Canceled, OutOfMemory }!void {
         if (builtin.os.tag == .wasi) return;
 
         var values: [file_system_settings.len]*?[]const u8 = undefined;
-        inline for (file_system_settings, &values) |file_setting, *value| {
+        var prev_values: [file_system_settings.len]*const ?[]const u8 = undefined;
+        inline for (file_system_settings, &values, &prev_values) |file_setting, *value, *prev_value| {
             value.* = &@field(settings, file_setting.name);
+            prev_value.* = &@field(previous, file_setting.name);
         }
 
-        for (file_system_settings, &values) |file_setting, value| {
+        for (file_system_settings, &values, &prev_values) |file_setting, value, prev_value| {
             const is_ok = if (value.*) |path| ok: {
                 // Convert `""` to `null`
                 if (path.len == 0) {
@@ -587,13 +590,32 @@ pub const Manager = struct {
                             // what about symlinks?
                             else => {},
                         }
+                        if (file_setting.required_child) |subpath| {
+                            dir.access(io, subpath, .{}) catch |err| switch (err) {
+                                error.Canceled => return error.Canceled,
+                                else => {
+                                    try messages.ensureUnusedCapacity(allocator, 1);
+                                    messages.appendAssumeCapacity(try allocator.print(
+                                        "setting '{s}': '{s}' is not a Zig library root: missing '{s}'",
+                                        .{ file_setting.name, path, subpath },
+                                    ));
+                                    break :ok false;
+                                },
+                            };
+                        }
                         break :ok true;
                     },
                 }
             } else true;
 
             if (!is_ok) {
-                value.* = null;
+                // A rejected value falls back to the previously resolved one:
+                // it passed validation before and its resolved directory is
+                // still installed, so the server keeps working while the
+                // message tells the client the setting is wrong. With no
+                // previous value the path stays null, leaving the gap-fills
+                // (zig env, PATH search) to re-derive it.
+                value.* = prev_value.*;
             }
         }
     }
@@ -684,13 +706,19 @@ pub const FileSettingInfo = struct {
     name: []const u8,
     kind: enum { file, directory },
     is_accessible: bool,
+    /// For a directory setting: a file, sub path relative to it, that must
+    /// exist for the value to be usable. E.g. the Zig library root is
+    /// identified by std/std.zig as opposed to a parent directory that
+    /// merely contains it; without the check, a wrong root fails late inside
+    /// the maker.
+    required_child: ?[]const u8 = null,
 };
 
 /// A list of settings that represent file system paths.
 pub const file_system_settings: []const FileSettingInfo = &.{
     .{ .name = "zig_exe_path", .kind = .file, .is_accessible = true },
     .{ .name = "builtin_path", .kind = .file, .is_accessible = true },
-    .{ .name = "zig_lib_path", .kind = .directory, .is_accessible = true },
+    .{ .name = "zig_lib_path", .kind = .directory, .is_accessible = true, .required_child = "std/std.zig" },
     .{ .name = "global_cache_path", .kind = .directory, .is_accessible = false },
 };
 

@@ -117,7 +117,7 @@
     },
     {
       "name": "zig_lib_path",
-      "description": "Override the Zig library path. Automatically resolved from the `zig_exe_path` (via `zig env`) if unset.",
+      "description": "Override the Zig library path; must be the library root — the directory containing `std/` (the `lib_dir` reported by `zig env`). Automatically resolved from the `zig_exe_path` (via `zig env`) if unset.",
       "type": "?[]const u8",
       "default": null
     },

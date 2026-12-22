@@ -12,6 +12,16 @@ const test_options = @import("test_options");
 const Manager = ls_kit.settings.Manager;
 const UnresolvedSettings = ls_kit.settings.UnresolvedSettings;
 
+/// Creates `<cache_parent>/<name>` with the std module's root file, making it
+/// usable as `zig_lib_path`. Returns the directory path.
+fn makeLibRoot(io: std.Io, arena: std.mem.Allocator, cache_parent: []const u8, name: []const u8) ![]const u8 {
+    const dir_path = try std.fs.path.join(arena, &.{ cache_parent, name });
+    var dir = try std.Io.Dir.cwd().createDirPathOpen(io, try std.fs.path.join(arena, &.{ dir_path, "std" }), .{});
+    defer dir.close(io);
+    try dir.writeFile(io, .{ .sub_path = "std.zig", .data = "" });
+    return dir_path;
+}
+
 /// A manager that looks like it has already resolved zig, without spawning
 /// anything. The redundancy check only looks at `zig_info`, so a fake is enough.
 fn initResolvedManager(environ_map: *std.process.Environ.Map) !Manager {
@@ -160,14 +170,13 @@ test "resolveSettings - unsetting zig_lib_path re-derives it from zig env" {
     const cwd = try std.process.currentPathAlloc(io, allocator);
     defer allocator.free(cwd);
 
-    const global_cache_path = try std.fs.path.join(arena, &.{
-        try std.fs.path.resolveAlloc(arena, &.{ cwd, test_options.global_cache_path }),
-        "p26-unset-cache",
-    });
+    const cache_parent = try std.fs.path.resolveAlloc(arena, &.{ cwd, test_options.global_cache_path });
+    const global_cache_path = try std.fs.path.join(arena, &.{ cache_parent, "p26-unset-cache" });
 
-    // A directory that is certainly not the Zig std lib, so re-derivation
-    // after unsetting cannot accidentally produce the same value.
-    const explicit_lib = try std.fs.path.join(arena, &.{ cwd, "doc" });
+    // A valid library root that differs from the value re-derived from `zig
+    // env`, so re-derivation after unsetting cannot accidentally produce the
+    // same value.
+    const explicit_lib = try makeLibRoot(io, arena, cache_parent, "p26-lib");
 
     try manager.setSettings(.frontend, &.{
         .zig_exe_path = try std.fs.path.resolveAlloc(arena, &.{ cwd, test_options.zig_exe_path }),
@@ -203,11 +212,11 @@ test "resolveSettings - unsetting zig_lib_path re-derives it from zig env" {
 }
 
 // The resolved directories must never outlive the path they were opened for.
-// A `zig_lib_path` that fails validation is re-derived from `zig env` when
-// zig resolves; when it does not (bogus exe), nothing can re-derive it and
-// the previously opened directory must go null with it instead of staying
-// readable through a stale handle.
-test "resolveSettings - an unresolvable zig_lib_path clears the resolved dir" {
+// Unsetting `zig_lib_path` retracts it; re-derivation from `zig env` is the
+// only fallback, and when zig does not resolve (bogus exe) nothing can
+// re-derive it and the previously opened directory must go null with it
+// instead of staying readable through a stale handle.
+test "resolveSettings - an unset zig_lib_path clears the resolved dir" {
     if (builtin.target.os.tag == .wasi or !std.process.can_spawn) return error.SkipZigTest;
 
     const io = std.testing.io;
@@ -226,16 +235,14 @@ test "resolveSettings - an unresolvable zig_lib_path clears the resolved dir" {
     const cwd = try std.process.currentPathAlloc(io, allocator);
     defer allocator.free(cwd);
 
-    const global_cache_path = try std.fs.path.join(arena, &.{
-        try std.fs.path.resolveAlloc(arena, &.{ cwd, test_options.global_cache_path }),
-        "p27-invalid-cache",
-    });
+    const cache_parent = try std.fs.path.resolveAlloc(arena, &.{ cwd, test_options.global_cache_path });
+    const global_cache_path = try std.fs.path.join(arena, &.{ cache_parent, "p27-invalid-cache" });
 
     // A zig that does not exist: `zig_info` stays null, so resolution cannot
     // re-derive a missing `zig_lib_path` from `zig env`.
     const bogus_exe = try std.fs.path.join(arena, &.{ cwd, "no-such-zig-p27" });
 
-    const explicit_lib = try std.fs.path.join(arena, &.{ cwd, "doc" });
+    const explicit_lib = try makeLibRoot(io, arena, cache_parent, "p27-lib");
 
     try manager.setSettings(.frontend, &.{
         .zig_exe_path = bogus_exe,
@@ -253,21 +260,111 @@ test "resolveSettings - an unresolvable zig_lib_path clears the resolved dir" {
         try std.testing.expect(manager.zig_lib_dir != null);
     }
 
-    const missing_lib = try std.fs.path.join(arena, &.{ cwd, "no-such-lib-dir-p27" });
-
+    // Unsetting is retraction, not rejection: no fallback applies, and with a
+    // bogus zig nothing can re-derive the value either.
     try manager.setSettings(.frontend, &.{
         .zig_exe_path = bogus_exe,
-        .zig_lib_path = missing_lib,
+        .zig_lib_path = null,
         .global_cache_path = global_cache_path,
     });
 
     {
         var result = try manager.resolveSettings(allocator);
         defer result.deinit(allocator);
-        // Validation nulls the unusable path and nothing can re-derive it;
-        // the resolved dir must go null with it rather than keeping the
-        // handle of the previous directory.
+        // The resolved dir must go null with the retracted path rather than
+        // keeping the handle of the previous directory.
         try std.testing.expect(manager.settings.zig_lib_path == null);
         try std.testing.expect(manager.zig_lib_dir == null);
+    }
+}
+
+// A rejected `zig_lib_path` falls back to the previously resolved value: it
+// passed validation before and its directory is still installed, so the
+// server keeps working while the message tells the client the setting is
+// wrong. Without a previous value the path stays null, leaving the gap-fills
+// to re-derive it.
+test "resolveSettings - an invalid zig_lib_path falls back to the previous value" {
+    if (builtin.target.os.tag == .wasi or !std.process.can_spawn) return error.SkipZigTest;
+
+    const io = std.testing.io;
+    const allocator = std.testing.allocator;
+
+    var arena_allocator: std.heap.ArenaAllocator = .init(allocator);
+    defer arena_allocator.deinit();
+    const arena = arena_allocator.allocator();
+
+    var environ_map: std.process.Environ.Map = .init(std.testing.failing_allocator);
+    defer environ_map.deinit();
+
+    var manager: Manager = try .init(io, allocator, &environ_map, null);
+    defer manager.deinit();
+
+    const cwd = try std.process.currentPathAlloc(io, allocator);
+    defer allocator.free(cwd);
+
+    const cache_parent = try std.fs.path.resolveAlloc(arena, &.{ cwd, test_options.global_cache_path });
+    const global_cache_path = try std.fs.path.join(arena, &.{ cache_parent, "p28-fallback-cache" });
+
+    // A zig that does not exist: `zig_info` stays null, so the gap-fills
+    // cannot re-derive anything and the fallback is all a rejected value has.
+    const bogus_exe = try std.fs.path.join(arena, &.{ cwd, "no-such-zig-p28" });
+
+    // An existing directory without the std module's root file: the exact
+    // misconfiguration that fails late inside the maker.
+    const not_a_lib_root = try std.fs.path.join(arena, &.{ cache_parent, "p28-not-a-lib-root" });
+    {
+        var dir = try std.Io.Dir.cwd().createDirPathOpen(io, not_a_lib_root, .{});
+        dir.close(io);
+    }
+
+    const lib_root = try makeLibRoot(io, arena, cache_parent, "p28-lib");
+
+    // No previous value: rejection leaves the path null, and nothing can
+    // re-derive it.
+    try manager.setSettings(.frontend, &.{
+        .zig_exe_path = bogus_exe,
+        .zig_lib_path = not_a_lib_root,
+        .global_cache_path = global_cache_path,
+    });
+
+    {
+        var result = try manager.resolveSettings(allocator);
+        defer result.deinit(allocator);
+        try std.testing.expect(manager.settings.zig_lib_path == null);
+        try std.testing.expect(manager.zig_lib_dir == null);
+    }
+
+    // A valid value resolves and installs its directory.
+    try manager.setSettings(.frontend, &.{
+        .zig_exe_path = bogus_exe,
+        .zig_lib_path = lib_root,
+        .global_cache_path = global_cache_path,
+    });
+
+    {
+        var result = try manager.resolveSettings(allocator);
+        defer result.deinit(allocator);
+        try std.testing.expectEqualStrings(lib_root, manager.settings.zig_lib_path.?);
+        try std.testing.expect(manager.zig_lib_dir != null);
+    }
+
+    // The same misconfiguration again: the rejected value falls back to the
+    // previously resolved lib root, and the client is told about it.
+    try manager.setSettings(.frontend, &.{
+        .zig_exe_path = bogus_exe,
+        .zig_lib_path = not_a_lib_root,
+        .global_cache_path = global_cache_path,
+    });
+
+    {
+        var result = try manager.resolveSettings(allocator);
+        defer result.deinit(allocator);
+        var found_message = false;
+        for (result.messages) |msg| {
+            if (std.mem.indexOf(u8, msg, "std/std.zig") != null) found_message = true;
+        }
+        try std.testing.expect(found_message);
+        try std.testing.expectEqualStrings(lib_root, manager.settings.zig_lib_path.?);
+        try std.testing.expect(manager.zig_lib_dir != null);
     }
 }
