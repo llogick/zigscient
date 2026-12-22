@@ -12,6 +12,7 @@ const settings = ls_kit.settings;
 const request_ids = @import("../util/request_ids.zig");
 const logkv = @import("../util/logkv.zig");
 const transport = @import("transport.zig");
+const server_settings = @import("settings.zig");
 const uri_util = ls_kit.uri_util;
 const tracy = @import("tracy");
 const BuildOnSaveSupport = @import("../build_system_support/protocol.zig").BuildOnSaveSupport;
@@ -76,7 +77,7 @@ pub fn initializeHandler(server: *Server, arena: std.mem.Allocator, request: typ
             if (server.client_capabilities.supports_configuration) {
                 // Do not resolve settings until we received `workspace/configuration`.
             } else {
-                try settings.resolveSettings(server);
+                try server_settings.resolveAndApply(server);
             }
         } else |err| {
             initialize_log.err("failed to read initialization_options: {}", .{err});
@@ -137,14 +138,14 @@ pub fn initializedHandler(server: *Server, arena: std.mem.Allocator, notificatio
     }
 
     if (server.client_capabilities.supports_configuration) {
-        // We defer calling `settings.resolveSettings` until after workspace configuration has been received.
+        // We defer calling `resolveAndApply` until after workspace configuration has been received.
         try requestConfiguration(server, .initialized);
     } else {
         // The client does not support the `workspace/configuration` (pull model) request
         // and it is unknown whether the client will use the
         // `workspace/didChangeConfiguration` (push model) notification instead.
         // In case they don't, we resolve settings early and re-resolve if push model is used.
-        try settings.resolveSettings(server);
+        try server_settings.resolveAndApply(server);
     }
 }
 
@@ -269,7 +270,7 @@ pub fn handleConfiguration(server: *Server, json: std.json.Value) error{ Cancele
             break :blk null;
         },
     } orelse {
-        try settings.resolveSettings(server);
+        try server_settings.resolveAndApply(server);
         return;
     };
 
@@ -284,7 +285,7 @@ pub fn handleConfiguration(server: *Server, json: std.json.Value) error{ Cancele
         .{ .ignore_unknown_fields = true },
     ) catch |err| {
         configuration_log.err("failed to parse response from 'workspace/configuration': {}", .{err});
-        try settings.resolveSettings(server);
+        try server_settings.resolveAndApply(server);
         return;
     };
 
@@ -318,7 +319,7 @@ pub fn handleConfiguration(server: *Server, json: std.json.Value) error{ Cancele
     }
 
     try server.settings_manager.setSettings(.lsp_configuration, &new_settings);
-    try settings.resolveSettings(server);
+    try server_settings.resolveAndApply(server);
 }
 
 pub fn addWorkspace(
@@ -463,5 +464,5 @@ pub fn didChangeConfigurationHandler(server: *Server, arena: std.mem.Allocator, 
     };
 
     try server.settings_manager.setSettings(.lsp_configuration, &new_settings);
-    try settings.resolveSettings(server);
+    try server_settings.resolveAndApply(server);
 }

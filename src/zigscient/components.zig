@@ -20,6 +20,7 @@ pub const documents = @import("server/documents.zig");
 pub const lifecycle = @import("server/lifecycle.zig");
 pub const registry = @import("server/registry.zig");
 pub const transport = @import("server/transport.zig");
+pub const server_settings = @import("server/settings.zig");
 pub const DocumentStore = @import("documents/DocumentStore.zig");
 pub const DocumentScope = @import("analysis/DocumentScope.zig");
 pub const ZigDoc = @import("documents/ZigDoc.zig");

@@ -27,6 +27,7 @@ const cancel = @import("cancel.zig");
 const FeatureContext = @import("../features/FeatureContext.zig");
 const lifecycle = @import("lifecycle.zig");
 const jsonrpc = @import("transport.zig");
+const server_settings = @import("settings.zig");
 
 const diagnostics_gen = ls_kit.diagnostics;
 
@@ -1157,7 +1158,7 @@ fn handleResponse(server: *Server, response: lsp.JsonRPCMessage.Response) Error!
                     server.config_request_pending = false;
                     configuration_log.warn("dropping a pending configuration request after the client returned an error", .{});
                 }
-                try settings.resolveSettings(server);
+                try server_settings.resolveAndApply(server);
             }
             return;
         },

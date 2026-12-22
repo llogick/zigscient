@@ -215,8 +215,8 @@ pub fn main(init: InitMini) anyerror!u8 {
     });
     defer server.destroy();
 
-    try settman.loadValues(server, cli_opts.settings_file_path);
-    try ls_kit.settings.resolveSettings(server);
+    try ls_kit.server_settings.loadFrontendSettings(server, cli_opts.settings_file_path);
+    try ls_kit.server_settings.resolveAndApply(server);
 
     // The reader lane is mandatory (D16): no reader == no server. A lane-start
     // failure is reported here as a fatal instead of being served in a degraded
