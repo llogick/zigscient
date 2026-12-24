@@ -37,6 +37,10 @@ pub const TestHooks = if (hooks_mod.enabled) struct {
     walk_gate_id: ?WorkspaceId = null,
     walk_cancelled: ?*std.Io.Event = null,
     walk_finished: ?*std.Io.Event = null,
+    /// When true, `enqueue` fails with `OutOfMemory` before allocating the
+    /// walk context or touching the registry. A seam failure, independent of
+    /// allocation order or sizes.
+    enqueue_fail: bool = false,
 } else struct {};
 
 const TestWalkHooks = if (hooks_mod.enabled) struct {
@@ -82,6 +86,10 @@ pub fn enqueue(
     id: WorkspaceId,
     uri: []const u8,
 ) error{OutOfMemory}!void {
+    if (comptime hooks_mod.enabled) {
+        if (self.test_hooks.enqueue_fail) return error.OutOfMemory;
+    }
+
     const walk = try allocator.create(Walk);
     errdefer allocator.destroy(walk);
 
